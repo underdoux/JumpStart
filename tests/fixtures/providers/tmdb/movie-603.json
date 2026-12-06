@@ -1,0 +1,49 @@
+{
+  "adult": false,
+  "id": 603,
+  "imdb_id": "tt0133093",
+  "title": "The Matrix",
+  "original_title": "The Matrix",
+  "original_language": "en",
+  "overview": "Set in the 22nd century, The Matrix tells the story of a computer hacker who joins a group of underground insurgents fighting the vast and powerful computers who now rule the earth.",
+  "tagline": "Welcome to the Real World.",
+  "release_date": "1999-03-31",
+  "runtime": 136,
+  "homepage": "https://www.warnerbros.com/movies/matrix",
+  "status": "Released",
+  "vote_average": 8.2,
+  "vote_count": 26000,
+  "popularity": 80.1,
+  "genres": [ { "id": 28, "name": "Action" }, { "id": 878, "name": "Science Fiction" }, { "id": 28, "name": "action" } ],
+  "production_companies": [ { "id": 79, "name": "Village Roadshow Pictures" }, { "id": 372, "name": "Groucho II Film Partnership" } ],
+  "production_countries": [ { "iso_3166_1": "AU", "name": "Australia" }, { "iso_3166_1": "US", "name": "United States of America" } ],
+  "belongs_to_collection": { "id": 2344, "name": "The Matrix Collection", "poster_path": "/bV9qTVHTVf0gkW0j7p7M0ILD4pG.jpg" },
+  "credits": {
+    "cast": [
+      { "id": 6384, "name": "Keanu Reeves", "character": "Thomas A. Anderson / Neo", "order": 0, "profile_path": "/4D0PpNI0kmP58hgrwGC3wCjxhnm.jpg" },
+      { "id": 2975, "name": "Laurence Fishburne", "character": "Morpheus", "order": 1, "profile_path": "/iwx7h0AfuCeyUOUWNsI4Fz5Rv6f.jpg" },
+      { "id": 530, "name": "Carrie-Anne Moss", "character": "Trinity", "order": 2, "profile_path": null }
+    ],
+    "crew": [
+      { "id": 9340, "name": "Lana Wachowski", "job": "Director", "department": "Directing", "profile_path": null },
+      { "id": 9339, "name": "Lilly Wachowski", "job": "Director", "department": "Directing", "profile_path": null },
+      { "id": 9340, "name": "Lana Wachowski", "job": "Writer", "department": "Writing", "profile_path": null },
+      { "id": 1091, "name": "Joel Silver", "job": "Producer", "department": "Production", "profile_path": null },
+      { "id": 6745, "name": "Don Davis", "job": "Original Music Composer", "department": "Sound", "profile_path": null },
+      { "id": 9999, "name": "Somebody Else", "job": "Gaffer", "department": "Lighting", "profile_path": null }
+    ]
+  },
+  "release_dates": {
+    "results": [
+      { "iso_3166_1": "DE", "release_dates": [ { "certification": "16", "type": 3, "release_date": "1999-06-17T00:00:00.000Z" } ] },
+      { "iso_3166_1": "US", "release_dates": [ { "certification": "", "type": 1 }, { "certification": "R", "type": 3, "release_date": "1999-03-31T00:00:00.000Z" } ] }
+    ]
+  },
+  "images": {
+    "posters": [ { "file_path": "/f89U3ADr1oiB1s9GkdPOEpXUk5H.jpg", "width": 2000, "height": 3000, "iso_639_1": "en", "vote_average": 5.6, "vote_count": 12 } ],
+    "backdrops": [ { "file_path": "/fNG7i7RqMErkcqhohV2a6cV1Ehy.jpg", "width": 3840, "height": 2160, "iso_639_1": null, "vote_average": 5.4, "vote_count": 8 } ],
+    "logos": [ { "file_path": "/6Cbnmdfl1sOkaV8E6hySh2wS9lD.png", "width": 1000, "height": 300, "iso_639_1": "en", "vote_average": 5.3, "vote_count": 3 } ]
+  },
+  "keywords": { "keywords": [ { "id": 310, "name": "artificial intelligence (a.i.)" }, { "id": 4565, "name": "dystopia" } ] },
+  "external_ids": { "imdb_id": "tt0133093", "wikidata_id": "Q83495", "facebook_id": "TheMatrixMovie" }
+}

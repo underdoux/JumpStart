@@ -59,9 +59,10 @@ All filesystem mutation goes through `ISafeFileOperationService`. The low-level 
 | `ServiceRegistrator` | Registers all services, hosted services, HTTP clients | `IPluginServiceRegistrator` |
 | `JumpStart{Movie,Series,Season,Episode}Provider` | Jellyfin-facing providers that call the aggregation engine | `IRemoteMetadataProvider<,>` |
 | `JumpStartImageProvider` | Image candidates merged across adapters | `IRemoteImageProvider` |
-| `MetadataAggregationEngine` | Search → match → fetch → normalize → merge → validate | Adapters, `FieldPriorityPolicy`, `ProvenanceStore` |
-| `RatingAggregationService` | Collect, store, compute Unified Score | `IRatingSourceAdapter`s, `RatingStore` |
-| `MediaIdentificationEngine` | Signals → candidates → confidence | `FilenameParser` (Emby.Naming), adapters |
+| `MetadataAggregationEngine` | Resolve identity → fetch → merge → collect ratings → store provenance and ratings | Adapters, `FieldMerger`, `FieldPriorityPolicy`, `IEnrichmentStore` |
+| `UnifiedScoreCalculator`, `RatingSelector` | Unified Score; pick the values for Jellyfin's `CommunityRating` and `CriticRating` | Called by the aggregation engine (no separate rating service) |
+| `ProviderHttpClient` | Cache → health check → token bucket → request with retries; never logs URLs | `IProviderCache`, `ProviderHealthMonitor`, `IHttpClientFactory` |
+| `MediaIdentificationEngine` | Candidates → confidence (title, year, kind, ambiguity) | `MatchScorer`, `TitleSimilarity` |
 | `MediaScanner` | Read-only enumeration and compliance checks | `PathValidator`, `SidecarDetector` |
 | `MediaClassifier` | Movie / episode / special / extra / trailer / anime | Parser results, folder context, provider type |
 | `NamingTemplateEngine` | Parse, validate and render templates; sanitize | `FilenameSanitizer` |
@@ -73,7 +74,7 @@ All filesystem mutation goes through `ISafeFileOperationService`. The low-level 
 | `AutomaticOrganizationService` | Inbox watching, stability checks, enqueue | `FileStabilityMonitor`, queues |
 | `JobQueue<T>` | Bounded channels, per-key locks, retry | `System.Threading.Channels`, Polly |
 | `ProviderHealthMonitor` | Last success/error, quota state | Adapters |
-| Stores | Journal, plans, identification results, overrides, provenance, ratings, cache | SQLite |
+| Stores | Journal, plans, identification results, overrides, provenance, ratings, cache | SQLite (`SqliteProviderCache`, `SqliteEnrichmentStore` since Phase 4) |
 
 ---
 
@@ -84,17 +85,23 @@ Jellyfin refresh ─► JumpStartMovieProvider.GetMetadata(MovieInfo)
                        │
                        ▼
      1. Build MediaQuery (name, year, path, ProviderIds, language)
-     2. Resolve identity:
-          external ID present ─► verify with owning adapter ─► Exact (≥95)
-          else ─► MediaIdentificationEngine (search all enabled adapters)
-     3. Below the configured confidence ─► return no result; record "needs review"
-     4. Fetch details from every enabled adapter (parallel, rate-limited, cached)
+     2. Resolve identity (TMDB is the identity provider):
+          TMDB ID present ─► verified by fetching its details ─► confidence 100
+          else IMDb/TVDB ID ─► TMDB find ─► confidence 100
+          else ─► search ─► MediaIdentificationEngine ranks the candidates
+          seasons/episodes ─► inherit the series ID; need season/episode numbers
+     3. Below the configured confidence (default 80) ─► return no result;
+        store the IdentificationOutcome (candidates + scores) for review
+     4. Fetch details from every other enabled adapter (rate-limited, cached);
+        an unavailable adapter is skipped, never fatal
      5. Normalize ─► ProviderRecord per adapter
      6. FieldMerger: for each field, walk FieldPriorityPolicy order; take the first
-        value that passes validation (non-empty, right type, language match)
-     7. Respect LockedFields / IsLocked
-     8. Record provenance (field ─► provider, fetched_at)
-     9. Return MetadataResult<Movie>; Jellyfin persists it
+        value that passes validation (non-empty, language match, date within
+        ±1 year of the identified year)
+     7. Ratings: collect from rating adapters not already asked, compute the
+        Unified Score, select CommunityRating and CriticRating
+     8. Store provenance (field ─► provider, value hash, fetched_at) and ratings
+     9. Return MetadataResult<Movie>; Jellyfin merges it, honouring locked fields
 ```
 
 ### Conflict resolution rules (in order)
@@ -104,7 +111,7 @@ Jellyfin refresh ─► JumpStartMovieProvider.GetMetadata(MovieInfo)
 3. Skip values that fail validation (for example a year more than 1 away from the identified release year, empty strings, overviews in the wrong language when a correct-language one exists).
 4. For lists (genres, studios): the primary provider's list, de-duplicated case-insensitively. No unions across providers by default, because unions produce noisy genre lists. A union is available as an option.
 5. For people: the highest-priority provider that has any cast, merged with crew from the same provider. Cross-provider person matching is by external ID only.
-6. Every change versus the item's current value is logged in metadata history. With "Preserve existing data" on (the default), an existing non-empty value is replaced only if the user approved overwrites for that field.
+6. *(Not implemented yet; planned with the dashboard in Phase 9.)* Every change versus the item's current value is logged in metadata history. With "Preserve existing data" on (the default), an existing non-empty value is replaced only if the user approved overwrites for that field.
 
 ---
 
@@ -240,13 +247,15 @@ Why SQLite and not JSON files: the operation journal needs atomic, durable state
 | `operations` | Journal: id, plan_id, item_id, type, state, source, destination, fingerprints, error, timestamps |
 | `operation_steps` | Ordered steps per operation with their own state (write-ahead intents) |
 | `plans`, `plan_items` | Pending organization plans and per-item approval status |
-| `identifications` | Last identification per file: candidates, chosen match, confidence, signals |
+| `identifications` ✅ | Last identification per lookup: kind, query title/year, matched, subject, confidence, candidates (JSON) |
 | `manual_overrides` | User-pinned matches and per-field metadata overrides |
-| `provenance` | item_id, field, provider, value hash, fetched_at |
-| `ratings` | item_id, provider, score, max, votes, url, updated_at |
-| `cache` | provider, key, payload, expires_at, size, last_access |
+| `provenance` ✅ | subject, field, provider, value hash, fetched_at |
+| `ratings` ✅ | subject, source, provider, score, max, votes, url, updated_at |
+| `provider_cache` ✅ | provider, key, payload, size, expires_at, last_access |
 | `metadata_history` | item_id, field, old/new hash, source, timestamp |
 | `scan_index` | path, size, mtime, last parse result |
+
+✅ = created by migration 1 (Phase 4). Metadata tables are keyed by a **subject key** derived from provider IDs (`movie:tmdb:603`, `series:tmdb:1399`, `season:tmdb:1399:1`, `episode:tmdb:1399:1:1`) rather than a Jellyfin item ID: the data belongs to the title, so it survives a library rescan that assigns new item IDs, and Jellyfin's `GetMetadata` call does not provide an item ID.
 
 - `PRAGMA journal_mode=WAL; synchronous=FULL` for the journal; every state transition is one transaction.
 - Forward-only numbered migrations in code; before each migration the DB file is copied to `jumpstart.db.bak-<version>`.
@@ -310,9 +319,11 @@ JumpStart/
 │   ├── Configuration/            PluginConfiguration, config pages (embedded)
 │   ├── Core/                     Models, Interfaces, Enums (no Jellyfin refs)
 │   ├── Aggregation/              MetadataAggregationEngine, FieldMerger, priorities
-│   ├── Ratings/                  RatingAggregationService, UnifiedScoreCalculator
-│   ├── Matching/                 MediaIdentificationEngine, ConfidenceScorer
+│   ├── Ratings/                  UnifiedScoreCalculator, RatingSelector
+│   ├── Matching/                 MediaIdentificationEngine, MatchScorer, TitleSimilarity
+│   ├── Providers/Http/            ProviderHttpClient (cache, rate limit, retries), ArtworkDownloader
 │   ├── Providers/{Tmdb,Omdb,ImdbDatasets,Tvdb,Trakt,AniList,FanartTv}/
+│   ├── Health/                   ProviderHealthMonitor
 │   ├── Jellyfin/                 Jellyfin providers, external IDs, event listener, tasks
 │   ├── MediaOrganizer/
 │   │   ├── Scanner/  Classification/  NamingTemplates/  FolderOrganization/
@@ -322,8 +333,7 @@ JumpStart/
 │   │                             PathValidator, FileSystemGateway (internal)
 │   ├── LibrarySynchronization/
 │   ├── BackgroundJobs/
-│   ├── Caching/
-│   ├── Storage/                  Db, migrations, stores
+│   │   ├── Storage/                  Db, migrations, stores
 │   └── Api/                      REST controllers (admin only)
 ├── tests/
 │   ├── JumpStart.Tests/          unit + filesystem integration (temp dirs)

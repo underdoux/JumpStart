@@ -1,0 +1,55 @@
+using System;
+using System.Collections.Generic;
+using JumpStart.Core.Enums;
+using JumpStart.Health;
+using JumpStart.Providers.Http;
+using JumpStart.Providers.Omdb;
+using JumpStart.Providers.Tmdb;
+using JumpStart.Tests.TestSupport;
+
+namespace JumpStart.Tests.Providers;
+
+/// <summary>Real adapters and HTTP client over a fake network.</summary>
+internal sealed class ProviderTestHost : IDisposable
+{
+    public const string TmdbKey = "0123456789abcdef0123456789abcdef";
+    public const string OmdbKey = "omdbSECRET42";
+
+    public ProviderTestHost(params (SecretKind Kind, string Value)[] secrets)
+    {
+        Secrets = new FakeSecretStore(secrets.Length > 0 ? secrets : [(SecretKind.TmdbApiKey, TmdbKey), (SecretKind.OmdbApiKey, OmdbKey)]);
+        Health = new ProviderHealthMonitor(TimeProvider.System);
+        var factory = new FakeHttpClientFactory(Handler, new Dictionary<string, Uri>
+        {
+            [ProviderHttpClient.ClientName(MetadataSource.Tmdb)] = TmdbAdapter.BaseAddress,
+            [ProviderHttpClient.ClientName(MetadataSource.Omdb)] = OmdbAdapter.BaseAddress,
+        });
+        Http = new ProviderHttpClient(factory, Cache, Health, TimeProvider.System, Logger) { RetryBaseDelay = TimeSpan.Zero };
+        Tmdb = new TmdbAdapter(Http, Secrets, Configuration);
+        Omdb = new OmdbAdapter(Http, Secrets, Configuration, Health, TimeProvider.System);
+    }
+
+    public FakeHttpHandler Handler { get; } = new();
+
+    public InMemoryProviderCache Cache { get; } = new();
+
+    public FakeConfigurationAccessor Configuration { get; } = new();
+
+    public CapturingLogger<ProviderHttpClient> Logger { get; } = new();
+
+    public FakeSecretStore Secrets { get; }
+
+    public ProviderHealthMonitor Health { get; }
+
+    public ProviderHttpClient Http { get; }
+
+    public TmdbAdapter Tmdb { get; }
+
+    public OmdbAdapter Omdb { get; }
+
+    public void Dispose()
+    {
+        Http.Dispose();
+        Handler.Dispose();
+    }
+}

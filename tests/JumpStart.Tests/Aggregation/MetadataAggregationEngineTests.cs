@@ -1,0 +1,269 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using JumpStart.Aggregation;
+using JumpStart.Core.Enums;
+using JumpStart.Core.Interfaces;
+using JumpStart.Core.Models;
+using JumpStart.Tests.TestSupport;
+using Xunit;
+
+namespace JumpStart.Tests.Aggregation;
+
+public class MetadataAggregationEngineTests
+{
+    private readonly InMemoryEnrichmentStore _store = new();
+    private readonly FakeAdapter _tmdb = new(MetadataSource.Tmdb);
+    private readonly FakeAdapter _omdb = new(MetadataSource.Omdb);
+
+    public MetadataAggregationEngineTests()
+    {
+        _tmdb.Details["603"] = new ProviderRecord
+        {
+            Source = MetadataSource.Tmdb,
+            Kind = MediaKind.Movie,
+            Ids = new ExternalIds { Tmdb = "603", Imdb = "tt0133093" },
+            Title = "The Matrix",
+            PremiereDate = new DateOnly(1999, 3, 31),
+            Ratings = [new ProviderRating(RatingSource.Tmdb, MetadataSource.Tmdb, 8.2, 10) { Votes = 26_000 }],
+            People = Enumerable.Range(0, 30).Select(i => new PersonCredit("Actor " + i, PersonRole.Actor)).Append(new PersonCredit("Director", PersonRole.Director)).ToList(),
+        };
+        _tmdb.Search = [new MatchCandidate(MetadataSource.Tmdb, "603", "The Matrix") { Year = 1999 }];
+        _tmdb.Find["tt0133093"] = "603";
+        _omdb.Details["tt0133093"] = new ProviderRecord
+        {
+            Source = MetadataSource.Omdb,
+            Kind = MediaKind.Movie,
+            Ids = new ExternalIds { Imdb = "tt0133093" },
+            Overview = "Plot from OMDb.",
+            Ratings =
+            [
+                new ProviderRating(RatingSource.Imdb, MetadataSource.Omdb, 8.7, 10) { Votes = 2_000_000 },
+                new ProviderRating(RatingSource.RottenTomatoes, MetadataSource.Omdb, 83, 100),
+            ],
+        };
+    }
+
+    [Fact]
+    public async Task Enrich_ByTmdbId_IsExactAndMergesSecondaryProviders()
+    {
+        var result = await Engine().EnrichAsync(Movie(ids: new ExternalIds { Tmdb = "603" }), CancellationToken.None);
+
+        Assert.NotNull(result);
+        Assert.Equal(100, result.Confidence.Value);
+        Assert.True(result.IdentifiedById);
+        Assert.Equal("movie:tmdb:603", result.SubjectKey);
+        Assert.Equal("Plot from OMDb.", result.Metadata.Values.Overview);
+        Assert.Equal(8.7f, result.CommunityRating); // IMDb preferred
+        Assert.Equal(83f, result.CriticRating);
+        Assert.Equal([RatingSource.Tmdb, RatingSource.Imdb, RatingSource.RottenTomatoes], result.Ratings.Select(r => r.Source));
+        Assert.True(_store.Enrichments.ContainsKey("movie:tmdb:603"));
+    }
+
+    [Fact]
+    public async Task Enrich_ByImdbId_UsesTheIdentityProviderLookup()
+    {
+        var result = await Engine().EnrichAsync(Movie(ids: new ExternalIds { Imdb = "tt0133093" }), CancellationToken.None);
+
+        Assert.Equal("movie:tmdb:603", result!.SubjectKey);
+        Assert.Equal(100, result.Confidence.Value);
+        Assert.Empty(_tmdb.SearchCalls);
+    }
+
+    [Fact]
+    public async Task Enrich_UnknownTmdbId_FallsBackToOtherIds()
+    {
+        var result = await Engine().EnrichAsync(Movie(ids: new ExternalIds { Tmdb = "999999", Imdb = "tt0133093" }), CancellationToken.None);
+
+        Assert.Equal("movie:tmdb:603", result!.SubjectKey);
+    }
+
+    [Fact]
+    public async Task Enrich_BySearch_ConfidentMatchIsRecorded()
+    {
+        var result = await Engine().EnrichAsync(Movie("The Matrix", 1999), CancellationToken.None);
+
+        Assert.Equal(80, result!.Confidence.Value);
+        Assert.False(result.IdentifiedById);
+        var outcome = Assert.Single(_store.Identifications);
+        Assert.True(outcome.Matched);
+        Assert.Equal("movie:tmdb:603", outcome.SubjectKey);
+    }
+
+    [Fact]
+    public async Task Enrich_LowConfidence_ReturnsNothingAndRecordsReview()
+    {
+        var result = await Engine().EnrichAsync(Movie("The Matrix", 2010) with { Path = "/media/inbox/matrix.mkv" }, CancellationToken.None);
+
+        Assert.Null(result);
+        var outcome = Assert.Single(_store.Identifications);
+        Assert.False(outcome.Matched);
+        Assert.Null(outcome.SubjectKey);
+        Assert.Equal("/media/inbox/matrix.mkv", outcome.LookupKey);
+        Assert.Equal(25, outcome.Confidence);
+        Assert.Empty(_tmdb.DetailCalls);
+    }
+
+    [Fact]
+    public async Task Enrich_ThresholdIsConfigurable()
+    {
+        var settings = EnrichmentSettings.Default with { MinimumConfidence = 60 };
+        var result = await Engine(settings).EnrichAsync(Movie("The Matrix", 2000), CancellationToken.None);
+
+        Assert.Equal(67, result!.Confidence.Value);
+    }
+
+    [Fact]
+    public async Task Enrich_SecondaryFailure_KeepsPrimaryData()
+    {
+        _omdb.Failure = new ProviderUnavailableException("OMDb is unavailable: HTTP 503.");
+
+        var result = await Engine().EnrichAsync(Movie(ids: new ExternalIds { Tmdb = "603" }), CancellationToken.None);
+
+        Assert.Equal("The Matrix", result!.Metadata.Values.Title);
+        Assert.Equal(8.2f, result.CommunityRating); // fell back to TMDB
+        Assert.Null(result.CriticRating);
+    }
+
+    [Fact]
+    public async Task Enrich_PrimaryFailure_Propagates()
+    {
+        _tmdb.Failure = new ProviderUnavailableException("TMDB is unavailable: timed out.");
+
+        await Assert.ThrowsAsync<ProviderUnavailableException>(() => Engine().EnrichAsync(Movie(ids: new ExternalIds { Tmdb = "603" }), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Enrich_IdentityProviderNotConfigured_ReturnsNothing()
+    {
+        _tmdb.Configured = false;
+
+        Assert.Null(await Engine().EnrichAsync(Movie(ids: new ExternalIds { Tmdb = "603" }), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Enrich_RatingAdapterAlreadyAskedForMetadata_IsNotAskedAgain()
+    {
+        _omdb.Details.Clear(); // OMDb answers "not found"
+
+        await Engine().EnrichAsync(Movie(ids: new ExternalIds { Tmdb = "603" }), CancellationToken.None);
+
+        Assert.Single(_omdb.DetailCalls);
+        Assert.Empty(_omdb.RatingCalls);
+    }
+
+    [Fact]
+    public async Task Enrich_LimitsCastButKeepsCrew()
+    {
+        var result = await Engine(EnrichmentSettings.Default with { MaxCastMembers = 5 }).EnrichAsync(Movie(ids: new ExternalIds { Tmdb = "603" }), CancellationToken.None);
+
+        Assert.Equal(5, result!.Metadata.Values.People.Count(p => p.Role == PersonRole.Actor));
+        Assert.Contains(result.Metadata.Values.People, p => p.Role == PersonRole.Director);
+    }
+
+    [Fact]
+    public async Task Enrich_Episode_InheritsTheSeriesIdentity()
+    {
+        _tmdb.Details["1399"] = new ProviderRecord { Source = MetadataSource.Tmdb, Kind = MediaKind.Episode, Title = "Winter Is Coming" };
+        var query = new MediaQuery { Kind = MediaKind.Episode, SeriesIds = new ExternalIds { Tmdb = "1399" }, SeasonNumber = 1, EpisodeNumber = 1 };
+
+        var result = await Engine().EnrichAsync(query, CancellationToken.None);
+
+        Assert.Equal("episode:tmdb:1399:1:1", result!.SubjectKey);
+        Assert.Equal(100, result.Confidence.Value);
+    }
+
+    [Theory]
+    [InlineData(null, 1)]
+    [InlineData(1, null)]
+    public async Task Enrich_EpisodeWithoutNumbers_ReturnsNothing(int? season, int? episode)
+    {
+        var query = new MediaQuery { Kind = MediaKind.Episode, SeriesIds = new ExternalIds { Tmdb = "1399" }, SeasonNumber = season, EpisodeNumber = episode };
+
+        Assert.Null(await Engine().EnrichAsync(query, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Search_ReturnsRankedCandidates()
+    {
+        var results = await Engine().SearchAsync(Movie("The Matrix", 1999), CancellationToken.None);
+
+        Assert.Equal("603", Assert.Single(results).Candidate.ProviderItemId);
+    }
+
+    [Fact]
+    public async Task Artwork_NeedsAnId_NeverSearches()
+    {
+        Assert.Empty(await Engine().GetArtworkAsync(Movie("The Matrix", 1999), CancellationToken.None));
+        Assert.Empty(_tmdb.SearchCalls);
+    }
+
+    private static MediaQuery Movie(string? title = null, int? year = null, ExternalIds? ids = null)
+        => new() { Kind = MediaKind.Movie, Title = title, Year = year, Ids = ids ?? ExternalIds.Empty };
+
+    private MetadataAggregationEngine Engine(EnrichmentSettings? settings = null)
+        => new([_tmdb, _omdb], [_omdb], _store, new FixedSettings(settings ?? EnrichmentSettings.Default), new CapturingLogger<MetadataAggregationEngine>());
+
+    private sealed class FixedSettings(EnrichmentSettings settings) : IEnrichmentSettingsSource
+    {
+        public EnrichmentSettings Current => settings;
+    }
+
+    private sealed class FakeAdapter(MetadataSource source) : IMetadataSourceAdapter, IRatingSourceAdapter
+    {
+        public Dictionary<string, ProviderRecord> Details { get; } = [];
+
+        public Dictionary<string, string> Find { get; } = [];
+
+        public IReadOnlyList<MatchCandidate> Search { get; set; } = [];
+
+        public List<string> DetailCalls { get; } = [];
+
+        public List<MediaQuery> SearchCalls { get; } = [];
+
+        public List<ExternalIds> RatingCalls { get; } = [];
+
+        public Exception? Failure { get; set; }
+
+        public bool Configured { get; set; } = true;
+
+        public MetadataSource Source => source;
+
+        public bool IsConfigured => Configured;
+
+        public Task<IReadOnlyList<MatchCandidate>> SearchAsync(MediaQuery query, CancellationToken cancellationToken)
+        {
+            SearchCalls.Add(query);
+            return Failure is null ? Task.FromResult(Search) : Task.FromException<IReadOnlyList<MatchCandidate>>(Failure);
+        }
+
+        public Task<string?> FindIdAsync(MediaKind kind, ExternalIds ids, CancellationToken cancellationToken)
+        {
+            if (source == MetadataSource.Omdb)
+            {
+                return Task.FromResult(ids.Imdb);
+            }
+
+            var id = ids.Imdb is not null && Find.TryGetValue(ids.Imdb, out var found) ? found : null;
+            return Task.FromResult(id);
+        }
+
+        public Task<ProviderRecord?> GetDetailsAsync(string providerItemId, MediaQuery query, CancellationToken cancellationToken)
+        {
+            DetailCalls.Add(providerItemId);
+            return Failure is null
+                ? Task.FromResult(Details.GetValueOrDefault(providerItemId))
+                : Task.FromException<ProviderRecord?>(Failure);
+        }
+
+        public Task<ConnectionTestResult> TestConnectionAsync(CancellationToken cancellationToken) => Task.FromResult(new ConnectionTestResult(true, "ok"));
+
+        public Task<IReadOnlyList<ProviderRating>> GetRatingsAsync(MediaKind kind, ExternalIds ids, CancellationToken cancellationToken)
+        {
+            RatingCalls.Add(ids);
+            return Task.FromResult<IReadOnlyList<ProviderRating>>([]);
+        }
+    }
+}

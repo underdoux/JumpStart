@@ -1,0 +1,314 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using JumpStart.Core.Enums;
+using JumpStart.Core.Interfaces;
+using JumpStart.Core.Models;
+using JumpStart.Matching;
+using JumpStart.Ratings;
+using Microsoft.Extensions.Logging;
+
+namespace JumpStart.Aggregation;
+
+/// <summary>
+/// Search → match → fetch → normalize → merge → ratings (docs/ARCHITECTURE.md §4).
+/// TMDB is the identity provider: every subject is keyed by its TMDB ID; other providers enrich it.
+/// </summary>
+public sealed partial class MetadataAggregationEngine : IMetadataEnricher
+{
+    private readonly IReadOnlyList<IMetadataSourceAdapter> _metadataAdapters;
+    private readonly IReadOnlyList<IRatingSourceAdapter> _ratingAdapters;
+    private readonly IEnrichmentStore _store;
+    private readonly IEnrichmentSettingsSource _settings;
+    private readonly ILogger<MetadataAggregationEngine> _logger;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="MetadataAggregationEngine"/> class.
+    /// </summary>
+    /// <param name="metadataAdapters">Metadata providers.</param>
+    /// <param name="ratingAdapters">Rating providers.</param>
+    /// <param name="store">Ratings and provenance store.</param>
+    /// <param name="settings">Settings.</param>
+    /// <param name="logger">Logger.</param>
+    public MetadataAggregationEngine(
+        IEnumerable<IMetadataSourceAdapter> metadataAdapters,
+        IEnumerable<IRatingSourceAdapter> ratingAdapters,
+        IEnrichmentStore store,
+        IEnrichmentSettingsSource settings,
+        ILogger<MetadataAggregationEngine> logger)
+    {
+        ArgumentNullException.ThrowIfNull(metadataAdapters);
+        ArgumentNullException.ThrowIfNull(ratingAdapters);
+        _metadataAdapters = metadataAdapters.ToList();
+        _ratingAdapters = ratingAdapters.ToList();
+        _store = store ?? throw new ArgumentNullException(nameof(store));
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+    }
+
+    /// <inheritdoc />
+    public async Task<EnrichmentResult?> EnrichAsync(MediaQuery query, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+
+        var identityAdapter = IdentityAdapter();
+        if (identityAdapter is null)
+        {
+            LogIdentityProviderMissing(_logger);
+            return null;
+        }
+
+        var settings = _settings.Current;
+        var identity = await ResolveIdentityAsync(identityAdapter, query, settings, allowSearch: true, cancellationToken).ConfigureAwait(false);
+        if (identity is null)
+        {
+            return null;
+        }
+
+        var (tmdbId, confidence, byId, identityRecord) = identity.Value;
+        var primary = identityRecord
+            ?? await identityAdapter.GetDetailsAsync(tmdbId, query, cancellationToken).ConfigureAwait(false);
+        if (primary is null)
+        {
+            LogDetailsMissing(_logger, query.Kind, tmdbId);
+            return null;
+        }
+
+        var records = new List<ProviderRecord> { primary };
+        var itemIds = primary.Ids.Merge(query.Ids);
+        var secondaries = _metadataAdapters.Where(a => a.Source != MetadataSource.Tmdb && a.IsConfigured).ToList();
+        foreach (var adapter in secondaries)
+        {
+            var record = await TryAsync(adapter.Source, () => FetchSecondaryAsync(adapter, query, itemIds, cancellationToken)).ConfigureAwait(false);
+            if (record is not null)
+            {
+                records.Add(record);
+            }
+        }
+
+        var merged = FieldMerger.Merge(primary, records, settings.FieldPriorities, query.Language);
+        merged = merged with { Values = merged.Values with { People = LimitCast(merged.Values.People, settings.MaxCastMembers) } };
+
+        var ratings = new List<ProviderRating>(merged.Values.Ratings);
+
+        // A provider already asked for metadata has delivered its ratings with the record; asking again would
+        // only spend quota (OMDb allows 1,000 requests a day).
+        var alreadyAsked = secondaries.Select(a => a.Source).Append(MetadataSource.Tmdb).ToHashSet();
+        foreach (var adapter in _ratingAdapters.Where(a => a.IsConfigured && !alreadyAsked.Contains(a.Source)))
+        {
+            var extra = await TryAsync(adapter.Source, () => adapter.GetRatingsAsync(query.Kind, merged.Values.Ids, cancellationToken)).ConfigureAwait(false);
+            ratings.AddRange(extra ?? []);
+        }
+
+        var distinctRatings = ratings.Where(r => r.IsValid()).DistinctBy(r => r.Source).ToList();
+        var unified = UnifiedScoreCalculator.Calculate(distinctRatings, settings.UnifiedScore);
+        var subjectKey = query.SubjectKey(tmdbId);
+
+        await _store.SaveEnrichmentAsync(subjectKey, distinctRatings, merged.Provenance, cancellationToken).ConfigureAwait(false);
+
+        return new EnrichmentResult
+        {
+            SubjectKey = subjectKey,
+            Confidence = confidence,
+            IdentifiedById = byId,
+            Metadata = merged,
+            Ratings = distinctRatings,
+            UnifiedScore = unified,
+            CommunityRating = RatingSelector.SelectCommunityRating(distinctRatings, unified, [.. settings.CommunityRating]),
+            CriticRating = RatingSelector.SelectCriticRating(distinctRatings, [.. settings.CriticRating]),
+        };
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ScoredCandidate>> SearchAsync(MediaQuery query, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+
+        var adapter = IdentityAdapter();
+        if (adapter is null || query.Kind is not (MediaKind.Movie or MediaKind.Series))
+        {
+            return [];
+        }
+
+        var byId = await ResolveByIdAsync(adapter, query, cancellationToken).ConfigureAwait(false);
+        if (byId is not null)
+        {
+            var (id, record) = byId.Value;
+            var candidate = new MatchCandidate(MetadataSource.Tmdb, id, record.Title ?? query.Title ?? id)
+            {
+                OriginalTitle = record.OriginalTitle,
+                Year = record.Year,
+                PremiereDate = record.PremiereDate,
+                Overview = record.Overview,
+                ImageUrl = record.Artwork.FirstOrDefault(a => a.Kind == ArtworkKind.Primary)?.Url,
+            };
+            return [new ScoredCandidate(candidate, new ConfidenceScore(MediaIdentificationEngine.VerifiedIdConfidence), ["verified external ID +100"])];
+        }
+
+        if (string.IsNullOrWhiteSpace(query.Title))
+        {
+            return [];
+        }
+
+        var candidates = await adapter.SearchAsync(query, cancellationToken).ConfigureAwait(false);
+        return MediaIdentificationEngine.Rank(query, candidates);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ArtworkCandidate>> GetArtworkAsync(MediaQuery query, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+
+        var adapter = IdentityAdapter();
+        if (adapter is null)
+        {
+            return [];
+        }
+
+        var identity = await ResolveIdentityAsync(adapter, query, _settings.Current, allowSearch: false, cancellationToken).ConfigureAwait(false);
+        if (identity is null)
+        {
+            return [];
+        }
+
+        var record = identity.Value.Record
+            ?? await adapter.GetDetailsAsync(identity.Value.TmdbId, query, cancellationToken).ConfigureAwait(false);
+        return record?.Artwork ?? [];
+    }
+
+    private static List<PersonCredit> LimitCast(IReadOnlyList<PersonCredit> people, int maxActors)
+    {
+        var actors = 0;
+        return people.Where(p => p.Role != PersonRole.Actor || ++actors <= maxActors).ToList();
+    }
+
+    private static string LookupKey(MediaQuery query)
+        => query.Path ?? string.Create(CultureInfo.InvariantCulture, $"{query.Kind}|{TitleNormalizer.Normalize(query.Title)}|{query.Year}");
+
+    private static async Task<(string Id, ProviderRecord Record)?> ResolveByIdAsync(IMetadataSourceAdapter adapter, MediaQuery query, CancellationToken cancellationToken)
+    {
+        // A TMDB ID counts only after TMDB confirms it exists; an unknown ID falls through to the other IDs.
+        if (query.Ids.Tmdb is string tmdbId)
+        {
+            var record = await adapter.GetDetailsAsync(tmdbId, query, cancellationToken).ConfigureAwait(false);
+            if (record is not null)
+            {
+                return (tmdbId, record);
+            }
+        }
+
+        var others = query.Ids with { Tmdb = null };
+        if (others.IsEmpty)
+        {
+            return null;
+        }
+
+        var found = await adapter.FindIdAsync(query.Kind, others, cancellationToken).ConfigureAwait(false);
+        if (found is null)
+        {
+            return null;
+        }
+
+        var details = await adapter.GetDetailsAsync(found, query, cancellationToken).ConfigureAwait(false);
+        return details is null ? null : (found, details);
+    }
+
+    private static async Task<ProviderRecord?> FetchSecondaryAsync(IMetadataSourceAdapter adapter, MediaQuery query, ExternalIds itemIds, CancellationToken cancellationToken)
+    {
+        var id = await adapter.FindIdAsync(query.Kind, itemIds, cancellationToken).ConfigureAwait(false);
+        return id is null ? null : await adapter.GetDetailsAsync(id, query, cancellationToken).ConfigureAwait(false);
+    }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Jump Start skipped an item: TMDB is not configured")]
+    private static partial void LogIdentityProviderMissing(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Jump Start could not identify a {Kind} confidently (best {Confidence}, needs {Minimum}); recorded for review")]
+    private static partial void LogNeedsReview(ILogger logger, MediaKind kind, int confidence, int minimum);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "TMDB has no {Kind} details for ID {TmdbId}")]
+    private static partial void LogDetailsMissing(ILogger logger, MediaKind kind, string tmdbId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Source} failed and was skipped for this item: {Reason}")]
+    private static partial void LogSecondaryFailed(ILogger logger, MetadataSource source, string reason);
+
+    private IMetadataSourceAdapter? IdentityAdapter()
+        => _metadataAdapters.FirstOrDefault(a => a.Source == MetadataSource.Tmdb && a.IsConfigured);
+
+    private async Task<(string TmdbId, ConfidenceScore Confidence, bool ById, ProviderRecord? Record)?> ResolveIdentityAsync(
+        IMetadataSourceAdapter adapter,
+        MediaQuery query,
+        EnrichmentSettings settings,
+        bool allowSearch,
+        CancellationToken cancellationToken)
+    {
+        var verified = new ConfidenceScore(MediaIdentificationEngine.VerifiedIdConfidence);
+
+        if (query.Kind is MediaKind.Season or MediaKind.Episode)
+        {
+            // Seasons and episodes inherit the identity of their series; Jellyfin passes the series IDs.
+            if (query.SeasonNumber is null || (query.Kind == MediaKind.Episode && query.EpisodeNumber is null))
+            {
+                return null;
+            }
+
+            var seriesId = query.SeriesIds.Tmdb
+                ?? await adapter.FindIdAsync(MediaKind.Series, query.SeriesIds, cancellationToken).ConfigureAwait(false);
+            return seriesId is null ? null : (seriesId, verified, true, null);
+        }
+
+        var byId = await ResolveByIdAsync(adapter, query, cancellationToken).ConfigureAwait(false);
+        if (byId is not null)
+        {
+            return (byId.Value.Id, verified, true, byId.Value.Record);
+        }
+
+        if (!allowSearch || string.IsNullOrWhiteSpace(query.Title))
+        {
+            return null;
+        }
+
+        var ranked = MediaIdentificationEngine.Rank(query, await adapter.SearchAsync(query, cancellationToken).ConfigureAwait(false));
+        var best = ranked.Count > 0 ? ranked[0] : null;
+        var matched = best is not null && best.Confidence.Value >= settings.MinimumConfidence;
+
+        await _store.SaveIdentificationAsync(
+            new IdentificationOutcome
+            {
+                LookupKey = LookupKey(query),
+                Kind = query.Kind,
+                QueryTitle = query.Title,
+                QueryYear = query.Year,
+                Matched = matched,
+                SubjectKey = matched ? query.SubjectKey(best!.Candidate.ProviderItemId) : null,
+                Confidence = best?.Confidence.Value ?? 0,
+                Candidates = ranked.Take(10).ToList(),
+            },
+            cancellationToken).ConfigureAwait(false);
+
+        if (!matched)
+        {
+            LogNeedsReview(_logger, query.Kind, best?.Confidence.Value ?? 0, settings.MinimumConfidence);
+            return null;
+        }
+
+        return (best!.Candidate.ProviderItemId, best.Confidence, false, null);
+    }
+
+    private async Task<T?> TryAsync<T>(MetadataSource source, Func<Task<T>> action)
+        where T : class?
+    {
+        try
+        {
+            return await action().ConfigureAwait(false);
+        }
+        catch (ProviderUnavailableException ex)
+        {
+            // A secondary provider failing must not lose the data the others delivered.
+            LogSecondaryFailed(_logger, source, ex.Message);
+            return default;
+        }
+    }
+}
