@@ -48,16 +48,27 @@ See [ARCHITECTURE.md §12](ARCHITECTURE.md#12-source-layout). Two rules are enfo
 - xUnit v3. Tests that touch the filesystem use `TestSupport/TempDirectory`, a fresh directory under the system temp folder that is deleted afterwards. **Never point a test at real media.**
 - Provider tests (from Phase 4) use recorded HTTP fixtures; no test calls a live API or needs credentials.
 
-## Installing a development build into Jellyfin
+## Local Jellyfin test server
 
-1. Build in Release.
-2. Stop Jellyfin.
-3. Create `<jellyfin data>/plugins/Jump Start_0.1.0.0/` and copy `src/JumpStart/bin/Release/net10.0/JumpStart.dll` into it. Copy **only** `JumpStart.dll`; the other assemblies come from the server.
-4. Start Jellyfin and open *Dashboard → Plugins*. Jump Start should appear in the list and in the sidebar.
+`scripts/dev-server.sh` sets up a portable Jellyfin 12.4 with the official portable FFmpeg in `.jellyfin-dev/` (ignored by git, no sudo, Linux x64/WSL). Downloads are checked against pinned SHA-256 hashes.
 
-> These steps have not yet been confirmed on a running Jellyfin 12 server (spike S1 in [JELLYFIN_INTEGRATION.md §7](JELLYFIN_INTEGRATION.md#7-phase-2-spike-verify-before-building-on-it)). They will be updated with the verified procedure.
+```bash
+scripts/dev-server.sh setup     # once: download and unpack, bind to 127.0.0.1:18096
+scripts/dev-server.sh install   # build Release and copy JumpStart.dll into the server
+scripts/dev-server.sh run       # start the server (foreground)
+```
 
-`<jellyfin data>` is `/var/lib/jellyfin` for Linux packages, `/config` in the official Docker image, and `%LOCALAPPDATA%\jellyfin` on Windows.
+Open http://127.0.0.1:18096 (from Windows too, through WSL localhost forwarding). On first start, complete the setup wizard. After `install`, restart the server to load the new build.
+
+Never add real media folders to this server. Use generated sample files only.
+
+## Installing a build into another Jellyfin server
+
+1. Stop Jellyfin.
+2. Create `<jellyfin data>/plugins/JumpStart_<version>/` and copy **only** `JumpStart.dll` into it. Other assemblies come from the server. If you replace a DLL while the server runs, copy to a temporary name and rename; never overwrite a loaded DLL in place.
+3. Start Jellyfin. Jump Start appears under *Dashboard → Plugins* and in the sidebar. Jellyfin writes `meta.json` itself.
+
+`<jellyfin data>` is `/var/lib/jellyfin` for Linux packages, `/config` in the official Docker image and `%LOCALAPPDATA%\jellyfin` on Windows. (Verified on the portable Linux build; S1 in [JELLYFIN_INTEGRATION.md §7](JELLYFIN_INTEGRATION.md#7-phase-2-spike-verify-before-building-on-it).)
 
 ## Commits and branches
 

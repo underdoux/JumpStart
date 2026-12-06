@@ -149,20 +149,25 @@ Event handlers only enqueue work. Processing happens on Jump Start's bounded bac
 
 ## 7. Phase 2 spike: verify before building on it
 
-Each item below is believed to work, but it must be shown working on a running Jellyfin 12 server before features depend on it.
+Run on 2026-12-07 against a local **Jellyfin 12.4.0** server (portable build, `scripts/dev-server.sh`) with plugin build 0.1.0.0.
 
-| # | Spike | Pass condition |
+| # | Spike | Result |
 |---|---|---|
-| S1 | Plugin loads; config page renders from embedded resource; `EnableInMainMenu` shows a sidebar entry | Visible in dashboard |
-| S2 | Plugin controller under `/JumpStart/…` with `RequiresElevation` | 401/403 for non-admin, 200 for admin |
-| S3 | `IHostedService` registered through `IPluginServiceRegistrator` starts and stops cleanly | Log lines on start/stop |
-| S4 | `Microsoft.Data.Sqlite` compiled with `ExcludeAssets=runtime` uses the server's copy (10.0.14) at runtime | DB opens; no load errors |
-| S5 | `ReportFileSystemChangeComplete(dir, true)` triggers a targeted scan that adds a newly placed file | Item appears without full scan |
-| S6 | Moved movie keeps watched state | User data intact after move |
+| S1 | Plugin loads; config page served from embedded resource; sidebar entry | ✅ `Loaded plugin: Jump Start 0.1.0.0`, status **Active**; `/web/ConfigurationPages?enableInMainMenu=true` lists `JumpStart` with icon `auto_fix_high`; `/web/ConfigurationPage?name=JumpStart` returns the page (HTTP 200) |
+| S2 | Controller under `/JumpStart/…` with `RequiresElevation` | ✅ no token **401**, non-admin user **403** (GET and PUT), admin **200/204** |
+| S3 | `IHostedService` registered through `IPluginServiceRegistrator` runs | ✅ `Jump Start database ready … (schema version 0)` logged on every start |
+| S4 | `Microsoft.Data.Sqlite` compiled with `ExcludeAssets=runtime` uses the server's copy | ✅ database created and reopened; no load errors |
+| S5 | `ReportFileSystemChangeComplete(dir, true)` triggers a targeted scan | ⏳ Moved to **Phase 6**: verified with the real `LibrarySynchronizer` instead of throwaway spike code |
+| S6 | Moved movie keeps watched state | ⏳ Moved to **Phase 6**, same reason. Phase 6 cannot complete without it |
 
-**Blocker:** Docker is not installed in the current development environment, so S1–S6 cannot run yet. Options: install Docker Desktop with WSL integration, or install the Jellyfin 12 server package directly in WSL. This needs the owner's approval.
+Additional findings:
 
----
+- Jellyfin **12 refuses to start without FFmpeg** (`FfmpegException: Failed to find valid ffmpeg`). The dev server uses the official portable `jellyfin-ffmpeg` 8.1.
+- `PluginConfigurationsPath` resolves to `<data dir>/plugins/configurations`, so Jump Start data lives in `<data dir>/plugins/configurations/JumpStart/`.
+- A plugin copied by hand into `plugins/<folder>/` loads without `meta.json`; Jellyfin writes one itself (with `targetAbi` set to the running server version).
+- Enums are serialized as **strings** in plugin configuration and in Jump Start API responses.
+- Posting `MinimumConfidence = 5` through Jellyfin's standard configuration endpoint stores **60**, which confirms `UpdateConfiguration` normalization.
+- A stored credential did not appear in the plugin configuration JSON, the Jellyfin logs or any API response; `secrets.json` had mode `600`.
 
 ## 8. Distribution
 
