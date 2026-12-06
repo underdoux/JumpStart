@@ -1,0 +1,337 @@
+# Jump Start — Architecture
+
+**Status:** Phase 1 baseline. Sections marked *(spike)* depend on the Phase 2 verification list in [JELLYFIN_INTEGRATION.md §7](JELLYFIN_INTEGRATION.md#7-phase-2-spike-verify-before-building-on-it).
+
+---
+
+## 1. Technical feasibility summary
+
+| Capability | Feasible? | How | Main risk |
+|---|---|---|---|
+| Native metadata providers | ✅ Verified interfaces | `IRemoteMetadataProvider<,>` per item type, aggregating internally | Admin must place Jump Start first in fetcher order |
+| Field-level merge + provenance | ✅ | Inside the plugin; provenance in plugin DB | None significant |
+| Multi-provider ratings | ⚠️ Partial in Jellyfin UI | Plugin store + dashboard; Jellyfin shows 2 native fields | Platform limit, documented |
+| Rename + Move with journal/rollback | ✅ | .NET file APIs behind `SafeFileOperationService` | Cross-volume moves not atomic → copy-verify protocol |
+| Targeted library sync | ✅ Verified interfaces *(spike S5)* | `ILibraryMonitor` begin/complete with `refreshPath: true` | Behavior must be confirmed on a live server |
+| Watched-state preservation after move | ⚠️ Expected *(spike S6)* | Provider-ID-based user data keys | Fallback via `IUserDataManager` if needed |
+| Automatic mode | ✅ | Inbox watcher + `ItemAdded` + scheduled tasks | Partial downloads → multi-signal stability check |
+| Dashboard | ✅ *(spike S1, S2)* | Embedded HTML/JS pages + admin-only REST controllers | Must not restyle Jellyfin globally |
+| Secure credential storage | ⚠️ Limited | No Jellyfin secret store; write-only fields, redaction, optional encryption | Plaintext config on server disk if encryption unavailable |
+| SQLite storage | ✅ *(spike S4)* | Server's own `Microsoft.Data.Sqlite` 10.0.14 | Version drift with future servers → pinned and CI-checked |
+
+No requirement in the master brief is infeasible. Four need the documented workarounds above.
+
+---
+
+## 2. Architectural style
+
+Clean Architecture inside **one plugin assembly, `JumpStart.dll`**, with layer boundaries enforced by an automated architecture test rather than by separate assemblies. One DLL keeps packaging and loading simple. The test (reflection over the built assembly) fails the build if a type in `JumpStart.Core.*` references `MediaBrowser.*` or `Jellyfin.*` namespaces, other than `Emby.Naming` (a pure parsing library with no server dependencies).
+
+```
+┌─────────────────────────────────────────────────────────────────────┐
+│ Presentation      Dashboard pages (HTML/JS) · REST controllers      │
+├─────────────────────────────────────────────────────────────────────┤
+│ Jellyfin glue     Plugin · ServiceRegistrator · Jellyfin providers  │
+│ (Integration)     · Library event listener · Scheduled tasks       │
+│                   · LibrarySynchronizer                             │
+├─────────────────────────────────────────────────────────────────────┤
+│ Application       Pipelines: EnrichmentPipeline, OrganizePipeline   │
+│                   · Job queues · Planner · Approval workflow        │
+├─────────────────────────────────────────────────────────────────────┤
+│ Domain (Core)     Models · Aggregation · Matching · Ratings ·       │
+│                   Templates · Classification · Sidecar rules        │
+├─────────────────────────────────────────────────────────────────────┤
+│ Infrastructure    Provider adapters (HTTP) · SafeFileOperationService│
+│                   · SQLite stores · Cache · Clock · FileSystem      │
+└─────────────────────────────────────────────────────────────────────┘
+        Dependencies point downward/inward through interfaces only.
+```
+
+All filesystem mutation goes through `ISafeFileOperationService`. The low-level `IFileSystemGateway` (the only type that calls `File.Move`, `File.Copy` or `Directory.CreateDirectory`) is `internal` to `JumpStart.FileOperations`. A second architecture test asserts that no other namespace calls mutating `System.IO` APIs.
+
+---
+
+## 3. Component map
+
+| Component | Responsibility | Key collaborators |
+|---|---|---|
+| `Plugin` | Entry point, configuration, dashboard pages | `BasePlugin<PluginConfiguration>`, `IHasWebPages` |
+| `ServiceRegistrator` | Registers all services, hosted services, HTTP clients | `IPluginServiceRegistrator` |
+| `JumpStart{Movie,Series,Season,Episode}Provider` | Jellyfin-facing providers that call the aggregation engine | `IRemoteMetadataProvider<,>` |
+| `JumpStartImageProvider` | Image candidates merged across adapters | `IRemoteImageProvider` |
+| `MetadataAggregationEngine` | Search → match → fetch → normalize → merge → validate | Adapters, `FieldPriorityPolicy`, `ProvenanceStore` |
+| `RatingAggregationService` | Collect, store, compute Unified Score | `IRatingSourceAdapter`s, `RatingStore` |
+| `MediaIdentificationEngine` | Signals → candidates → confidence | `FilenameParser` (Emby.Naming), adapters |
+| `MediaScanner` | Read-only enumeration and compliance checks | `PathValidator`, `SidecarDetector` |
+| `MediaClassifier` | Movie / episode / special / extra / trailer / anime | Parser results, folder context, provider type |
+| `NamingTemplateEngine` | Parse, validate and render templates; sanitize | `FilenameSanitizer` |
+| `OrganizationPlanner` | Build `OrganizationPlan` (ordered steps, collisions) | Template engine, `CollisionDetector`, `SidecarManagementService` |
+| `SidecarManagementService` | Associate and rename sidecars with the video | Sidecar rules |
+| `SafeFileOperationService` | Execute plans with write-ahead journal, verify, rollback | `OperationJournal`, `IFileSystemGateway` |
+| `RecoveryService` | On startup, reconcile non-terminal journal entries | Journal, gateway |
+| `LibrarySynchronizer` | Suppress watcher, targeted refresh, confirm item | `ILibraryMonitor`, `ILibraryManager` |
+| `AutomaticOrganizationService` | Inbox watching, stability checks, enqueue | `FileStabilityMonitor`, queues |
+| `JobQueue<T>` | Bounded channels, per-key locks, retry | `System.Threading.Channels`, Polly |
+| `ProviderHealthMonitor` | Last success/error, quota state | Adapters |
+| Stores | Journal, plans, identification results, overrides, provenance, ratings, cache | SQLite |
+
+---
+
+## 4. Metadata aggregation
+
+```
+Jellyfin refresh ─► JumpStartMovieProvider.GetMetadata(MovieInfo)
+                       │
+                       ▼
+     1. Build MediaQuery (name, year, path, ProviderIds, language)
+     2. Resolve identity:
+          external ID present ─► verify with owning adapter ─► Exact (≥95)
+          else ─► MediaIdentificationEngine (search all enabled adapters)
+     3. Below the configured confidence ─► return no result; record "needs review"
+     4. Fetch details from every enabled adapter (parallel, rate-limited, cached)
+     5. Normalize ─► ProviderRecord per adapter
+     6. FieldMerger: for each field, walk FieldPriorityPolicy order; take the first
+        value that passes validation (non-empty, right type, language match)
+     7. Respect LockedFields / IsLocked
+     8. Record provenance (field ─► provider, fetched_at)
+     9. Return MetadataResult<Movie>; Jellyfin persists it
+```
+
+### Conflict resolution rules (in order)
+
+1. A locked field or manual override always wins and is never proposed for change.
+2. The configured provider priority for that field.
+3. Skip values that fail validation (for example a year more than 1 away from the identified release year, empty strings, overviews in the wrong language when a correct-language one exists).
+4. For lists (genres, studios): the primary provider's list, de-duplicated case-insensitively. No unions across providers by default, because unions produce noisy genre lists. A union is available as an option.
+5. For people: the highest-priority provider that has any cast, merged with crew from the same provider. Cross-provider person matching is by external ID only.
+6. Every change versus the item's current value is logged in metadata history. With "Preserve existing data" on (the default), an existing non-empty value is replaced only if the user approved overwrites for that field.
+
+---
+
+## 5. Smart matching
+
+### Signals
+
+| Signal | Source | Weight / effect |
+|---|---|---|
+| External ID (IMDb `tt…`, TMDB, TVDB) from Jellyfin item, NFO, or `[tmdbid-123]` / `{imdb-tt…}` tags in the path | Item, NFO, path | Verified ID ⇒ score 100 (Exact); unverified ID still contributes 60 |
+| Title similarity | Parsed name vs. title, original title, alternative/localized titles | 0–45 (normalized token-set similarity; diacritics and punctuation folded) |
+| Year | Parsed year vs. release/first-air year | exact +25 · ±1 +12 · absent 0 · mismatch −30 |
+| Kind agreement | `SxxEyy` pattern / folder layout vs. candidate type | +10 / −40 if contradictory |
+| Runtime | Probed duration vs. provider runtime | within 5% +10 · within 15% +5 · beyond 30% −10 |
+| Episode check | Season/episode exists for the candidate series | +10 / −25 |
+| Air date | Date-named episodes vs. episode air date | exact +15 |
+| Uniqueness | Gap between top and second candidate | top − second < 10 ⇒ −15 (ambiguous) |
+
+The score is clamped to 0–100 and mapped to the bands in the PRD (Exact ≥ 95, High 80–94, Medium 60–79, Review < 60). Weights live in one table, are covered by unit tests, and are tuned against a labeled fixture corpus checked into `tests/fixtures/identification/`.
+
+Same-title remakes (for example *Dune* 1984 vs. 2021) are resolved by year. With no year and two strong candidates, the uniqueness penalty forces manual review.
+
+Filename parsing uses Jellyfin's own `Emby.Naming` (`VideoResolver`, `EpisodePathParser`, `CleanDateTimeParser`, `StackResolver`, `ExtraRuleResolver`) so that Jump Start and Jellyfin interpret names identically. Release-group noise (resolution, codec, source tags) is extracted into `MediaProperties` for the `Resolution`, `Codec`, `Source`, `Edition` template tokens.
+
+---
+
+## 6. File scanner and classification
+
+### Scanner (read-only)
+
+- Inputs: configured roots (movies, TV, anime, specials, extras, inbox).
+- Uses `Directory.EnumerateFiles` with `EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = Hidden | System, IgnoreInaccessible = true }` and does **not** follow symbolic links or junctions into other trees.
+- Emits `ScannedFile` records: path, size, mtime, kind (video, subtitle, artwork, nfo, chapter, other), and parse result.
+- Groups videos with candidate sidecars by basename stem and folder.
+- Compliance checks compare the current path with the path the template would generate: compliant, non-compliant, or unknown (not identified).
+- Detects orphan sidecars (no video with a matching stem) and duplicate candidates (same external ID, multiple files that are not stacked parts or editions).
+- Incremental: stores the last scan's `(path, size, mtime)` and re-parses only changed entries.
+
+### Classification
+
+| Class | Rule (first match wins) |
+|---|---|
+| Extra / trailer / behind-the-scenes | `Emby.Naming` extra rules (suffixes like `-trailer`, folders like `extras/`, `behind the scenes/`) |
+| Episode | Episode pattern (`S01E02`, `1x02`, date-based) or inside a series/season folder |
+| Special | Season 0 / `Specials` folder / provider marks it special |
+| Anime | Inside the Anime root, or an AniList match outranks TMDB with confidence ≥ High |
+| Multi-part movie | `StackResolver` (`cd1`, `part2`, …) |
+| Movie version | Same identified movie, different resolution or edition |
+| Movie | Default for an identified feature without episode signals |
+| Unknown | No class reaches the confidence threshold → manual review |
+
+A file is **never** classified as a movie merely because it is a video.
+
+---
+
+## 7. Execution modes: one pipeline
+
+```
+           Manual (dashboard)                Automatic
+           ─────────────────                ──────────
+   "Scan" / "Preview" button        Inbox watcher / ItemAdded / schedule
+                 │                                 │
+                 └──────────────┬──────────────────┘
+                                ▼
+          OrganizePipeline.PlanAsync(scope)     ← read-only
+          scan → identify → classify → template → collision check → plan
+                                ▼
+                      Plan stored (Pending)
+                                ▼
+         Approval gate ── manual: user approves items in Preview
+                      └─ automatic: policy approves if ALL hold:
+                           automatic mode on, dry-run off,
+                           confidence ≥ threshold, no collision,
+                           all sidecars associated with high confidence,
+                           file stable
+                         otherwise ─► stays Pending ("Requires review")
+                                ▼
+          OrganizePipeline.ExecuteAsync(plan)   ← SafeFileOperationService
+                                ▼
+                LibrarySynchronizer ─► journal Completed
+```
+
+Manual and automatic modes differ **only** in who passes the approval gate. There is no second code path.
+
+**Dry run is mandatory before the first execution:** a scope (root folder) cannot execute until at least one preview has been generated for it, and the global "Dry run" switch is on by default.
+
+### Automatic mode details
+
+- **Inbox model (recommended):** the user configures inbox folders outside the libraries. Files are organized into the library roots, so Jellyfin sees them only at their final path.
+- **In-library model:** `ItemAdded` events for items under library roots enqueue an organize job for that item.
+- **File stability** (all must pass before planning):
+  1. size and mtime unchanged across N consecutive checks (default 3 checks, 20 s apart);
+  2. settle delay since last change (default 60 s);
+  3. minimum size (default 50 MB for video; configurable);
+  4. the file can be opened with `FileShare.None` (Windows) or with read access plus no recent writes (Linux/macOS, where advisory locks are not reliable);
+  5. no partial-download markers: siblings or extensions like `.part`, `.!qB`, `.crdownload`, `.tmp`, `_UNPACK_`/`_FAILED_` folders;
+  6. optional external completion signal (a `.jumpstart-ready` marker or an API call from a downloader script).
+- Failed stability checks are retried with exponential backoff up to a limit, then reported.
+
+---
+
+## 8. Background processing
+
+| Queue | Default concurrency | Notes |
+|---|---|---|
+| Metadata enrichment | 4 | Bounded further by each provider's rate limiter |
+| Scanning | 1 | One scan per root at a time |
+| Identification | 4 | |
+| Rename + Move | 2 | Never two operations on the same file or destination folder |
+| Sidecars | part of Rename + Move | Same operation, same lock |
+| Artwork | 2 | |
+| Library sync | 1 | Coalesces paths in the same folder |
+
+- `System.Threading.Channels` bounded channels; producers wait when full (no unbounded memory growth).
+- **Keyed locks** by normalized source path, destination path and Jellyfin item ID prevent conflicting concurrent work.
+- **De-duplication:** a job whose key is already queued or running is dropped and logged.
+- **Retries:** Polly (the server's own 8.7.0 copy) with exponential backoff and jitter for transient HTTP and IO errors. Permanent errors (401, 404, invalid template) are not retried.
+- **Timeouts:** 30 s per HTTP request, overall budget per job.
+- Every job takes a `CancellationToken` linked to server shutdown.
+- Work runs on background tasks only. Event handlers and controller actions return immediately after enqueueing.
+
+---
+
+## 9. Storage
+
+**Decision:** one SQLite database at `<plugin data folder>/jumpstart.db`, opened through `Microsoft.Data.Sqlite`, which the Jellyfin 12.4 server already ships (10.0.14). The plugin compiles against it with `ExcludeAssets=runtime`, so no second SQLite copy is loaded *(spike S4)*. Plugin settings stay in Jellyfin's standard plugin XML configuration.
+
+Why SQLite and not JSON files: the operation journal needs atomic, durable state transitions and queries ("all operations in state Executing"). JSON files would mean re-implementing transactions. Why not EF Core: unnecessary weight; a handful of tables with hand-written SQL is simpler to review.
+
+| Table | Purpose |
+|---|---|
+| `schema_version` | Single row; current migration number |
+| `operations` | Journal: id, plan_id, item_id, type, state, source, destination, fingerprints, error, timestamps |
+| `operation_steps` | Ordered steps per operation with their own state (write-ahead intents) |
+| `plans`, `plan_items` | Pending organization plans and per-item approval status |
+| `identifications` | Last identification per file: candidates, chosen match, confidence, signals |
+| `manual_overrides` | User-pinned matches and per-field metadata overrides |
+| `provenance` | item_id, field, provider, value hash, fetched_at |
+| `ratings` | item_id, provider, score, max, votes, url, updated_at |
+| `cache` | provider, key, payload, expires_at, size, last_access |
+| `metadata_history` | item_id, field, old/new hash, source, timestamp |
+| `scan_index` | path, size, mtime, last parse result |
+
+- `PRAGMA journal_mode=WAL; synchronous=FULL` for the journal; every state transition is one transaction.
+- Forward-only numbered migrations in code; before each migration the DB file is copied to `jumpstart.db.bak-<version>`.
+- Indexes on `operations(state)`, `operations(item_id)`, `ratings(item_id)`, `cache(expires_at)`, `plan_items(plan_id, status)`.
+- Startup integrity check (`PRAGMA quick_check`); on failure the DB is moved aside and rebuilt. The cache is disposable; the journal is restored from the latest backup and reconciled against the filesystem by `RecoveryService`.
+- Retention: completed operations kept 365 days (configurable); cache bounded by size.
+
+---
+
+## 10. Security risk assessment
+
+| # | Threat | Impact | Likelihood | Mitigation |
+|---|---|---|---|---|
+| T1 | Path traversal via template tokens (`../`, absolute paths in a title) | Files written outside library | Medium | Tokens sanitized **before** substitution; rendered path canonicalized and checked to be under the configured root; separators in token values replaced |
+| T2 | Symlink/junction escape | Move outside roots, overwrite system files | Medium | Resolve every existing ancestor with `ResolveLinkTarget(returnFinalTarget: true)`; refuse if any resolves outside the root; symlinked media files skipped by default |
+| T3 | Overwriting existing files | Data loss | Medium | Never `overwrite: true`; temp file created with `FileMode.CreateNew`; final step re-checks destination under lock |
+| T4 | API key leak via logs, API responses, exports | Credential misuse | Medium | Keys write-only in API (`"configured": true` only); `SecretString` type with redacted `ToString`; HTTP logging excludes query strings for key-in-URL providers (OMDb) |
+| T5 | API keys readable from config XML on disk | Credential misuse by local users | Medium | Optional encryption with ASP.NET Core Data Protection if the server provides it *(Phase 2 check)*; documented file-permission guidance; no claim of secure storage |
+| T6 | SSRF via provider-returned image URLs | Requests to internal network | Low–Medium | HTTPS only; host allow-list per adapter (`image.tmdb.org`, `assets.fanart.tv`, `artworks.thetvdb.com`, `s4.anilist.co`, OMDb poster host); provider base URLs are constants, not settings |
+| T7 | Non-admin users calling organizer APIs | Unauthorized file moves | Medium | Every controller requires `Policies.RequiresElevation`; mutating endpoints require POST plus confirmation token from a preview |
+| T8 | CSRF / XSS in dashboard | Admin session abuse | Low | Jellyfin token auth headers (not cookies) for API calls; all dynamic text inserted with `textContent`, never `innerHTML` |
+| T9 | Malicious NFO / filenames (XML bombs, huge files) | DoS | Low | `XmlReaderSettings { DtdProcessing = Prohibit, MaxCharactersInDocument }`; size caps |
+| T10 | Partial-download processing | Corrupt library entries | Medium | Multi-signal stability checks (§7) |
+| T11 | Crash mid-move | Lost or duplicated files | Medium | Write-ahead journal, source preserved until verification, `RecoveryService` |
+| T12 | Supply-chain (dependencies, Actions) | Compromised build | Low–Medium | Minimal dependencies; Dependabot; dependency-review; Actions pinned to commit SHAs; least-privilege `permissions:` |
+| T13 | Provider ToS violation | Key revocation / legal | Low | User-supplied keys, no scraping, attribution page, rate limiting |
+
+---
+
+## 11. Architecture decision records
+
+| ADR | Decision | Consequence |
+|---|---|---|
+| 001 | Target Jellyfin **12.x / net10.0**; compile against 12.0.0, `targetAbi 12.0.0.0` | 10.11 users are not supported; CI also checks latest 12.x |
+| 002 | **One aggregating provider per item type**, field-level merge inside the plugin | Admin must order "Jump Start" first; Jellyfin's merge only fills gaps |
+| 003 | Multi-provider ratings in plugin store; Jellyfin's two rating fields filled by configurable choice | Full ratings visible only in Jump Start dashboard/API |
+| 004 | **SQLite** via server-provided `Microsoft.Data.Sqlite`; settings in plugin XML | Small, transactional, no extra runtime dependency |
+| 005 | **Single assembly** with architecture tests instead of multiple projects | Simple packaging; boundaries still enforced |
+| 006 | Reuse **Emby.Naming** parsers | Identification consistent with Jellyfin |
+| 007 | **Inbox model** preferred for automatic mode; in-library supported | Fewer duplicate/rediscovery issues |
+| 008 | **No path mutation of Jellyfin items**; sync via `ILibraryMonitor` targeted refresh | Relies on Jellyfin rediscovery; verified in spike S5/S6 |
+| 009 | Cross-volume: copy → verify SHA-256 → finalize; **source kept by default** | Safe by default; user opts in to source removal |
+| 010 | User-supplied API keys; no bundled keys | Extra setup step; no shared-key leakage or ToS breach |
+| 011 | Dashboard = embedded HTML/JS with Jellyfin's own components and CSS variables; no front-end build chain in 1.0 | Fewer dependencies; consistent look |
+| 012 | License recommendation **GPL-3.0-or-later** *(awaiting owner confirmation)* | Matches the official template and most Jellyfin plugins |
+
+---
+
+## 12. Source layout
+
+```
+JumpStart/
+├── .github/                      workflows, dependabot, templates (Phase 2 + 11)
+├── branding/                     logo, icons, social (Phase 3)
+├── docs/                         this documentation
+├── scripts/                      version check, package, manifest update
+├── src/JumpStart/
+│   ├── Plugin.cs
+│   ├── ServiceRegistrator.cs
+│   ├── Configuration/            PluginConfiguration, config pages (embedded)
+│   ├── Core/                     Models, Interfaces, Enums (no Jellyfin refs)
+│   ├── Aggregation/              MetadataAggregationEngine, FieldMerger, priorities
+│   ├── Ratings/                  RatingAggregationService, UnifiedScoreCalculator
+│   ├── Matching/                 MediaIdentificationEngine, ConfidenceScorer
+│   ├── Providers/{Tmdb,Omdb,ImdbDatasets,Tvdb,Trakt,AniList,FanartTv}/
+│   ├── Jellyfin/                 Jellyfin providers, external IDs, event listener, tasks
+│   ├── MediaOrganizer/
+│   │   ├── Scanner/  Classification/  NamingTemplates/  FolderOrganization/
+│   │   ├── SidecarManagement/  Planning/  Automation/
+│   ├── FileOperations/           SafeFileOperationService, CollisionDetector,
+│   │                             OperationJournal, RollbackService, RecoveryService,
+│   │                             PathValidator, FileSystemGateway (internal)
+│   ├── LibrarySynchronization/
+│   ├── BackgroundJobs/
+│   ├── Caching/
+│   ├── Storage/                  Db, migrations, stores
+│   └── Api/                      REST controllers (admin only)
+├── tests/
+│   ├── JumpStart.Tests/          unit + filesystem integration (temp dirs)
+│   └── fixtures/                 recorded provider responses, identification corpus
+├── Directory.Build.props         version, analyzers, nullable, warnings-as-errors
+├── build.yaml                    plugin metadata (jprm-compatible)
+├── JumpStart.slnx
+└── README.md, CHANGELOG.md, DEVELOPMENT_STATUS.md, CONTRIBUTING.md,
+    CODE_OF_CONDUCT.md, SECURITY.md, LICENSE
+```
+
+`Dashboard/` from the master brief's sample layout is split into `Configuration/` (embedded pages) and `Api/` (controllers), which matches how Jellyfin plugins ship web pages.

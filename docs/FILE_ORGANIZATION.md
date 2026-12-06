@@ -1,0 +1,216 @@
+# File Organization
+
+How Jump Start names files, builds folders and handles sidecars. Safety mechanics (journal, collisions, rollback) are in [FILE_OPERATION_SAFETY.md](FILE_OPERATION_SAFETY.md).
+
+---
+
+## 1. Roots
+
+Each category has its own configured root. Nothing is assumed.
+
+| Root | Contains | Required |
+|---|---|---|
+| Movies root | Movies, movie versions, movie extras | For movie organization |
+| TV root | Series, seasons, episodes, specials | For series organization |
+| Anime root | Anime series and films | Optional; falls back to TV / Movies roots |
+| Specials root | Season 0 content, if the user wants it separate | Optional; default is inside the series as `Season 00` |
+| Extras root | Extras that cannot be attached to a title | Optional |
+| Inbox folders | Incoming files for automatic mode | Optional (recommended for automation) |
+
+Validation at save time: each root must exist, be readable and writable by the Jellyfin process, must not be nested inside another root of a different category, and should match a Jellyfin library folder from `ILibraryManager.GetVirtualFolders()`. A mismatch is a warning, not an error.
+
+---
+
+## 2. Templates
+
+### Defaults
+
+| Template | Default |
+|---|---|
+| Movie folder | `{Title} ({Year})` |
+| Movie file | `{Title} ({Year})[ - {Edition}][ - {Resolution}]` |
+| Series folder | `{SeriesTitle} ({Year})` |
+| Season folder | `Season {SeasonNumber:00}` |
+| Episode file | `{SeriesTitle} - S{SeasonNumber:00}E{EpisodeNumber:00}[ - {EpisodeTitle}]` |
+| Anime season folder | `Season {SeasonNumber:00}` |
+| Anime episode (absolute mode) | `{SeriesTitle} - {AbsoluteNumber:000}[ - {EpisodeTitle}]` |
+| Specials folder | `Specials` for anime, `Season 00` otherwise (Jellyfin recognizes both) |
+
+`{Resolution}` in the movie file template only renders when the folder holds more than one version or the user enables "always include resolution".
+
+### Tokens
+
+| Token | Meaning | Example |
+|---|---|---|
+| `Title` | Display title (metadata language) | `Avengers Endgame` |
+| `OriginalTitle` | Original-language title | `千と千尋の神隠し` |
+| `Year` | Release year / first-air year | `2019` |
+| `SeriesTitle` | Series title | `Breaking Bad` |
+| `SeasonNumber` | Season number | `1` → `{SeasonNumber:00}` → `01` |
+| `EpisodeNumber` | First episode number | `2` |
+| `EpisodeNumberEnd` | Last episode in a multi-episode file | `3` |
+| `AbsoluteNumber` | Absolute episode number (anime) | `153` |
+| `EpisodeTitle` | Verified episode title | `Cat's in the Bag...` |
+| `Edition` | Detected edition | `Director's Cut` |
+| `Resolution` | Parsed or probed | `2160p` |
+| `Quality` | Source + resolution | `WEB-DL 1080p` |
+| `Source` | BluRay, WEB-DL, HDTV, … | `BluRay` |
+| `Codec` | Video codec | `x265` |
+| `AudioCodec` | Audio codec | `EAC3` |
+| `Part` | Multi-part number | `2` |
+| `ProviderID` | Jellyfin-style ID tag | `[tmdbid-299534]` |
+
+### Syntax
+
+```
+{Token}              value, or empty
+{Token:00}           zero-padded integer format (any .NET numeric format, invariant culture)
+[ - {Token}]         conditional section: rendered only if EVERY token inside is non-empty
+```
+
+- Multi-episode files render `S01E01-E03` automatically when `EpisodeNumberEnd` differs from `EpisodeNumber`.
+- Unknown tokens, unbalanced brackets or nested sections are template errors reported at save time.
+- **Episode titles are never invented.** No verified title means the conditional section disappears: `Breaking Bad - S01E01`.
+
+### Validation at save time
+
+A template is accepted only if:
+1. it parses;
+2. it uses only known tokens;
+3. the movie template contains `{Title}`, and the episode template contains `{SeasonNumber}` + `{EpisodeNumber}` (or `{AbsoluteNumber}` in absolute mode), so two different items cannot render to the same name;
+4. rendering a built-in sample set (including hostile samples like `../../etc`, `CON`, a 300-character title, emoji and RTL text) produces valid, contained paths.
+
+---
+
+## 3. Sanitization
+
+Applied to every **token value before substitution**, then to every rendered path component:
+
+| Rule | Action |
+|---|---|
+| `/` `\` in a value | Replaced with ` - ` (prevents the value from creating folders) |
+| Characters invalid on any supported OS: `< > : " \| ? *` and control chars 0–31 | `:` → ` -`, others removed |
+| `.` and `..` as whole components | Rejected |
+| Leading/trailing spaces and trailing dots | Trimmed (Windows silently strips them, which would break round-tripping) |
+| Windows reserved names (`CON`, `PRN`, `AUX`, `NUL`, `COM0–9`, `LPT0–9`, with or without extension) | Suffixed with `_` |
+| Component longer than 255 **bytes** in UTF-8 | Truncated at a grapheme boundary, keeping the extension and any `SxxEyy` / year part |
+| Unicode | Normalized to NFC (macOS NFD names would otherwise create apparent duplicates) |
+| Repeated spaces / dangling separators (`Title -  - 1080p`) | Collapsed |
+
+The rule set is the union of Windows and Linux rules on every platform, so a library that moves between OSes stays valid.
+
+---
+
+## 4. Folder strategy
+
+### Movies
+
+```
+Movies/
+└── Interstellar (2014)/
+    ├── Interstellar (2014).mkv
+    ├── Interstellar (2014).en.srt
+    └── extras/                       ← Jellyfin-recognized extras folder
+        └── Making Of.mkv
+```
+
+**Multiple versions** use Jellyfin's version naming, so Jellyfin groups them as one movie:
+
+```
+Movie Name (2024)/
+├── Movie Name (2024) - 1080p.mkv
+├── Movie Name (2024) - 2160p.mkv
+└── Movie Name (2024) - Director's Cut.mkv
+```
+
+Two files are treated as versions of one movie when they resolve to the same external ID with confidence ≥ High and differ in resolution or edition. If they also share resolution and edition, they are a **duplicate candidate**, reported and never merged automatically.
+
+**Multi-part movies** keep a part suffix Jellyfin stacks: `Movie Name (2024) - part1.mkv`, `- part2.mkv`.
+
+### Series
+
+```
+TV Shows/
+└── Breaking Bad (2008)/
+    ├── Season 01/
+    │   ├── Breaking Bad - S01E01 - Pilot.mkv
+    │   └── Breaking Bad - S01E02 - Cat's in the Bag....mkv
+    └── Season 00/
+        └── Breaking Bad - S00E01 - Good Cop Bad Cop.mkv
+```
+
+### Anime
+
+| Numbering mode | Folder | File |
+|---|---|---|
+| Season-based (default) | `Season 01/` | `Anime Name - S01E01` |
+| Absolute | `Season 01/` (single season) | `Anime Name - 001` |
+| Provider-specific | Follows the selected provider's ordering (TVDB aired/absolute, AniList per-cour entries, TMDB episode group) | |
+
+Absolute and season numbers are **never** assumed interchangeable. Mapping absolute 153 to S07E12 requires an explicit provider mapping (TVDB absolute order or a TMDB episode group). Without one, the item goes to manual review.
+
+Anime films go to the Anime root as `Anime Film (2024)/Anime Film (2024).mkv` if configured, otherwise to the Movies root.
+
+### Existing-folder detection
+
+Before planning a new folder, the planner:
+1. looks for a folder whose identity matches: same external ID in an NFO or `[tmdbid-…]` tag, or a Jellyfin item at that path with the same provider ID. Name similarity alone is not enough;
+2. reuses an existing correctly identified folder even if its name differs slightly from the template, and offers a separate "rename folder" step instead of creating a second folder;
+3. skips the file entirely if its current path already equals the target path (status: *Already organized*).
+
+---
+
+## 5. Sidecars
+
+### Recognized types
+
+| Kind | Extensions |
+|---|---|
+| Subtitles | `.srt`, `.ass`, `.ssa`, `.sub` + `.idx` (a pair moves together), `.vtt`, `.sup`, `.smi` |
+| Metadata | `.nfo` |
+| Artwork | `.jpg`, `.jpeg`, `.png`, `.webp`, `.tbn` with Jellyfin names (`poster`, `folder`, `fanart`, `backdrop`, `logo`, `banner`, `clearart`, `thumb`, `landscape`, `<stem>-thumb`) |
+| Chapters | `.xml` / `.txt` chapter files named after the video stem |
+| Other | `.edl`, trickplay folders (`<stem>.trickplay/`) |
+
+### Association rules
+
+A sidecar belongs to a video when its name starts with the video's **stem** followed by `.` or `-`, in the same folder (or a `Subs/` / `Subtitles/` subfolder). Confidence:
+
+| Situation | Association |
+|---|---|
+| `movie.en.forced.srt` next to `movie.mkv` | High: exact stem |
+| `movie.srt` in a folder with exactly one video | High |
+| `English.srt` in `Subs/` with exactly one video in the parent | Medium → moved only after approval |
+| `movie.srt` with two videos `movie.mkv` and `movie.2160p.mkv` | Ambiguous → left untouched, flagged for review |
+| Folder-level artwork (`poster.jpg`, `fanart.jpg`) in a single-movie folder | High (moves with the folder) |
+
+Low-confidence sidecars are never moved automatically.
+
+### Renaming
+
+The stem is replaced. Everything after the stem is preserved byte-for-byte:
+
+```
+movie.en.forced.srt   →  Movie (2024).en.forced.srt
+movie.id.sdh.srt      →  Movie (2024).id.sdh.srt
+movie-thumb.jpg       →  Movie (2024)-thumb.jpg
+movie.idx + movie.sub →  Movie (2024).idx + Movie (2024).sub
+```
+
+- Language codes, `forced`, `sdh`, `hi`, `cc`, `default` and free-text suffixes are kept as-is, so they stay Jellyfin-compatible.
+- File **contents** are never touched.
+- An existing sidecar at the destination is a collision handled like any other: no overwrite.
+- Sidecars move in the **same journaled operation** as their video. If a sidecar step fails, the operation rolls back to a consistent state (see safety doc).
+
+---
+
+## 6. Worked examples
+
+| Source | Identified as | Destination |
+|---|---|---|
+| `Downloads/Avengers.Endgame.2019.1080p.WEB-DL.mkv` | Movie, TMDB 299534, confidence 97 | `Movies/Avengers Endgame (2019)/Avengers Endgame (2019).mkv` |
+| `Downloads/Interstellar_2014.mkv` + `Interstellar_2014.en.srt` | Movie, 96 | `Movies/Interstellar (2014)/Interstellar (2014).mkv` + `.en.srt` |
+| `Downloads/movie_final_1080p.mkv` | No title signal, confidence 12 | **Not moved** → manual review |
+| `Downloads/breaking_bad_s01e02.mkv` | Episode, series TVDB 81189, 93 | `TV Shows/Breaking Bad (2008)/Season 01/Breaking Bad - S01E02 - Cat's in the Bag....mkv` |
+| `Downloads/Show.S01E01E02.mkv` | Multi-episode | `Show (2020)/Season 01/Show - S01E01-E02 - Title.mkv` (title included only if the provider has a combined title) |
+| `Movies/Dune/Dune.mkv` | Two strong candidates (1984, 2021), no year | **Not moved** → manual review |

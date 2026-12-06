@@ -1,0 +1,195 @@
+# File Operation Safety
+
+This document defines how Jump Start changes the filesystem. Every rule here is enforced in code by `SafeFileOperationService` and covered by tests that run against temporary directories only.
+
+## 1. Invariants
+
+These hold at all times, regardless of configuration:
+
+1. **No silent overwrite.** No code path calls a file API with `overwrite: true`.
+2. **No automatic deletion of user media.** The only files Jump Start deletes automatically are its own temporary files (`*.jumpstart-tmp-<opId>`) after a verified successful copy, while the source is still intact. Removing a cross-volume source is a separate, user-enabled step.
+3. **Write-ahead journaling.** The intent of every step is committed to the journal **before** the step runs, and its outcome after.
+4. **Confinement.** Every source and destination path is inside a configured root after full canonicalization and symlink resolution.
+5. **Single writer.** One operation at a time per source file and per destination folder (keyed locks).
+6. **Verification before success.** An operation is `Completed` only after its destination is checked on disk.
+
+## 2. Operation model
+
+An **operation** is one video plus its associated sidecars, moved and renamed as a unit. It consists of ordered **steps**:
+
+```
+CreateDirectory(dest folder)             – only if missing
+MoveFile(video)                          – same-volume rename, or cross-volume copy protocol
+MoveFile(sidecar 1..n)
+RemoveEmptyDirectory(source folder)      – only if it is empty AND was created for media
+                                           (never removes a root or a folder with other files)
+```
+
+### State machine
+
+```
+Planned ─► Approved ─► Executing ─► Verifying ─► Synchronizing ─► Completed
+                          │             │              │
+                          ▼             ▼              ▼
+                    RollingBack ◄── Failed      SyncPending (files fine; Jellyfin retry)
+                          │
+              ┌───────────┴────────────┐
+              ▼                        ▼
+         RolledBack              NeedsAttention (cannot auto-resolve; user decides)
+
+Completed ─► RollingBack ─► RolledBack           (user-requested rollback)
+```
+
+Each step has its own state: `Pending → Started → Done | Failed | Reverted`.
+
+## 3. Dry run
+
+Generating a plan never touches the filesystem beyond reads. A plan lists, per item:
+
+```
+ORIGINAL PATH:  /downloads/movie_final.mkv
+DESTINATION:    /media/movies/Movie Name (2024)/Movie Name (2024).mkv
+CONFIDENCE:     97 (Exact) — TMDB 12345 via [tmdbid] tag
+OPERATIONS:     Create Directory · Move (same volume) · Rename 2 subtitles
+COLLISIONS:     none
+STATUS:         Ready for execution
+```
+
+Dry run is on by default. Turning it off requires that at least one preview has been reviewed for that root.
+
+## 4. Path validation (`PathValidator`)
+
+For every path, before planning **and again** immediately before execution (the filesystem may have changed):
+
+1. `Path.GetFullPath`, then reject if the result differs in a way that indicates traversal.
+2. Walk from the root to the deepest **existing** ancestor; for each, if it is a link, resolve with `ResolveLinkTarget(returnFinalTarget: true)`. Reject if any resolved ancestor lies outside the root.
+3. Prefix comparison against the root **with a trailing separator** (so `/media/movies2` is not inside `/media/movies`). Case-insensitive on Windows, case-sensitive elsewhere.
+4. Reject the root itself as a move source or destination.
+5. Source files that are symlinks are skipped (reported) unless "follow symlinked files" is enabled.
+6. Check that the process can write to the destination folder (create-and-delete probe in a Jump Start-named temp file) before any step runs.
+
+## 5. Collision detection
+
+A collision exists if the destination path, or any sidecar destination, already exists, **or** if two items in the same plan target the same path. Matching is case-insensitive when the destination volume is case-insensitive (detected by probe).
+
+| Collision type | Detection | Resolution offered |
+|---|---|---|
+| Same file already there | Size equal and SHA-256 of both equal | Mark source as *duplicate of organized file*; nothing moved; user may remove the source manually |
+| Same media, different file | Both resolve to the same external ID | Treat as **version**: suggest a version suffix (`- 2160p`); requires approval |
+| Different media, same name | Different IDs / unknown | Block. Options: rename with suffix ` (2)`, skip, or manual destination |
+| Two plan items, same target | Plan-level check | Second item blocked until resolved |
+
+Automatic mode **never** resolves a collision on its own; the item goes to *Requires review*.
+
+## 6. Execution protocol
+
+### Same volume (same device ID)
+
+```
+1. journal: step Started (intent: src → dst)
+2. File.Move(src, dst, overwrite: false)
+      – IOException because dst exists ⇒ step Failed (collision raced in) ⇒ rollback
+3. verify: dst exists, size == recorded size, src no longer exists
+4. journal: step Done
+```
+
+A rename within one filesystem is a single metadata change. Jump Start still does not describe the **whole operation** (video + sidecars + folder) as atomic; atomicity is provided by journaling and rollback, not by the OS.
+
+### Cross volume (different device IDs or move fails with a cross-device error)
+
+```
+1. journal: step Started (intent: copy src → tmp → dst)
+2. open tmp = dst + ".jumpstart-tmp-<opId>" with FileMode.CreateNew
+3. stream copy src → tmp while computing SHA-256 of the source bytes read
+4. flush tmp to disk (FileStream.Flush(flushToDisk: true))
+5. re-read tmp, compute SHA-256; compare with source hash and size
+      mismatch ⇒ delete tmp (our own file), step Failed, source untouched
+6. preserve timestamps (mtime) on tmp
+7. File.Move(tmp, dst, overwrite: false)   ← same volume, final name appears at once
+8. verify dst; journal: step Done, record hash
+9. source handling per policy:
+      KeepSource (default) ⇒ source left in place; operation marked "source retained";
+                             dashboard offers "Remove retained sources" (confirmation required)
+      RemoveSourceAfterVerify (opt-in) ⇒ journal intent, delete source, journal done
+```
+
+Same-volume vs. cross-volume is determined by comparing device IDs of the source file and the destination folder (Unix `stat` via a small P/Invoke wrapper; volume root comparison on Windows), with the cross-device `IOException` as a fallback signal.
+
+### Ordering
+
+The video moves first, then sidecars. If any sidecar step fails, the operation stops and completed steps are reverted in reverse order (§8). The goal is that a video never ends up in the new location while its subtitles stay behind unnoticed.
+
+## 7. Operation journal
+
+Persisted in SQLite (`operations`, `operation_steps`), WAL mode, `synchronous=FULL`.
+
+| Field | Purpose |
+|---|---|
+| `operation_id` | GUID |
+| `plan_id`, `plan_item_id` | Link back to the approved plan |
+| `jellyfin_item_id` | If known |
+| `operation_type` | `RenameMove`, `Rollback`, `RemoveRetainedSource` |
+| `original_path`, `destination_path` | Full paths |
+| `original_filename`, `new_filename` | For history display |
+| `sidecars` | JSON list of `{from, to, kind}` |
+| `fingerprint` | Size, mtime, SHA-256 of first and last 4 MiB (full hash for cross-volume copies) |
+| `state`, `step_states` | State machine position |
+| `mode` | `Manual` / `Automatic` |
+| `created_at`, `updated_at`, `completed_at` | UTC timestamps |
+| `error_code`, `error_message` | Last error (no secrets, no stack traces in UI) |
+
+## 8. Rollback
+
+Available for `Completed` and `Failed` operations. Before rolling back, **all** of these must hold, otherwise the rollback is refused with a specific reason:
+
+1. Every destination file still exists and matches the recorded fingerprint (size + mtime + partial hash).
+2. Every original path is free (nothing has been created there since).
+3. Original parent folders exist or can be created inside the root.
+4. No newer operation in the journal touches the same files.
+5. Paths pass validation again.
+
+Rollback is itself a journaled operation (type `Rollback`) using the same protocol in reverse, so a crash during rollback is recoverable. Rollback never overwrites. If a destination file was modified after the move (fingerprint mismatch), the operation is marked `NeedsAttention` and the user decides.
+
+After a rollback, Jump Start triggers the same targeted Jellyfin refresh for both folders.
+
+## 9. Recovery after a crash or restart
+
+`RecoveryService` runs once at plugin start, before any queue accepts work. For each operation not in a terminal state:
+
+| Journal says | Filesystem shows | Action |
+|---|---|---|
+| Step Started, same-volume move | src exists, dst missing | Step never happened → mark Pending; resume if the operation was approved and automatic resume is on, else `NeedsAttention` |
+| Step Started, same-volume move | src missing, dst exists with matching size | Step completed before the crash → mark Done, continue |
+| Step Started, cross-volume | tmp exists, src intact | Delete our tmp, mark Pending |
+| Step Started, cross-volume | dst exists, src intact | Re-verify hash; if equal mark Done, else `NeedsAttention` |
+| Anything | both src and dst missing | `NeedsAttention` (file moved or deleted externally); nothing touched |
+| Anything | both src and dst exist and are not our tmp | `NeedsAttention` |
+| `Synchronizing` | — | Re-run Jellyfin sync |
+
+Recovery never deletes anything except Jump Start's own `.jumpstart-tmp-*` files whose source is verified intact.
+
+## 10. Error handling
+
+| Error | Behavior |
+|---|---|
+| `UnauthorizedAccessException` / `EACCES` | Step Failed; no retry; message names the folder and the Jellyfin process user |
+| Disk full (`ENOSPC`, `ERROR_DISK_FULL`) | Delete our tmp; Failed; free space required shown in UI |
+| Network share timeout / `EIO` | Retry up to 3 times with backoff, then Failed + rollback |
+| Path too long | Planning error (never reaches execution) |
+| File locked / in use | Retry later via queue; after limit → Requires review |
+| Destination appeared during execution | Collision → rollback of completed steps |
+
+Before execution, the planner checks free space on the destination volume for cross-volume moves (file size + 1% + 100 MB margin).
+
+## 11. Test obligations
+
+The test suite must include, at minimum, using only temporary directories:
+
+- same-volume and cross-volume moves (cross-volume simulated with a gateway that forces the copy path, plus a real tmpfs-to-disk test on Linux CI);
+- collision of every type in §5;
+- crash injection after every step of both protocols, followed by recovery;
+- hash mismatch during copy;
+- permission denied on source folder, destination folder and file;
+- symlink escape attempts and `..` in token values;
+- rollback refusals for each precondition in §8;
+- sidecar failure mid-operation leading to a consistent rollback.
