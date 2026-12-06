@@ -3,7 +3,7 @@
 > Read this file and inspect the source tree before continuing work in a new session. A feature counts as implemented only if its code and tests exist; documentation alone does not count.
 
 **Last updated:** 2026-12-07
-**Current phase:** Phase 3 — Branding → **complete** (branch `feature/branding`, not yet pushed)
+**Current phase:** Phase 3 — Branding → **complete** (awaiting review: [PR #1](https://github.com/underdoux/JumpStart/pull/1))
 **Next phase:** Phase 4 — Metadata engine
 
 ## Project identity
@@ -15,9 +15,9 @@
 | Plugin GUID | `869d2f4b-0e87-4de9-b59b-4c4c1fa12ca2` (permanent) |
 | Version | 0.1.0 (unreleased) |
 | Target | Jellyfin 12.x, compiled against 12.0.0, `targetAbi 12.0.0.0`, `net10.0` |
-| Repository | https://github.com/underdoux/JumpStart (**private**), default branch `main`. To be recreated with the rewritten history (see Blockers), then made public |
-| Branches | `main` (Phases 1–2; Phase 2 merged via PR #1 in the old repository), `feature/branding` (Phase 3, local) |
-| Commit author | `underdoux <327508+underdoux@users.noreply.github.com>` (history rewritten locally on 2026-12-07; trees unchanged) |
+| Repository | https://github.com/underdoux/JumpStart (**public** since 2026-12-07), default branch `main` |
+| Branches | `main` (Phases 1–2), `feature/branding` (Phase 3) → [PR #1](https://github.com/underdoux/JumpStart/pull/1) |
+| Commit author | `underdoux <327508+underdoux@users.noreply.github.com>` only. On 2026-12-07 the history was rewritten (trees unchanged) and the repository recreated, so no personal e-mail address remains in any commit or ref |
 | License | GPL-3.0-or-later, copyright Ajie Wibowo |
 
 ## Completed
@@ -52,7 +52,7 @@
 | Icons 16–1024 px PNG, `favicon.ico` (16/32/48) | `branding/icons/` | ✅ 16/32/48 px inspected zoomed; ICO structure validated |
 | GitHub social preview 1280×640 | `branding/social/` | ✅ rendered; centred |
 | Brand guidelines with measured WCAG contrast ratios | `docs/BRAND_GUIDELINES.md` | |
-| README header (`<picture>`, light/dark) | `README.md` | renders only once pushed |
+| README header (`<picture>`, light/dark) | `README.md` | pushed; not yet viewed on GitHub |
 | Dashboard page header with inline mark (`currentColor`, `aria-hidden`) | `Configuration/configPage.html` | ✅ served by Jellyfin 12.4; mark checked on Jellyfin dark and light backgrounds |
 
 ## Build status (local, 2026-12-07, after Phase 3)
@@ -64,7 +64,8 @@
 ## Test results (local, 2026-12-07, after Phase 3)
 
 - 62 passed, 0 failed, 0 skipped (Linux). Against Jellyfin 12.4.0: 61 passed (ABI test excluded by design).
-- GitHub Actions on PR #1 (Phase 2; Phase 3 not yet run in CI): Linux 62 passed; Windows 61 passed + 1 skipped (Unix file-mode test, by design); latest Jellyfin (12.4.0) 61 passed.
+- GitHub Actions on PR #1 (Phase 3): Linux 62 passed; Windows 61 passed + 1 skipped (Unix file-mode test, by design); latest Jellyfin (12.4.0) 61 passed.
+- GitHub Actions on the Phase 2 pull request (old repository): Linux 62 passed; Windows 61 passed + 1 skipped (Unix file-mode test, by design); latest Jellyfin (12.4.0) 61 passed.
 - Live spikes on Jellyfin 12.4.0: S1–S4 passed. See [JELLYFIN_INTEGRATION.md §7](docs/JELLYFIN_INTEGRATION.md#7-phase-2-spike-verify-before-building-on-it).
 
 ## Architecture decisions
@@ -86,13 +87,14 @@ Phase 2 correction: Dependabot ignores `Jellyfin.*` and `Microsoft.Data.Sqlite` 
 
 ## Blockers
 
-**Repository recreation (approved by the owner on 2026-12-07).** The old commits of PR #1 contain the owner's personal e-mail address, and GitHub keeps pull request refs, so the repository is recreated rather than force-pushed. Waiting on the owner to delete the old repository (Settings → Delete) or grant the `delete_repo` scope (`gh auth refresh -h github.com -s delete_repo`). Then: recreate `underdoux/JumpStart`, push the rewritten `main`, make it public, push `feature/branding` and open its pull request, re-run CI.
+None. Resolved on 2026-12-07: the repository was recreated with the rewritten history and made public (approved by the owner).
 
 Pending owner decisions (not blocking development):
 - License variant: implemented as GPL-3.0-or-later; switch to GPL-3.0-only if that was intended.
+- Upload the social preview by hand (Settings → Social preview → `branding/social/github-social-preview.png`).
+- Branch protection on `main` (recommended in DEVELOPMENT_PLAN §2).
 
 ## Next actions
 
-1. Owner unblocks the repository recreation; then push, make public, open the Phase 3 pull request.
-2. Owner reviews and merges the Phase 3 pull request.
-3. Phase 4 — Metadata engine.
+1. Owner reviews and merges [PR #1](https://github.com/underdoux/JumpStart/pull/1) (Phase 3).
+2. Phase 4 — Metadata engine.
