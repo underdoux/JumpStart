@@ -1,0 +1,121 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'branding/**'
+  pull_request:
+    branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'branding/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  build-and-test:
+    name: Build and test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Validate version declarations
+        shell: bash
+        run: scripts/check-versions.sh
+
+      - name: Restore (locked)
+        run: dotnet restore JumpStart.slnx --locked-mode
+
+      - name: Verify formatting and code style
+        if: matrix.os == 'ubuntu-latest'
+        run: dotnet format JumpStart.slnx --verify-no-changes --no-restore
+
+      - name: Build
+        run: dotnet build JumpStart.slnx --configuration Release --no-restore
+
+      - name: Test
+        run: >
+          dotnet test JumpStart.slnx --configuration Release --no-build
+          --logger "trx;LogFileName=test-results.trx"
+          --results-directory TestResults
+          --collect "XPlat Code Coverage"
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results-${{ matrix.os }}
+          path: TestResults
+          retention-days: 14
+
+      - name: Upload plugin build
+        if: matrix.os == 'ubuntu-latest'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: jumpstart-plugin
+          path: |
+            src/JumpStart/bin/Release/net10.0/JumpStart.dll
+            build.yaml
+          retention-days: 14
+
+  jellyfin-compatibility:
+    # Builds and tests against the newest Jellyfin 12.x to warn about upcoming ABI breaks.
+    # Non-blocking until 1.0; the shipped build always compiles against the minimum supported version.
+    name: Compatibility with latest Jellyfin 12.x
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Find latest stable Jellyfin 12.x
+        id: latest
+        run: |
+          version=$(curl -fsSL https://api.nuget.org/v3-flatcontainer/jellyfin.controller/index.json \
+            | python3 -c "import json,sys; v=[x for x in json.load(sys.stdin)['versions'] if x.startswith('12.') and '-' not in x]; print(v[-1])")
+          echo "Latest Jellyfin 12.x: $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Build and test against latest
+        env:
+          JELLYFIN_VERSION: ${{ steps.latest.outputs.version }}
+        run: |
+          dotnet restore JumpStart.slnx -p:JellyfinVersion="$JELLYFIN_VERSION" -p:RestoreLockedMode=false --force-evaluate
+          dotnet build JumpStart.slnx --configuration Release --no-restore -p:JellyfinVersion="$JELLYFIN_VERSION"
+          dotnet test JumpStart.slnx --configuration Release --no-build \
+            --filter "FullyQualifiedName!~TargetAbi_MatchesCompiledJellyfinVersion"

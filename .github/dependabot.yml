@@ -1,0 +1,30 @@
+version: 2
+updates:
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10
+    groups:
+      # Minor and patch updates are grouped. Major updates are not in any group,
+      # so each arrives as its own pull request and is reviewed individually.
+      minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # Compile-only references to assemblies the Jellyfin SERVER provides. Raising them would raise the
+      # minimum supported server version, which is a deliberate release decision, not a dependency bump.
+      # The CI "jellyfin-compatibility" job tests against the newest 12.x instead.
+      - dependency-name: "Jellyfin.*"
+      - dependency-name: "Microsoft.Data.Sqlite"
+    commit-message:
+      prefix: "chore(deps)"
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "ci"

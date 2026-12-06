@@ -1,0 +1,31 @@
+<Project>
+  <PropertyGroup>
+    <!-- Overridable so CI can test against the newest 12.x without changing the shipped minimum. -->
+    <JellyfinVersion Condition="'$(JellyfinVersion)' == ''">12.0.0</JellyfinVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!--
+      Jellyfin packages: compile against the LOWEST supported server (12.0.0).
+      They are provided by the server at runtime (ExcludeAssets=runtime in the plugin project).
+    -->
+    <PackageVersion Include="Jellyfin.Controller" Version="$(JellyfinVersion)" />
+    <PackageVersion Include="Jellyfin.Model" Version="$(JellyfinVersion)" />
+    <PackageVersion Include="Jellyfin.Naming" Version="$(JellyfinVersion)" />
+
+    <!--
+      Shipped by the Jellyfin 12.0 server itself (Directory.Packages.props at tag v12.0).
+      Must not be raised above what the minimum supported server ships.
+    -->
+    <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.11" />
+
+    <!-- Analyzers (same versions the Jellyfin 12.0 server uses). -->
+    <PackageVersion Include="StyleCop.Analyzers" Version="1.2.0-beta.556" />
+
+    <!-- Tests -->
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.9.0" />
+    <PackageVersion Include="xunit.v3" Version="3.2.2" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.5" />
+    <PackageVersion Include="coverlet.collector" Version="10.0.1" />
+  </ItemGroup>
+</Project>

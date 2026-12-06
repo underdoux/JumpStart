@@ -230,7 +230,7 @@ Manual and automatic modes differ **only** in who passes the approval gate. Ther
 
 ## 9. Storage
 
-**Decision:** one SQLite database at `<plugin data folder>/jumpstart.db`, opened through `Microsoft.Data.Sqlite`, which the Jellyfin 12.4 server already ships (10.0.14). The plugin compiles against it with `ExcludeAssets=runtime`, so no second SQLite copy is loaded *(spike S4)*. Plugin settings stay in Jellyfin's standard plugin XML configuration.
+**Decision:** one SQLite database at `<plugin data folder>/jumpstart.db`, opened through `Microsoft.Data.Sqlite`, which the Jellyfin server already ships (10.0.11 in 12.0, 10.0.14 in 12.4; Jump Start compiles against 10.0.11). The plugin compiles against it with `ExcludeAssets=runtime`, so no second SQLite copy is loaded *(spike S4)*. Plugin settings stay in Jellyfin's standard plugin XML configuration.
 
 Why SQLite and not JSON files: the operation journal needs atomic, durable state transitions and queries ("all operations in state Executing"). JSON files would mean re-implementing transactions. Why not EF Core: unnecessary weight; a handful of tables with hand-written SQL is simpler to review.
 
@@ -263,7 +263,7 @@ Why SQLite and not JSON files: the operation journal needs atomic, durable state
 | T1 | Path traversal via template tokens (`../`, absolute paths in a title) | Files written outside library | Medium | Tokens sanitized **before** substitution; rendered path canonicalized and checked to be under the configured root; separators in token values replaced |
 | T2 | Symlink/junction escape | Move outside roots, overwrite system files | Medium | Resolve every existing ancestor with `ResolveLinkTarget(returnFinalTarget: true)`; refuse if any resolves outside the root; symlinked media files skipped by default |
 | T3 | Overwriting existing files | Data loss | Medium | Never `overwrite: true`; temp file created with `FileMode.CreateNew`; final step re-checks destination under lock |
-| T4 | API key leak via logs, API responses, exports | Credential misuse | Medium | Keys write-only in API (`"configured": true` only); `SecretString` type with redacted `ToString`; HTTP logging excludes query strings for key-in-URL providers (OMDb) |
+| T4 | API key leak via logs, API responses, exports | Credential misuse | Medium | Keys kept out of `PluginConfiguration` (ADR-013); write-only API that returns only configured/not-configured; tests assert values never appear in logs or responses; planned for Phase 4: `SecretString` type with redacted `ToString`, HTTP logging that excludes query strings for key-in-URL providers (OMDb) |
 | T5 | API keys readable from config XML on disk | Credential misuse by local users | Medium | Optional encryption with ASP.NET Core Data Protection if the server provides it *(Phase 2 check)*; documented file-permission guidance; no claim of secure storage |
 | T6 | SSRF via provider-returned image URLs | Requests to internal network | Low–Medium | HTTPS only; host allow-list per adapter (`image.tmdb.org`, `assets.fanart.tv`, `artworks.thetvdb.com`, `s4.anilist.co`, OMDb poster host); provider base URLs are constants, not settings |
 | T7 | Non-admin users calling organizer APIs | Unauthorized file moves | Medium | Every controller requires `Policies.RequiresElevation`; mutating endpoints require POST plus confirmation token from a preview |
@@ -292,6 +292,7 @@ Why SQLite and not JSON files: the operation journal needs atomic, durable state
 | 010 | User-supplied API keys; no bundled keys | Extra setup step; no shared-key leakage or ToS breach |
 | 011 | Dashboard = embedded HTML/JS with Jellyfin's own components and CSS variables; no front-end build chain in 1.0 | Fewer dependencies; consistent look |
 | 012 | License recommendation **GPL-3.0-or-later** *(awaiting owner confirmation)* | Matches the official template and most Jellyfin plugins |
+| 013 | **Credentials live in a separate secret store** (`secrets.json`, mode 0600 on Unix), never in `PluginConfiguration` | Jellyfin's standard `/Plugins/{id}/Configuration` endpoint returns the whole configuration object to the browser, so anything in it would be exposed to the dashboard. Credentials are set and removed through write-only `/JumpStart/Secrets/{kind}` endpoints |
 
 ---
 

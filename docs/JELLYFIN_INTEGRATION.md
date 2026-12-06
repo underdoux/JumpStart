@@ -58,6 +58,12 @@ Hosted services (`IHostedService`) are registered through `IPluginServiceRegistr
 
 ---
 
+### Plugin data location and configuration exposure (implemented in Phase 2)
+
+- Jump Start's own data (`jumpstart.db`, `secrets.json`) lives in `<PluginConfigurationsPath>/JumpStart/`, next to Jellyfin's plugin XML files. The plugin **install** folder is replaced on every update and is never used for data.
+- The standard configuration page reads and writes settings through `ApiClient.getPluginConfiguration` / `updatePluginConfiguration`, which transfer the **entire** `PluginConfiguration` object to the browser. Credentials are therefore never stored there (ADR-013).
+- `Plugin.UpdateConfiguration` (virtual in `BasePlugin<T>`) clamps every posted value into its allowed range before Jellyfin saves it. The configuration accessor normalizes again on read, which covers hand-edited XML files.
+
 ## 3. How Jump Start joins the metadata pipeline
 
 Jellyfin runs a library's metadata fetchers in the order the admin sets per library. The first remote provider that returns data fills the item; later providers only fill fields that are still empty. Jellyfin has no per-field priority.

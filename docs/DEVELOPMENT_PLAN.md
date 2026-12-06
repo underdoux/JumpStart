@@ -59,32 +59,13 @@ Contrast targets: Electric Blue on Deep Navy and White on Electric Blue must bot
 
 ## 3. Dependabot strategy
 
-```yaml
-version: 2
-updates:
-  - package-ecosystem: nuget
-    directory: /
-    schedule: { interval: weekly }
-    groups:
-      jellyfin:            # Jellyfin.* move together and must match the server ABI
-        patterns: ["Jellyfin.*"]
-      minor-and-patch:
-        update-types: [minor, patch]
-    ignore:
-      - dependency-name: "Jellyfin.*"
-        update-types: ["version-update:semver-major"]   # new Jellyfin major = deliberate port
-  - package-ecosystem: github-actions
-    directory: /
-    schedule: { interval: weekly }
-    groups:
-      actions: { patterns: ["*"] }
-```
+Implemented in [`.github/dependabot.yml`](../.github/dependabot.yml).
 
-- Major updates arrive as separate PRs and are never auto-merged.
-- `Microsoft.Data.Sqlite` and `Polly` are pinned to the versions the **server** ships (they are compile-only references). Dependabot bumps for them are only accepted when the minimum supported Jellyfin version ships the new version; CI's ABI check enforces this.
-- Updates run the full CI; no auto-merge configuration is added.
-
----
+- **NuGet**, weekly. Minor and patch updates are grouped into one PR. Major updates are not in a group, so each one arrives as its own PR for individual review.
+- **Ignored on purpose:** `Jellyfin.*` and `Microsoft.Data.Sqlite`. These are compile-only references to assemblies the Jellyfin **server** provides. Jump Start compiles against the **minimum** supported server (12.0.0, which ships Microsoft.Data.Sqlite 10.0.11). Bumping them would silently raise the minimum supported Jellyfin version, which is a release decision, not a routine update. *(Correction to the Phase 1 draft, which proposed a Dependabot group for Jellyfin packages.)*
+- Instead, the CI job **"Compatibility with latest Jellyfin 12.x"** looks up the newest stable 12.x on NuGet on every run and builds and tests against it, so upcoming breaks show up early.
+- **GitHub Actions**, weekly, grouped. Actions are pinned to commit SHAs with the version in a comment; Dependabot updates both.
+- Updates run the full CI. No auto-merge is configured.
 
 ## 4. CI/CD architecture
 
@@ -145,7 +126,7 @@ Publishing a public release always requires the owner's explicit go-ahead.
 | Phase | Scope | Exit criteria |
 |---|---|---|
 | **1. Research & architecture** ✅ | This document set | Docs reviewed by owner |
-| **2. Foundation** | Solution, `Directory.Build.props`, analyzers, `Plugin` with GUID, configuration model + minimal config page, DI registrator, logging, SQLite store + migrations, core models/interfaces, architecture tests, `ci.yml`, spikes S1–S6 | Builds with zero warnings; tests green; plugin loads on Jellyfin 12 (requires a dev server) |
+| **2. Foundation** ✅ (spikes pending) | Solution, `Directory.Build.props`, analyzers, `Plugin` with GUID, configuration model + minimal config page, DI registrator, logging, SQLite store + migrations, core models/interfaces, architecture tests, `ci.yml`, spikes S1–S6 | Builds with zero warnings; tests green; plugin loads on Jellyfin 12 (requires a dev server) |
 | **3. Branding** | All assets, `BRAND_GUIDELINES.md`, README header | Every asset rendered and checked on light/dark |
 | **4. Metadata engine** | TMDB + OMDb adapters, optional IMDb dataset import, matching engine, aggregation + provenance, rating store + native rating fields, Movie/Series/Season/Episode providers | Recorded-fixture tests; live smoke test with owner's keys |
 | **5. Organizer foundation** | Scanner, classification, template engine, sanitizer, planner, collision detector (all read-only) | Corpus tests; hostile-input tests |

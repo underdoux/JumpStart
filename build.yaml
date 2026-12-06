@@ -1,0 +1,17 @@
+---
+name: "Jump Start"
+guid: "869d2f4b-0e87-4de9-b59b-4c4c1fa12ca2"
+version: "0.1.0.0"
+targetAbi: "12.0.0.0"
+framework: "net10.0"
+overview: "Metadata enricher and intelligent media organizer"
+description: >
+  Jump Start combines field-level metadata aggregation from multiple
+  providers with a safe, journaled media organizer (rename + move with
+  dry run, approval, history and rollback).
+category: "MoviesAndShows"
+owner: "Jump Start contributors"
+artifacts:
+  - "JumpStart.dll"
+changelog: >
+  Development build: project foundation.

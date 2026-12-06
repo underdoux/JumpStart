@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Jump Start</title>
+</head>
+<body>
+    <div id="JumpStartConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-select,emby-checkbox">
+        <div data-role="content">
+            <div class="content-primary">
+                <h2 class="sectionTitle">Jump Start</h2>
+                <p class="fieldDescription">
+                    Development build. Metadata enrichment and the media organizer are not available yet;
+                    the safety settings below are stored now and will govern them when they arrive.
+                </p>
+
+                <section class="verticalSection" aria-labelledby="jsStatusTitle">
+                    <h3 id="jsStatusTitle" class="sectionTitle">Status</h3>
+                    <dl id="jsStatus" aria-live="polite">
+                        <dt>Version</dt><dd id="jsVersion">…</dd>
+                        <dt>Database</dt><dd id="jsDatabase">…</dd>
+                    </dl>
+                </section>
+
+                <form id="JumpStartConfigForm">
+                    <section class="verticalSection" aria-labelledby="jsSafetyTitle">
+                        <h3 id="jsSafetyTitle" class="sectionTitle">Organizer safety</h3>
+
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="DryRun" type="checkbox" is="emby-checkbox" />
+                                <span>Dry run</span>
+                            </label>
+                            <div class="fieldDescription checkboxFieldDescription">Plan changes without touching any file.</div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="RequireApproval" type="checkbox" is="emby-checkbox" />
+                                <span>Require approval</span>
+                            </label>
+                            <div class="fieldDescription checkboxFieldDescription">Every planned change waits for your approval.</div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="EnableManualOrganization" type="checkbox" is="emby-checkbox" />
+                                <span>Manual organization</span>
+                            </label>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="EnableAutomaticOrganization" type="checkbox" is="emby-checkbox" />
+                                <span>Automatic organization</span>
+                            </label>
+                            <div class="fieldDescription checkboxFieldDescription">Detect and plan new media automatically.</div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="EnableAutomaticRenameMove" type="checkbox" is="emby-checkbox" />
+                                <span>Automatic rename + move</span>
+                            </label>
+                            <div class="fieldDescription checkboxFieldDescription">Let high-confidence plans run without approval. Low-confidence matches always wait for review.</div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="PreserveExistingMetadata" type="checkbox" is="emby-checkbox" />
+                                <span>Preserve existing metadata</span>
+                            </label>
+                        </div>
+
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="MinimumConfidence">Minimum confidence for automatic execution</label>
+                            <input id="MinimumConfidence" type="number" is="emby-input" min="60" max="100" step="1" required />
+                            <div class="fieldDescription">60–100. Default 95 (exact matches only).</div>
+                        </div>
+
+                        <div class="selectContainer">
+                            <label class="selectLabel" for="CrossVolumeSourcePolicy">After moving to another drive</label>
+                            <select is="emby-select" id="CrossVolumeSourcePolicy" class="emby-select-withcolor emby-select">
+                                <option value="KeepSource">Keep the original file (safest)</option>
+                                <option value="RemoveSourceAfterVerification">Remove the original after the copy is verified</option>
+                            </select>
+                        </div>
+                    </section>
+
+                    <section class="verticalSection" aria-labelledby="jsStabilityTitle">
+                        <h3 id="jsStabilityTitle" class="sectionTitle">New file detection</h3>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="FileStabilityChecks">Unchanged checks required</label>
+                            <input id="FileStabilityChecks" type="number" is="emby-input" min="1" max="20" required />
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="FileStabilityIntervalSeconds">Seconds between checks</label>
+                            <input id="FileStabilityIntervalSeconds" type="number" is="emby-input" min="5" max="600" required />
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="FileSettleDelaySeconds">Settle delay (seconds)</label>
+                            <input id="FileSettleDelaySeconds" type="number" is="emby-input" min="0" max="3600" required />
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="MinimumVideoSizeMegabytes">Minimum video size (MB)</label>
+                            <input id="MinimumVideoSizeMegabytes" type="number" is="emby-input" min="0" max="102400" required />
+                        </div>
+                    </section>
+
+                    <div>
+                        <button is="emby-button" type="submit" class="raised button-submit block emby-button">
+                            <span>Save</span>
+                        </button>
+                    </div>
+                </form>
+
+                <section class="verticalSection" aria-labelledby="jsCredentialsTitle">
+                    <h3 id="jsCredentialsTitle" class="sectionTitle">Provider credentials</h3>
+                    <p class="fieldDescription">
+                        Stored separately from the settings above and never shown again after saving.
+                        Use your own keys; Jump Start ships none.
+                    </p>
+                    <div id="jsCredentials"></div>
+                </section>
+            </div>
+        </div>
+        <script type="text/javascript">
+            (function () {
+                'use strict';
+
+                var pluginId = '869d2f4b-0e87-4de9-b59b-4c4c1fa12ca2';
+                var page = document.querySelector('#JumpStartConfigPage');
+                var booleanFields = ['DryRun', 'RequireApproval', 'EnableManualOrganization', 'EnableAutomaticOrganization', 'EnableAutomaticRenameMove', 'PreserveExistingMetadata'];
+                var numberFields = ['MinimumConfidence', 'FileStabilityChecks', 'FileStabilityIntervalSeconds', 'FileSettleDelaySeconds', 'MinimumVideoSizeMegabytes'];
+                var credentialLabels = {
+                    TmdbApiKey: 'TMDB API key',
+                    OmdbApiKey: 'OMDb API key',
+                    TvdbApiKey: 'TheTVDB API key',
+                    TvdbSubscriberPin: 'TheTVDB subscriber PIN',
+                    TraktClientId: 'Trakt client ID',
+                    FanartTvApiKey: 'Fanart.tv API key',
+                    FanartTvPersonalKey: 'Fanart.tv personal key',
+                    MyAnimeListClientId: 'MyAnimeList client ID'
+                };
+
+                function el(id) { return page.querySelector('#' + id); }
+
+                function apiUrl(path) { return ApiClient.getUrl('JumpStart/' + path); }
+
+                function showError(message) {
+                    Dashboard.hideLoadingMsg();
+                    Dashboard.alert({ title: 'Jump Start', message: message });
+                }
+
+                function loadStatus() {
+                    return ApiClient.getJSON(apiUrl('Health')).then(function (health) {
+                        el('jsVersion').textContent = health.Version;
+                        var db = health.DatabaseState + ' (schema ' + health.SchemaVersion + ')';
+                        if (health.DatabaseError) {
+                            db += ' — ' + health.DatabaseError;
+                        }
+                        el('jsDatabase').textContent = db;
+                    });
+                }
+
+                function renderCredentials(status) {
+                    var container = el('jsCredentials');
+                    container.textContent = '';
+                    Object.keys(credentialLabels).forEach(function (kind) {
+                        var configured = status[kind] === true;
+                        var wrapper = document.createElement('div');
+                        wrapper.className = 'inputContainer';
+
+                        var label = document.createElement('label');
+                        label.className = 'inputLabel inputLabelUnfocused';
+                        label.htmlFor = 'jsSecret' + kind;
+                        label.textContent = credentialLabels[kind] + (configured ? ' — configured' : ' — not set');
+
+                        var input = document.createElement('input');
+                        input.id = 'jsSecret' + kind;
+                        input.type = 'password';
+                        input.autocomplete = 'off';
+                        input.setAttribute('is', 'emby-input');
+                        input.placeholder = configured ? 'Enter a new value to replace' : 'Not set';
+
+                        var save = document.createElement('button');
+                        save.type = 'button';
+                        save.className = 'raised emby-button';
+                        save.setAttribute('is', 'emby-button');
+                        save.textContent = 'Save';
+                        save.addEventListener('click', function () { saveSecret(kind, input); });
+
+                        wrapper.appendChild(label);
+                        wrapper.appendChild(input);
+                        wrapper.appendChild(save);
+
+                        if (configured) {
+                            var clear = document.createElement('button');
+                            clear.type = 'button';
+                            clear.className = 'raised emby-button';
+                            clear.setAttribute('is', 'emby-button');
+                            clear.textContent = 'Remove';
+                            clear.addEventListener('click', function () { removeSecret(kind); });
+                            wrapper.appendChild(clear);
+                        }
+
+                        container.appendChild(wrapper);
+                    });
+                }
+
+                function loadCredentials() {
+                    return ApiClient.getJSON(apiUrl('Secrets')).then(renderCredentials);
+                }
+
+                function saveSecret(kind, input) {
+                    var value = input.value.trim();
+                    if (!value) {
+                        showError('Enter a value first.');
+                        return;
+                    }
+                    Dashboard.showLoadingMsg();
+                    ApiClient.ajax({
+                        type: 'PUT',
+                        url: apiUrl('Secrets/' + encodeURIComponent(kind)),
+                        data: JSON.stringify({ Value: value }),
+                        contentType: 'application/json'
+                    }).then(function () {
+                        input.value = '';
+                        return loadCredentials();
+                    }).then(function () {
+                        Dashboard.hideLoadingMsg();
+                    }, function () {
+                        showError('The credential was not saved. Check that it has no spaces and is at most 512 characters.');
+                    });
+                }
+
+                function removeSecret(kind) {
+                    if (!window.confirm('Remove the stored ' + credentialLabels[kind] + '? Features that need it will stop working.')) {
+                        return;
+                    }
+                    Dashboard.showLoadingMsg();
+                    ApiClient.ajax({ type: 'DELETE', url: apiUrl('Secrets/' + encodeURIComponent(kind)) })
+                        .then(loadCredentials)
+                        .then(function () { Dashboard.hideLoadingMsg(); }, function () { showError('The credential could not be removed.'); });
+                }
+
+                page.addEventListener('pageshow', function () {
+                    Dashboard.showLoadingMsg();
+                    Promise.all([
+                        ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                            booleanFields.forEach(function (name) { el(name).checked = config[name] === true; });
+                            numberFields.forEach(function (name) { el(name).value = config[name]; });
+                            el('CrossVolumeSourcePolicy').value = config.CrossVolumeSourcePolicy;
+                        }),
+                        loadStatus(),
+                        loadCredentials()
+                    ]).then(function () {
+                        Dashboard.hideLoadingMsg();
+                    }, function () {
+                        showError('Jump Start settings could not be loaded.');
+                    });
+                });
+
+                el('JumpStartConfigForm').addEventListener('submit', function (e) {
+                    e.preventDefault();
+                    var enablingAutomation = el('EnableAutomaticRenameMove').checked && !el('DryRun').checked;
+                    Dashboard.showLoadingMsg();
+                    ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                        if (enablingAutomation && !(config.EnableAutomaticRenameMove && !config.DryRun)
+                            && !window.confirm('Automatic rename + move with dry run off lets Jump Start move files without asking. Continue?')) {
+                            Dashboard.hideLoadingMsg();
+                            return null;
+                        }
+                        booleanFields.forEach(function (name) { config[name] = el(name).checked; });
+                        numberFields.forEach(function (name) { config[name] = parseInt(el(name).value, 10); });
+                        config.CrossVolumeSourcePolicy = el('CrossVolumeSourcePolicy').value;
+                        return ApiClient.updatePluginConfiguration(pluginId, config).then(function (result) {
+                            Dashboard.processPluginConfigurationUpdateResult(result);
+                            return loadStatus();
+                        });
+                    }).catch(function () {
+                        showError('Jump Start settings could not be saved.');
+                    });
+                    return false;
+                });
+            })();
+        </script>
+    </div>
+</body>
+</html>
