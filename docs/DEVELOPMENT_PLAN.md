@@ -168,6 +168,6 @@ Releases `v0.x` (pre-release) follow phases 4, 6, 8 and 9 so the plugin can be t
 ## 8. Decisions needed from the owner
 
 1. **GitHub repository URL** (create new or use existing; under which account/organization).
-2. **License**: recommended **GPL-3.0-or-later** (matches the official plugin template and most Jellyfin plugins; Jellyfin server itself is GPL-2.0). Needs confirmation and the copyright holder name.
+2. ✅ **License** (resolved 2026-12-07: GPL-3.0-or-later, copyright Ajie Wibowo). Original recommendation: **GPL-3.0-or-later** (matches the official plugin template and most Jellyfin plugins; Jellyfin server itself is GPL-2.0). Needs confirmation and the copyright holder name.
 3. **Jellyfin dev server for testing**: install Docker (Docker Desktop with WSL integration) or install Jellyfin natively in WSL.
 4. **API keys for live smoke tests** (TMDB, OMDb), entered locally by the owner, never shared in chat.

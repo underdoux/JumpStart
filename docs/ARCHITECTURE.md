@@ -291,7 +291,7 @@ Why SQLite and not JSON files: the operation journal needs atomic, durable state
 | 009 | Cross-volume: copy → verify SHA-256 → finalize; **source kept by default** | Safe by default; user opts in to source removal |
 | 010 | User-supplied API keys; no bundled keys | Extra setup step; no shared-key leakage or ToS breach |
 | 011 | Dashboard = embedded HTML/JS with Jellyfin's own components and CSS variables; no front-end build chain in 1.0 | Fewer dependencies; consistent look |
-| 012 | License recommendation **GPL-3.0-or-later** *(awaiting owner confirmation)* | Matches the official template and most Jellyfin plugins |
+| 012 | License **GPL-3.0-or-later**, copyright Ajie Wibowo *(confirmed by owner 2026-12-07)* | Matches the official template and most Jellyfin plugins |
 | 013 | **Credentials live in a separate secret store** (`secrets.json`, mode 0600 on Unix), never in `PluginConfiguration` | Jellyfin's standard `/Plugins/{id}/Configuration` endpoint returns the whole configuration object to the browser, so anything in it would be exposed to the dashboard. Credentials are set and removed through write-only `/JumpStart/Secrets/{kind}` endpoints |
 
 ---

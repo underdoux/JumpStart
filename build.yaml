@@ -10,7 +10,7 @@ description: >
   providers with a safe, journaled media organizer (rename + move with
   dry run, approval, history and rollback).
 category: "MoviesAndShows"
-owner: "Jump Start contributors"
+owner: "Ajie Wibowo"
 artifacts:
   - "JumpStart.dll"
 changelog: >
