@@ -4,9 +4,11 @@ Covers branding direction, repository and CI/CD strategy, the release pipeline a
 
 ---
 
-## 1. Branding direction (detailed in Phase 3)
+## 1. Branding direction
 
-**Concept.** A forward chevron springing off a stack of three aligned bars. The bars stand for an ordered library; the chevron for "jump start", momentum and playback. The arc between them suggests the move from disorder to order.
+> **Done in Phase 3.** The final rules, files and measured contrast ratios are in [BRAND_GUIDELINES.md](BRAND_GUIDELINES.md); this section keeps the original direction.
+
+**Concept.** A forward chevron springing off a stack of three aligned bars. The bars stand for an ordered library; the chevron for "jump start", momentum and playback.
 
 **Palette**
 
@@ -18,7 +20,7 @@ Covers branding direction, repository and CI/CD strategy, the release pipeline a
 | Light | White | `#FFFFFF` |
 | Neutral | Slate Gray | `#8A94A6` |
 
-Contrast targets: Electric Blue on Deep Navy and White on Electric Blue must both meet WCAG AA for large text; this is checked when the assets are produced.
+Contrast targets: Electric Blue on Deep Navy and White on Electric Blue must both meet WCAG AA for large text. Measured in Phase 3: 3.78 and 4.56, both met.
 
 **Typography.** Wordmark set in Inter (SIL Open Font License), converted to outlines in the SVG so no font is needed at runtime. The dashboard uses Jellyfin's own fonts and does not load a webfont.
 
@@ -36,7 +38,7 @@ Contrast targets: Electric Blue on Deep Navy and White on Electric Blue must bot
 | Work branches | `feature/<topic>`, `fix/<topic>` → pull request into `main` |
 | Commits | Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, `test:`, `ci:`, `refactor:`) |
 | Releases | Annotated tags `vX.Y.Z` on commits reachable from `main` |
-| Remote | **Not connected yet.** The owner provides the repository URL; nothing is pushed until then |
+| Remote | https://github.com/underdoux/JumpStart |
 | Branch protection (recommended once remote exists) | Require PR + passing CI on `main`; block force pushes and deletion; allow admins to bypass in emergencies so the owner is never locked out |
 
 ### `.github/` contents (Phase 2 creates CI; Phase 11 completes the rest)
@@ -126,8 +128,8 @@ Publishing a public release always requires the owner's explicit go-ahead.
 | Phase | Scope | Exit criteria |
 |---|---|---|
 | **1. Research & architecture** ✅ | This document set | Docs reviewed by owner |
-| **2. Foundation** ✅ (spikes pending) | Solution, `Directory.Build.props`, analyzers, `Plugin` with GUID, configuration model + minimal config page, DI registrator, logging, SQLite store + migrations, core models/interfaces, architecture tests, `ci.yml`, spikes S1–S6 | Builds with zero warnings; tests green; plugin loads on Jellyfin 12 (requires a dev server) |
-| **3. Branding** | All assets, `BRAND_GUIDELINES.md`, README header | Every asset rendered and checked on light/dark |
+| **2. Foundation** ✅ (S5–S6 moved to Phase 6) | Solution, `Directory.Build.props`, analyzers, `Plugin` with GUID, configuration model + minimal config page, DI registrator, logging, SQLite store + migrations, core models/interfaces, architecture tests, `ci.yml`, spikes S1–S6 | Builds with zero warnings; tests green; plugin loads on Jellyfin 12 (requires a dev server) |
+| **3. Branding** ✅ | All assets, `BRAND_GUIDELINES.md`, README header | Every asset rendered and checked on light/dark |
 | **4. Metadata engine** | TMDB + OMDb adapters, optional IMDb dataset import, matching engine, aggregation + provenance, rating store + native rating fields, Movie/Series/Season/Episode providers | Recorded-fixture tests; live smoke test with owner's keys |
 | **5. Organizer foundation** | Scanner, classification, template engine, sanitizer, planner, collision detector (all read-only) | Corpus tests; hostile-input tests |
 | **6. Safe Rename + Move** | `SafeFileOperationService`, journal, rollback, recovery, cross-volume protocol, library sync | Full fault-injection suite green |
@@ -140,7 +142,7 @@ Publishing a public release always requires the owner's explicit go-ahead.
 
 Releases `v0.x` (pre-release) follow phases 4, 6, 8 and 9 so the plugin can be tried early in dry-run mode.
 
-### Phase 2 task list (next)
+### Phase 2 task list (done)
 
 1. `global.json` (SDK 10.0.x), `JumpStart.slnx`, `Directory.Build.props` (version 0.1.0, nullable, warnings as errors, analyzers), `build.yaml`.
 2. `src/JumpStart/JumpStart.csproj` referencing `Jellyfin.Controller`/`Jellyfin.Model`/`Jellyfin.Naming` 12.0.0 with `ExcludeAssets=runtime`; `FrameworkReference` to ASP.NET Core for controllers.

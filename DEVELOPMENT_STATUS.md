@@ -3,8 +3,8 @@
 > Read this file and inspect the source tree before continuing work in a new session. A feature counts as implemented only if its code and tests exist; documentation alone does not count.
 
 **Last updated:** 2026-12-07
-**Current phase:** Phase 2 — Project Foundation → **complete** (S1–S4 passed on Jellyfin 12.4; S5–S6 moved to Phase 6)
-**Next phase:** Phase 3 — Branding
+**Current phase:** Phase 3 — Branding → **complete** (branch `feature/branding`, not yet pushed)
+**Next phase:** Phase 4 — Metadata engine
 
 ## Project identity
 
@@ -15,8 +15,9 @@
 | Plugin GUID | `869d2f4b-0e87-4de9-b59b-4c4c1fa12ca2` (permanent) |
 | Version | 0.1.0 (unreleased) |
 | Target | Jellyfin 12.x, compiled against 12.0.0, `targetAbi 12.0.0.0`, `net10.0` |
-| Repository | https://github.com/underdoux/JumpStart (**private**), default branch `main` |
-| Branches | `main` (Phase 1 docs + license), `feature/project-foundation` (Phase 2) → [PR #1](https://github.com/underdoux/JumpStart/pull/1) |
+| Repository | https://github.com/underdoux/JumpStart (**private**), default branch `main`. To be recreated with the rewritten history (see Blockers), then made public |
+| Branches | `main` (Phases 1–2; Phase 2 merged via PR #1 in the old repository), `feature/branding` (Phase 3, local) |
+| Commit author | `underdoux <327508+underdoux@users.noreply.github.com>` (history rewritten locally on 2026-12-07; trees unchanged) |
 | License | GPL-3.0-or-later, copyright Ajie Wibowo |
 
 ## Completed
@@ -43,21 +44,32 @@
 | `scripts/check-versions.sh` | `scripts/` | ✅ positive and negative case |
 | `docs/DEVELOPMENT.md`, `CHANGELOG.md` | | |
 
-## Build status (local, 2026-12-07)
+### Phase 3 — Branding
+| Item | Where | Checked |
+|---|---|---|
+| Asset generator (single geometry source; Inter Bold outlines; resvg rendering) | `scripts/branding/build-assets.mjs` | ✅ runs clean |
+| Logos: primary, horizontal (+dark, PNG), vertical (+dark), monochrome (+white), icon, 16 px pixel-grid icon, mark (+dark, currentColor), dashboard | `branding/logo/` | ✅ rendered on light and dark backgrounds |
+| Icons 16–1024 px PNG, `favicon.ico` (16/32/48) | `branding/icons/` | ✅ 16/32/48 px inspected zoomed; ICO structure validated |
+| GitHub social preview 1280×640 | `branding/social/` | ✅ rendered; centred |
+| Brand guidelines with measured WCAG contrast ratios | `docs/BRAND_GUIDELINES.md` | |
+| README header (`<picture>`, light/dark) | `README.md` | renders only once pushed |
+| Dashboard page header with inline mark (`currentColor`, `aria-hidden`) | `Configuration/configPage.html` | ✅ served by Jellyfin 12.4; mark checked on Jellyfin dark and light backgrounds |
+
+## Build status (local, 2026-12-07, after Phase 3)
 
 - `dotnet build -c Release`: succeeded, 0 warnings, 0 errors (Jellyfin 12.0.0).
 - Compatibility build against Jellyfin 12.4.0: succeeded, 0 warnings.
 - `dotnet format --verify-no-changes`: clean.
 
-## Test results (local, 2026-12-07)
+## Test results (local, 2026-12-07, after Phase 3)
 
 - 62 passed, 0 failed, 0 skipped (Linux). Against Jellyfin 12.4.0: 61 passed (ABI test excluded by design).
-- GitHub Actions on PR #1: Linux 62 passed; Windows 61 passed + 1 skipped (Unix file-mode test, by design); latest Jellyfin (12.4.0) 61 passed.
+- GitHub Actions on PR #1 (Phase 2; Phase 3 not yet run in CI): Linux 62 passed; Windows 61 passed + 1 skipped (Unix file-mode test, by design); latest Jellyfin (12.4.0) 61 passed.
 - Live spikes on Jellyfin 12.4.0: S1–S4 passed. See [JELLYFIN_INTEGRATION.md §7](docs/JELLYFIN_INTEGRATION.md#7-phase-2-spike-verify-before-building-on-it).
 
 ## Architecture decisions
 
-ADR-001 … ADR-013 in [docs/ARCHITECTURE.md §11](docs/ARCHITECTURE.md#11-architecture-decision-records). ADR-012 (license) awaits owner confirmation. ADR-013 (credentials separate from configuration) added in Phase 2.
+ADR-001 … ADR-013 in [docs/ARCHITECTURE.md §11](docs/ARCHITECTURE.md#11-architecture-decision-records). ADR-012 (license) confirmed: GPL-3.0-or-later, Ajie Wibowo. ADR-013 (credentials separate from configuration) added in Phase 2.
 
 Phase 2 correction: Dependabot ignores `Jellyfin.*` and `Microsoft.Data.Sqlite` (server-provided; bumping them would raise the minimum Jellyfin version). See DEVELOPMENT_PLAN §3.
 
@@ -69,16 +81,18 @@ Phase 2 correction: Dependabot ignores `Jellyfin.*` and `Microsoft.Data.Sqlite` 
 - A rejected credential returns a message ending in `(Parameter 'value')`; cosmetic.
 - OMDb limits and license come from third-party summaries; confirm before the OMDb adapter ships (Phase 4).
 - repo.jellyfin.org publishes no checksums; the dev-server script pins hashes recorded at first download.
+- Manifest `imageUrl` is not set yet; it needs the public URL of `branding/icons/jumpstart-icon.png` (Phase 11).
+- The GitHub social preview must be uploaded by hand in the repository settings (no API).
 
 ## Blockers
 
-None. Resolved on 2026-12-07: license (GPL-3.0-or-later, Ajie Wibowo), GitHub repository created (private), local Jellyfin 12.4 test server.
+**Repository recreation (approved by the owner on 2026-12-07).** The old commits of PR #1 contain the owner's personal e-mail address, and GitHub keeps pull request refs, so the repository is recreated rather than force-pushed. Waiting on the owner to delete the old repository (Settings → Delete) or grant the `delete_repo` scope (`gh auth refresh -h github.com -s delete_repo`). Then: recreate `underdoux/JumpStart`, push the rewritten `main`, make it public, push `feature/branding` and open its pull request, re-run CI.
 
 Pending owner decisions (not blocking development):
-- Merge PR #1 into `main`.
-- When to make the repository public (required for GitHub Pages hosting of the plugin manifest on a free plan).
+- License variant: implemented as GPL-3.0-or-later; switch to GPL-3.0-only if that was intended.
 
 ## Next actions
 
-1. Owner reviews and merges PR #1.
-2. Phase 3 — Branding.
+1. Owner unblocks the repository recreation; then push, make public, open the Phase 3 pull request.
+2. Owner reviews and merges the Phase 3 pull request.
+3. Phase 4 — Metadata engine.
