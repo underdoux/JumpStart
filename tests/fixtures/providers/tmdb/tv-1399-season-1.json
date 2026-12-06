@@ -1,0 +1,10 @@
+{
+  "id": 3624,
+  "name": "Season 1",
+  "overview": "Trouble is brewing in the Seven Kingdoms of Westeros.",
+  "air_date": "2011-04-17",
+  "season_number": 1,
+  "episodes": [ { "id": 63056, "episode_number": 1, "name": "Winter Is Coming" } ],
+  "images": { "posters": [ { "file_path": "/wgfKiqzuMrFIkU1M68DDDY8kGC1.jpg", "width": 1000, "height": 1500, "iso_639_1": "en", "vote_average": 5.3, "vote_count": 4 } ] },
+  "external_ids": { "tvdb_id": 364731 }
+}

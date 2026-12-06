@@ -72,7 +72,7 @@ Jump Start therefore registers **one aggregating provider per item type** named 
 
 ```
 Jellyfin ProviderManager
-   └── JumpStartMovieProvider : IRemoteMetadataProvider<Movie, MovieInfo>, IHasOrder
+   └── JumpStartMovieProvider : IRemoteMetadataProvider<Movie, MovieInfo>
           └── MetadataAggregationEngine (field-level merge across enabled adapters)
                  ├── TmdbAdapter
                  ├── OmdbAdapter
@@ -80,14 +80,15 @@ Jellyfin ProviderManager
 ```
 
 - The aggregated result is returned to Jellyfin as one `MetadataResult<Movie>`, so Jellyfin's own merge, locked-field handling and image saving still apply.
-- The admin enables "Jump Start" in the library's metadata settings and moves it to the top of the fetcher list. The dashboard detects when it is not first and says so.
+- The admin enables "Jump Start" in the library's metadata settings (Movie, Series, Season and Episode fetchers, and the image fetchers) and moves it to the top of each list. Verified on Jellyfin 12.4: it appears in all of these lists, enabled by default. The fetcher order stays the admin's choice, so the dashboard page tells the admin to put it first. Detecting the order automatically is planned for the Phase 9 dashboard.
 - Jump Start can coexist with Jellyfin's bundled TMDb provider. Below Jump Start in the order, the bundled provider only fills gaps.
 - `IExternalId` implementations add IDs that neither Jellyfin core nor another installed plugin already registers (for example `Trakt`). Before registering any ID key, Phase 2 checks the keys already present through `IProviderManager.GetExternalIdInfos` so Jump Start never duplicates `Tmdb`, `Imdb`, `Tvdb` or `AniList` entries.
-- An `ICustomMetadataProvider<T>` runs after the merge to record provenance and update the ratings store. It writes only to Jump Start's database.
+- Provenance and ratings are written by the aggregation engine itself while it builds the result, keyed by subject key (see ARCHITECTURE §9). No `ICustomMetadataProvider<T>` is needed. Jump Start writes only to its own database; Jellyfin persists the item.
+- Movies and series get the TMDB ID in the result, so later refreshes resolve by ID instead of searching. Seasons and episodes are resolved through the series' TMDB ID plus their numbers.
 
 ### Locked fields and manual edits
 
-Before returning data, the engine reads `BaseItem.LockedFields` and `IsLocked`. Locked fields are never proposed. Jellyfin enforces this too, but checking first keeps provenance records accurate.
+Jellyfin enforces `LockedFields` and `IsLocked` when it merges a provider result, so a locked field is never overwritten. Jellyfin's `GetMetadata` call only receives lookup info (name, year, IDs), not the item, so the engine cannot read the locks first. As a consequence, provenance may record a value for a field Jellyfin then kept locked. The Phase 9 dashboard compares provenance with the item before showing it.
 
 ---
 

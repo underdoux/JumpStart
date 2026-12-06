@@ -3,8 +3,8 @@
 > Read this file and inspect the source tree before continuing work in a new session. A feature counts as implemented only if its code and tests exist; documentation alone does not count.
 
 **Last updated:** 2026-12-07
-**Current phase:** Phase 3 — Branding → **complete** (awaiting review: [PR #1](https://github.com/underdoux/JumpStart/pull/1))
-**Next phase:** Phase 4 — Metadata engine
+**Current phase:** Phase 4 — Metadata engine → **complete** (awaiting owner review; live smoke test with real API keys pending)
+**Next phase:** Phase 5 — Organizer foundation (starts after owner review)
 
 ## Project identity
 
@@ -16,7 +16,7 @@
 | Version | 0.1.0 (unreleased) |
 | Target | Jellyfin 12.x, compiled against 12.0.0, `targetAbi 12.0.0.0`, `net10.0` |
 | Repository | https://github.com/underdoux/JumpStart (**public** since 2026-12-07), default branch `main` |
-| Branches | `main` (Phases 1–2), `feature/branding` (Phase 3) → [PR #1](https://github.com/underdoux/JumpStart/pull/1) |
+| Branches | `main` (Phases 1–3; protected: pull request plus the Linux and Windows CI checks required), `feature/metadata-engine` (Phase 4, pull request open) |
 | Commit author | `underdoux <327508+underdoux@users.noreply.github.com>` only. On 2026-12-07 the history was rewritten (trees unchanged) and the repository recreated, so no personal e-mail address remains in any commit or ref |
 | License | GPL-3.0-or-later, copyright Ajie Wibowo |
 
@@ -55,15 +55,38 @@
 | README header (`<picture>`, light/dark) | `README.md` | pushed; not yet viewed on GitHub |
 | Dashboard page header with inline mark (`currentColor`, `aria-hidden`) | `Configuration/configPage.html` | ✅ served by Jellyfin 12.4; mark checked on Jellyfin dark and light backgrounds |
 
-## Build status (local, 2026-12-07, after Phase 3)
+### Phase 4 — Metadata engine
+| Item | Where | Tested |
+|---|---|---|
+| Domain model: media kinds, sources, rating choices, field keys; `ExternalIds` (validated IDs), `MediaQuery`, `ProviderRecord`, `ProviderRating`, subject keys | `Core/` | ✅ |
+| Matching: title normalization, similarity (Dice on words and bigrams), confidence scoring (title, year, kind, ambiguity penalty) | `Matching/` | ✅ |
+| Unified Score (Bayesian adjustment, renormalized weights, "insufficient data") and `CommunityRating`/`CriticRating` selection | `Ratings/` | ✅ values checked by hand |
+| Field priority policy (defaults from PROVIDER_ANALYSIS §4, per-field overrides), field merger (language, date sanity, de-duplication, provenance hashes) | `Aggregation/` | ✅ |
+| `MetadataAggregationEngine`: TMDB identity (ID → find → search), threshold, secondary adapters, ratings, provenance | `Aggregation/` | ✅ |
+| `ProviderHttpClient`: cache, health block, token bucket, retries with `Retry-After`, safe error messages, no URL logging | `Providers/Http/` | ✅ |
+| `ArtworkDownloader` (HTTPS allow-list `image.tmdb.org`) | `Providers/Http/` | ✅ |
+| TMDB adapter (movies, series, seasons, episodes; v3 key or v4 token) | `Providers/Tmdb/` | ✅ synthetic fixtures; ✅ live 401 handling |
+| OMDb adapter (details by IMDb ID; IMDb, Rotten Tomatoes, Metacritic ratings; daily quota and invalid-key handling) | `Providers/Omdb/` | ✅ synthetic fixtures |
+| `ProviderHealthMonitor` | `Health/` | ✅ |
+| SQLite migration 1: `provider_cache`, `ratings`, `provenance`, `identifications`; cache with LRU size cap; enrichment store | `Storage/` | ✅; ✅ migration applied on live server |
+| Jellyfin providers: Movie, Series, Season, Episode, Image (`Jump Start`) | `Jellyfin/` | ✅ mapping tests; ✅ listed and enabled on live Jellyfin 12.4 |
+| Admin API: `GET /JumpStart/Providers`, `POST /JumpStart/Providers/{source}/Test`, `GET /JumpStart/Items/{itemId}/Ratings` | `Api/MetadataController.cs` | ✅ controller tests; ✅ live |
+| Settings: provider switches, minimum confidence (80), rating sources, Unified Score weights, cast limit, cache size, field priorities | `Configuration/` | ✅; ✅ live save with normalization |
+| Dashboard: Metadata section and Providers section with connection test buttons | `Configuration/configPage.html` | served by Jellyfin 12.4; **JavaScript not yet exercised in a browser** |
+| Architecture tests: domain layers (Core, Matching, Aggregation, Ratings) free of Jellyfin/IO; secrets read only by `Providers/` and `Storage/` | `tests/.../Architecture` | ✅ verified to fail on injected violations |
+
+Live checks on Jellyfin 12.4 (2026-12-07): migration 1 applied (schema version 1); Jump Start listed among Movie, Series, Season, Episode and image fetchers; `Providers` and `Test` endpoints answer; a deliberately invalid TMDB key in a test library ("JS Test Movies", one generated 1-second video) produced TMDB's real 401, handled as a warning, with the key absent from logs and databases (only in `secrets.json`, mode 0600). The invalid key was removed afterwards.
+
+## Build status (local, 2026-12-07, after Phase 4)
 
 - `dotnet build -c Release`: succeeded, 0 warnings, 0 errors (Jellyfin 12.0.0).
-- Compatibility build against Jellyfin 12.4.0: succeeded, 0 warnings.
+- Compatibility build against Jellyfin 12.4.0: succeeded, 0 warnings (run before the final dashboard-page edit; CI repeats it).
 - `dotnet format --verify-no-changes`: clean.
 
-## Test results (local, 2026-12-07, after Phase 3)
+## Test results (local, 2026-12-07, after Phase 4)
 
-- 62 passed, 0 failed, 0 skipped (Linux). Against Jellyfin 12.4.0: 61 passed (ABI test excluded by design).
+- 193 passed, 0 failed, 0 skipped (Linux).
+- Provider tests use **synthetic** fixtures written from the TMDB and OMDb API references (`tests/fixtures/providers/README.md`), not recorded responses. They will be compared with real responses during the live smoke test.
 - GitHub Actions on PR #1 (Phase 3): Linux 62 passed; Windows 61 passed + 1 skipped (Unix file-mode test, by design); latest Jellyfin (12.4.0) 61 passed.
 - GitHub Actions on the Phase 2 pull request (old repository): Linux 62 passed; Windows 61 passed + 1 skipped (Unix file-mode test, by design); latest Jellyfin (12.4.0) 61 passed.
 - Live spikes on Jellyfin 12.4.0: S1–S4 passed. See [JELLYFIN_INTEGRATION.md §7](docs/JELLYFIN_INTEGRATION.md#7-phase-2-spike-verify-before-building-on-it).
@@ -80,7 +103,10 @@ Phase 2 correction: Dependabot ignores `Jellyfin.*` and `Microsoft.Data.Sqlite` 
 - Dashboard JavaScript has not been exercised in a browser yet (the page is served correctly).
 - Credentials are stored unencrypted (file mode 0600 on Unix). Encryption with ASP.NET Core Data Protection is not implemented; it depends on whether the server registers it.
 - A rejected credential returns a message ending in `(Parameter 'value')`; cosmetic.
-- OMDb limits and license come from third-party summaries; confirm before the OMDb adapter ships (Phase 4).
+- **Live smoke test with real TMDB and OMDb keys not done** (Phase 4 exit criterion). Needs the owner to enter their own keys on the dashboard; keys are never shared in chat.
+- IMDb dataset import (optional, M-4, P1) is deferred to Phase 10. IMDb ratings come from OMDb meanwhile.
+- Not implemented yet: `metadata_history` table (Phase 9), runtime / episode / air-date matching signals (Phase 5 identification work), 30-day cache for ended series, cache purge when a provider is disabled, cache bypass on "Replace all metadata".
+- Jellyfin enforces locked fields; provenance can record a value Jellyfin then kept locked (see JELLYFIN_INTEGRATION §3).
 - repo.jellyfin.org publishes no checksums; the dev-server script pins hashes recorded at first download.
 - Manifest `imageUrl` is not set yet; it needs the public URL of `branding/icons/jumpstart-icon.png` (Phase 11).
 - The GitHub social preview must be uploaded by hand in the repository settings (no API).
@@ -92,9 +118,10 @@ None. Resolved on 2026-12-07: the repository was recreated with the rewritten hi
 Pending owner decisions (not blocking development):
 - License variant: implemented as GPL-3.0-or-later; switch to GPL-3.0-only if that was intended.
 - Upload the social preview by hand (Settings → Social preview → `branding/social/github-social-preview.png`).
-- Branch protection on `main` (recommended in DEVELOPMENT_PLAN §2).
+- TMDB and OMDb API keys for the live smoke test (entered by the owner on the dashboard).
 
 ## Next actions
 
-1. Owner reviews and merges [PR #1](https://github.com/underdoux/JumpStart/pull/1) (Phase 3).
-2. Phase 4 — Metadata engine.
+1. Owner reviews the Phase 4 pull request.
+2. Owner enters TMDB and OMDb keys; run the live smoke test (movie, series, season, episode) and compare responses with the synthetic fixtures.
+3. Phase 5 — Organizer foundation.

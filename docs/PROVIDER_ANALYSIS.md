@@ -6,7 +6,7 @@
 
 1. **User-supplied credentials only.** Jump Start ships no API keys. Shared keys in an open-source repository leak, and several providers license keys per project or per user.
 2. **Official APIs or official datasets only.** No HTML scraping in 1.0. If a scraper is ever added, it is an isolated, disabled-by-default adapter with its own legal review.
-3. **Attribution.** Required attributions (TMDB logo and notice, TVDB link, and so on) appear on the dashboard's *About & Credits* page.
+3. **Attribution.** Required attributions (TMDB logo and notice, TVDB link, and so on) appear on the dashboard's *About & Credits* page (Phase 9). Until then, the dashboard's Providers section shows the TMDB notice and the OMDb license as text.
 4. **Respect limits.** Per-provider token-bucket rate limiter, `Retry-After` honored, exponential backoff with jitter, response cache.
 5. **Non-commercial.** Jump Start is a free, non-commercial open-source plugin. Several sources below are licensed only for that use. The README states that users are responsible for complying with each provider's terms in their own deployment.
 
@@ -15,7 +15,7 @@
 | Provider | Access | Auth | Published limit | License / terms (summary) | Movies | Series / episodes | Anime | Ratings | Artwork | IDs | Phase |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | **TMDB** | REST v3 | API key or v4 read token (user's) | Not fixed; legacy 40 req/10 s was retired, 429 on abuse | Free for non-commercial use with attribution; commercial needs a contract | ✅ full | ✅ full | partial | TMDB vote avg + count | ✅ posters, backdrops, logos, stills | IMDb, TVDB, Wikidata | **4** |
-| **OMDb** | REST | API key (user's) | Free key 1,000 req/day; Patreon keys higher | CC BY-NC 4.0 data (per third-party summaries; re-verify) | ✅ | ✅ basic | ❌ | **IMDb rating + votes, Rotten Tomatoes %, Metacritic** | poster (Patreon) | IMDb | **4** |
+| **OMDb** | REST | API key (user's) | Free key 1,000 req/day; Patreon keys higher | CC BY-NC 4.0 data (confirmed on omdbapi.com, 2026-12-07) | ✅ | ✅ basic | ❌ | **IMDb rating + votes, Rotten Tomatoes %, Metacritic** | poster (Patreon) | IMDb | **4** |
 | **IMDb datasets** | Daily TSV download | None | n/a (bulk) | Personal and non-commercial use; no republishing; IMDb may withdraw permission | basic | basic | ❌ | **IMDb rating + votes** (`title.ratings.tsv.gz`) | ❌ | IMDb | **4 (optional)** |
 | **TVDB v4** | REST | Project key + **user subscriber PIN**, or negotiated project license | Not published | Per-project keys; users of open-source apps typically need a $12/yr subscription PIN; attribution | partial | ✅ best numbering (aired, DVD, absolute) | partial | community | ✅ | IMDb, TMDB | **10** |
 | **Trakt** | REST | Client ID (user's own app) | 500 GET / 5 min per bucket (Standard apps); read live headers | API terms; new apps require GitHub-verified developer account (deadline 2027-01-01) | ✅ | ✅ | partial | Trakt rating + votes, watchers | ❌ | IMDb, TMDB, TVDB, Trakt | **10** |
@@ -41,22 +41,26 @@ Every adapter implements the same interfaces in `JumpStart.Core`, so the aggrega
 ```csharp
 public interface IMetadataSourceAdapter
 {
-    ProviderId Id { get; }                     // e.g. ProviderId.Tmdb
-    ProviderCapabilities Capabilities { get; } // fields and media kinds this adapter can supply
-    bool IsConfigured { get; }                 // credentials present and adapter enabled
+    MetadataSource Source { get; }   // e.g. MetadataSource.Tmdb
+    bool IsConfigured { get; }       // credentials present and adapter enabled
 
     Task<IReadOnlyList<MatchCandidate>> SearchAsync(MediaQuery query, CancellationToken ct);
-    Task<ProviderRecord?> GetDetailsAsync(ProviderRef reference, MediaKind kind, string language, CancellationToken ct);
+    Task<string?> FindIdAsync(MediaKind kind, ExternalIds ids, CancellationToken ct);   // cross-ID lookup, e.g. IMDb → TMDB
+    Task<ProviderRecord?> GetDetailsAsync(string providerItemId, MediaQuery query, CancellationToken ct);
     Task<ConnectionTestResult> TestConnectionAsync(CancellationToken ct);
 }
 
 public interface IRatingSourceAdapter
 {
-    ProviderId Id { get; }
-    Task<IReadOnlyList<ProviderRating>> GetRatingsAsync(ExternalIds ids, MediaKind kind, CancellationToken ct);
+    MetadataSource Source { get; }
+    bool IsConfigured { get; }
+    Task<IReadOnlyList<ProviderRating>> GetRatingsAsync(MediaKind kind, ExternalIds ids, CancellationToken ct);
 }
 ```
 
+- For seasons and episodes, `providerItemId` is the **series** ID; the season and episode numbers come from `MediaQuery`.
+- An adapter that cannot answer (not configured, quota exhausted, outage after retries) throws `ProviderUnavailableException`; the engine treats that adapter as absent for this request and carries on with the rest.
+- Planned in Phase 4 but dropped as unneeded: `ProviderCapabilities` (the field priority policy already says which provider supplies which field) and `ProviderRef` (a plain ID string is enough).
 - `ProviderRecord` is a **normalized** model (titles, dates, people, images, IDs). Provider-specific JSON never leaves the adapter.
 - Adapters report health (last success, last error, remaining quota) to `ProviderHealthMonitor`.
 - Each adapter owns its typed `HttpClient` with a fixed base address, HTTPS only.
@@ -123,6 +127,8 @@ Unified = Σ (w_i · adj_i) / Σ w_i      over providers that HAVE a rating
 
 Cache entries are deleted when a provider is disabled. Size cap (default 200 MB) with least-recently-used eviction.
 
+**Implemented in Phase 4:** search 24 h, movie/series details 7 days, season and episode details 3 days, OMDb responses (ratings included) 24 h; size cap with least-recently-used eviction. **Not yet:** the 30-day TTL for ended series, deleting a disabled provider's entries, and bypassing the cache on a manual "Replace all metadata" refresh. Artwork URLs are part of the cached details response.
+
 ## 7. Sources
 
 - TMDB: [API Terms of Use](https://www.themoviedb.org/api-terms-of-use), [developer FAQ](https://developer.themoviedb.org/docs/faq)
@@ -130,4 +136,4 @@ Cache entries are deleted when a provider is disabled. Size cap (default 200 MB)
 - Trakt: [rate limiting](https://developer.trakt.tv/docs/rate-limiting), [developer updates discussion](https://github.com/trakt/trakt-api/discussions/1031)
 - AniList: [rate limiting](https://docs.anilist.co/guide/rate-limiting)
 - IMDb: [non-commercial datasets](https://developer.imdb.com/non-commercial-datasets), [Help Center: using IMDb data](https://help.imdb.com/article/imdb/general-information/can-i-use-imdb-data-in-my-software/G5JTRESSHJBBHTGX)
-- OMDb: limits and license summarized from third-party documentation; **to be confirmed against omdbapi.com before the OMDb adapter ships.**
+- OMDb: [omdbapi.com](https://www.omdbapi.com/) (license CC BY-NC 4.0 and free-tier limit of 1,000 requests/day, confirmed 2026-12-07)

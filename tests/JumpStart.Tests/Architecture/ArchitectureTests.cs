@@ -18,15 +18,31 @@ public partial class ArchitectureTests
     /// <summary>Folders allowed to change files: the organizer's safe file layer and the plugin's own data store.</summary>
     private static readonly string[] _fileMutationAllowedFolders = ["FileOperations", "Storage"];
 
-    [Fact]
-    public void Core_DoesNotDependOnJellyfinAspNetOrStorage()
+    [Theory]
+    [InlineData("Core")]
+    [InlineData("Matching")]
+    [InlineData("Aggregation")]
+    [InlineData("Ratings")]
+    public void DomainLayers_DoNotDependOnJellyfinAspNetOrStorage(string folder)
     {
-        var offenders = SourceFiles(Path.Combine(_sourceRoot, "Core"))
+        var offenders = SourceFiles(Path.Combine(_sourceRoot, folder))
             .Where(f => ForbiddenCoreReference().IsMatch(StripComments(File.ReadAllText(f))))
             .Select(Relative)
             .ToList();
 
-        Assert.True(offenders.Count == 0, "Core must stay framework-free. Offending files: " + string.Join(", ", offenders));
+        Assert.True(offenders.Count == 0, folder + " must stay framework-free. Offending files: " + string.Join(", ", offenders));
+    }
+
+    [Fact]
+    public void SecretValues_AreOnlyReadByProviderAdapters()
+    {
+        var offenders = SourceFiles(_sourceRoot)
+            .Where(f => !Relative(f).StartsWith("Providers/", StringComparison.Ordinal) && !Relative(f).StartsWith("Storage/", StringComparison.Ordinal))
+            .Where(f => StripComments(File.ReadAllText(f)).Contains(".GetSecret(", StringComparison.Ordinal))
+            .Select(Relative)
+            .ToList();
+
+        Assert.True(offenders.Count == 0, "Only provider adapters may read secret values. Offending files: " + string.Join(", ", offenders));
     }
 
     [Fact]

@@ -1,8 +1,14 @@
 using System;
+using System.Net.Http.Headers;
+using JumpStart.Aggregation;
 using JumpStart.BackgroundJobs;
 using JumpStart.Configuration;
+using JumpStart.Core.Enums;
 using JumpStart.Core.Interfaces;
 using JumpStart.Health;
+using JumpStart.Providers.Http;
+using JumpStart.Providers.Omdb;
+using JumpStart.Providers.Tmdb;
 using JumpStart.Storage;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Controller;
@@ -14,6 +20,7 @@ namespace JumpStart;
 
 /// <summary>
 /// Registers Jump Start services with Jellyfin's dependency injection container.
+/// Jellyfin discovers and creates the metadata and image providers itself.
 /// </summary>
 public class ServiceRegistrator : IPluginServiceRegistrator
 {
@@ -26,8 +33,50 @@ public class ServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton(sp => JumpStartPaths.FromApplicationPaths(sp.GetRequiredService<IApplicationPaths>()));
         serviceCollection.AddSingleton<IPluginConfigurationAccessor, PluginConfigurationAccessor>();
         serviceCollection.AddSingleton<PluginHealth>();
+        serviceCollection.AddSingleton<ProviderHealthMonitor>();
         serviceCollection.AddSingleton<IJumpStartDatabase, JumpStartDatabase>();
         serviceCollection.AddSingleton<ISecretStore, FileSecretStore>();
+        serviceCollection.AddSingleton<IProviderCache, SqliteProviderCache>();
+        serviceCollection.AddSingleton<IEnrichmentStore, SqliteEnrichmentStore>();
         serviceCollection.AddHostedService<StartupService>();
+
+        AddHttpClients(serviceCollection);
+        serviceCollection.AddSingleton<ProviderHttpClient>();
+        serviceCollection.AddSingleton<ArtworkDownloader>();
+
+        serviceCollection.AddSingleton<TmdbAdapter>();
+        serviceCollection.AddSingleton<OmdbAdapter>();
+        serviceCollection.AddSingleton<IMetadataSourceAdapter>(sp => sp.GetRequiredService<TmdbAdapter>());
+        serviceCollection.AddSingleton<IMetadataSourceAdapter>(sp => sp.GetRequiredService<OmdbAdapter>());
+        serviceCollection.AddSingleton<IRatingSourceAdapter>(sp => sp.GetRequiredService<OmdbAdapter>());
+
+        serviceCollection.AddSingleton<IEnrichmentSettingsSource, EnrichmentSettingsSource>();
+        serviceCollection.AddSingleton<IMetadataEnricher, MetadataAggregationEngine>();
+    }
+
+    private static void AddHttpClients(IServiceCollection services)
+    {
+        var version = typeof(ServiceRegistrator).Assembly.GetName().Version?.ToString(3) ?? "0";
+        var userAgent = new ProductInfoHeaderValue("JumpStart", version);
+        var comment = new ProductInfoHeaderValue("(+https://github.com/underdoux/JumpStart)");
+
+        void Configure(string name, Uri? baseAddress)
+        {
+            var builder = services.AddHttpClient(name, client =>
+            {
+                client.BaseAddress = baseAddress;
+                client.Timeout = TimeSpan.FromSeconds(60);
+                client.DefaultRequestHeaders.UserAgent.Add(userAgent);
+                client.DefaultRequestHeaders.UserAgent.Add(comment);
+                client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+            });
+
+            // Default HttpClient logging writes request URLs; OMDb and TMDB v3 keys travel in the query string.
+            builder.RemoveAllLoggers();
+        }
+
+        Configure(ProviderHttpClient.ClientName(MetadataSource.Tmdb), TmdbAdapter.BaseAddress);
+        Configure(ProviderHttpClient.ClientName(MetadataSource.Omdb), OmdbAdapter.BaseAddress);
+        Configure(ArtworkDownloader.ClientName, null);
     }
 }

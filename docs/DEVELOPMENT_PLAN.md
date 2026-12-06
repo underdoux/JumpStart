@@ -130,13 +130,13 @@ Publishing a public release always requires the owner's explicit go-ahead.
 | **1. Research & architecture** ✅ | This document set | Docs reviewed by owner |
 | **2. Foundation** ✅ (S5–S6 moved to Phase 6) | Solution, `Directory.Build.props`, analyzers, `Plugin` with GUID, configuration model + minimal config page, DI registrator, logging, SQLite store + migrations, core models/interfaces, architecture tests, `ci.yml`, spikes S1–S6 | Builds with zero warnings; tests green; plugin loads on Jellyfin 12 (requires a dev server) |
 | **3. Branding** ✅ | All assets, `BRAND_GUIDELINES.md`, README header | Every asset rendered and checked on light/dark |
-| **4. Metadata engine** | TMDB + OMDb adapters, optional IMDb dataset import, matching engine, aggregation + provenance, rating store + native rating fields, Movie/Series/Season/Episode providers | Recorded-fixture tests; live smoke test with owner's keys |
+| **4. Metadata engine** ✅ (live smoke test with real keys pending; IMDb dataset import deferred) | TMDB + OMDb adapters, optional IMDb dataset import, matching engine, aggregation + provenance, rating store + native rating fields, Movie/Series/Season/Episode providers | Recorded-fixture tests; live smoke test with owner's keys |
 | **5. Organizer foundation** | Scanner, classification, template engine, sanitizer, planner, collision detector (all read-only) | Corpus tests; hostile-input tests |
 | **6. Safe Rename + Move** | `SafeFileOperationService`, journal, rollback, recovery, cross-volume protocol, library sync | Full fault-injection suite green |
 | **7. Sidecars** | Detection, association, renaming, NFO/artwork/chapter handling | Sidecar matrix tests |
 | **8. Automatic processing** | Inbox watcher, stability monitor, `ItemAdded`, queues, scheduled tasks | Soak test with simulated slow downloads |
 | **9. Dashboard** | All sections from the brief, admin API, confirmation flows, accessibility pass | Manual walkthrough + keyboard-only check |
-| **10. Advanced** | TVDB, Trakt, AniList, Fanart.tv, quality score, Unified Score, duplicates, artwork management | Per-feature tests |
+| **10. Advanced** | TVDB, Trakt, AniList, Fanart.tv, IMDb dataset import (deferred from Phase 4), quality score, duplicates, artwork management (the Unified Score calculator was built early, in Phase 4) | Per-feature tests |
 | **11. GitHub automation** | Remaining workflows, Dependabot, templates, community docs, Pages manifest | Workflows validated by `actionlint` and a dry-run tag on a fork or test tag |
 | **12. QA & release** | Integration tests on Jellyfin 12 (sync, duplicates, watched state), security and performance review, docs review | All §48 acceptance criteria evaluated; owner approves `v1.0.0` |
 
@@ -169,7 +169,7 @@ Releases `v0.x` (pre-release) follow phases 4, 6, 8 and 9 so the plugin can be t
 
 ## 8. Decisions needed from the owner
 
-1. **GitHub repository URL** (create new or use existing; under which account/organization).
+1. ✅ **GitHub repository URL** (resolved: https://github.com/underdoux/JumpStart, public).
 2. ✅ **License** (resolved 2026-12-07: GPL-3.0-or-later, copyright Ajie Wibowo). Original recommendation: **GPL-3.0-or-later** (matches the official plugin template and most Jellyfin plugins; Jellyfin server itself is GPL-2.0). Needs confirmation and the copyright holder name.
-3. **Jellyfin dev server for testing**: install Docker (Docker Desktop with WSL integration) or install Jellyfin natively in WSL.
+3. ✅ **Jellyfin dev server for testing** (resolved: portable Jellyfin 12.4 via `scripts/dev-server.sh`).
 4. **API keys for live smoke tests** (TMDB, OMDb), entered locally by the owner, never shared in chat.

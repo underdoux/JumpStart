@@ -85,6 +85,64 @@
                         </div>
                     </section>
 
+                    <section class="verticalSection" aria-labelledby="jsMetadataTitle">
+                        <h3 id="jsMetadataTitle" class="sectionTitle">Metadata</h3>
+                        <p class="fieldDescription">To use Jump Start, enable it under each library's metadata and image downloaders and move it to the top of the list.</p>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="EnableTmdb" type="checkbox" is="emby-checkbox" />
+                                <span>Use TMDB</span>
+                            </label>
+                            <div class="fieldDescription checkboxFieldDescription">Identifies every title; required for Jump Start metadata. Needs a TMDB key below.</div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="EnableOmdb" type="checkbox" is="emby-checkbox" />
+                                <span>Use OMDb</span>
+                            </label>
+                            <div class="fieldDescription checkboxFieldDescription">IMDb, Rotten Tomatoes and Metacritic ratings. Needs an OMDb key below; the free key allows 1,000 requests a day.</div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="MetadataMinimumConfidence">Minimum confidence for a title search</label>
+                            <input id="MetadataMinimumConfidence" type="number" is="emby-input" min="60" max="100" step="1" required />
+                            <div class="fieldDescription">60–100. Default 80. Items with an IMDb or TMDB ID are always matched by ID; weaker search matches are left for review.</div>
+                        </div>
+                        <div class="selectContainer">
+                            <label class="selectLabel" for="CommunityRatingSource">Community rating shows</label>
+                            <select is="emby-select" id="CommunityRatingSource" class="emby-select-withcolor emby-select">
+                                <option value="Imdb">IMDb (via OMDb)</option>
+                                <option value="Tmdb">TMDB</option>
+                                <option value="Unified">Jump Start Unified Score</option>
+                                <option value="None">Leave to Jellyfin</option>
+                            </select>
+                        </div>
+                        <div class="selectContainer">
+                            <label class="selectLabel" for="CommunityRatingFallback">If that rating is missing, use</label>
+                            <select is="emby-select" id="CommunityRatingFallback" class="emby-select-withcolor emby-select">
+                                <option value="Imdb">IMDb (via OMDb)</option>
+                                <option value="Tmdb">TMDB</option>
+                                <option value="Unified">Jump Start Unified Score</option>
+                                <option value="None">Leave to Jellyfin</option>
+                            </select>
+                        </div>
+                        <div class="selectContainer">
+                            <label class="selectLabel" for="CriticRatingSource">Critic rating shows</label>
+                            <select is="emby-select" id="CriticRatingSource" class="emby-select-withcolor emby-select">
+                                <option value="RottenTomatoes">Rotten Tomatoes (via OMDb)</option>
+                                <option value="Metacritic">Metacritic (via OMDb)</option>
+                                <option value="None">Leave to Jellyfin</option>
+                            </select>
+                        </div>
+                        <div class="selectContainer">
+                            <label class="selectLabel" for="CriticRatingFallback">If that rating is missing, use</label>
+                            <select is="emby-select" id="CriticRatingFallback" class="emby-select-withcolor emby-select">
+                                <option value="RottenTomatoes">Rotten Tomatoes (via OMDb)</option>
+                                <option value="Metacritic">Metacritic (via OMDb)</option>
+                                <option value="None">Leave to Jellyfin</option>
+                            </select>
+                        </div>
+                    </section>
+
                     <section class="verticalSection" aria-labelledby="jsStabilityTitle">
                         <h3 id="jsStabilityTitle" class="sectionTitle">New file detection</h3>
                         <div class="inputContainer">
@@ -112,6 +170,12 @@
                     </div>
                 </form>
 
+                <section class="verticalSection" aria-labelledby="jsProvidersTitle">
+                    <h3 id="jsProvidersTitle" class="sectionTitle">Providers</h3>
+                    <div id="jsProviders" aria-live="polite"></div>
+                    <p class="fieldDescription">This product uses the TMDB API but is not endorsed or certified by TMDB. Ratings data from OMDb (omdbapi.com) is licensed under CC BY-NC 4.0.</p>
+                </section>
+
                 <section class="verticalSection" aria-labelledby="jsCredentialsTitle">
                     <h3 id="jsCredentialsTitle" class="sectionTitle">Provider credentials</h3>
                     <p class="fieldDescription">
@@ -128,8 +192,10 @@
 
                 var pluginId = '869d2f4b-0e87-4de9-b59b-4c4c1fa12ca2';
                 var page = document.querySelector('#JumpStartConfigPage');
-                var booleanFields = ['DryRun', 'RequireApproval', 'EnableManualOrganization', 'EnableAutomaticOrganization', 'EnableAutomaticRenameMove', 'PreserveExistingMetadata'];
-                var numberFields = ['MinimumConfidence', 'FileStabilityChecks', 'FileStabilityIntervalSeconds', 'FileSettleDelaySeconds', 'MinimumVideoSizeMegabytes'];
+                var booleanFields = ['DryRun', 'RequireApproval', 'EnableManualOrganization', 'EnableAutomaticOrganization', 'EnableAutomaticRenameMove', 'PreserveExistingMetadata', 'EnableTmdb', 'EnableOmdb'];
+                var numberFields = ['MinimumConfidence', 'MetadataMinimumConfidence', 'FileStabilityChecks', 'FileStabilityIntervalSeconds', 'FileSettleDelaySeconds', 'MinimumVideoSizeMegabytes'];
+                var selectFields = ['CrossVolumeSourcePolicy', 'CommunityRatingSource', 'CommunityRatingFallback', 'CriticRatingSource', 'CriticRatingFallback'];
+                var providerLabels = { Tmdb: 'TMDB', Omdb: 'OMDb' };
                 var credentialLabels = {
                     TmdbApiKey: 'TMDB API key',
                     OmdbApiKey: 'OMDb API key',
@@ -206,6 +272,52 @@
                     });
                 }
 
+                function renderProviders(providers) {
+                    var container = el('jsProviders');
+                    container.textContent = '';
+                    providers.forEach(function (provider) {
+                        var wrapper = document.createElement('div');
+                        wrapper.className = 'inputContainer';
+
+                        var name = providerLabels[provider.Source] || provider.Source;
+                        var line = document.createElement('div');
+                        var state = provider.Configured ? 'configured' : 'not configured';
+                        if (provider.BlockedUntil) {
+                            state += ' — paused until ' + new Date(provider.BlockedUntil).toLocaleString();
+                        } else if (provider.LastError && (!provider.LastSuccess || provider.LastFailure > provider.LastSuccess)) {
+                            state += ' — last error: ' + provider.LastError;
+                        }
+                        line.textContent = name + ': ' + state;
+
+                        var result = document.createElement('div');
+                        result.className = 'fieldDescription';
+
+                        var test = document.createElement('button');
+                        test.type = 'button';
+                        test.className = 'raised emby-button';
+                        test.setAttribute('is', 'emby-button');
+                        test.textContent = 'Test ' + name;
+                        test.addEventListener('click', function () {
+                            result.textContent = 'Testing…';
+                            ApiClient.ajax({ type: 'POST', url: apiUrl('Providers/' + encodeURIComponent(provider.Source) + '/Test'), dataType: 'json' })
+                                .then(function (outcome) {
+                                    result.textContent = (outcome.Success ? 'OK: ' : 'Failed: ') + outcome.Message;
+                                }, function () {
+                                    result.textContent = 'Failed: the test request did not complete.';
+                                });
+                        });
+
+                        wrapper.appendChild(line);
+                        wrapper.appendChild(test);
+                        wrapper.appendChild(result);
+                        container.appendChild(wrapper);
+                    });
+                }
+
+                function loadProviders() {
+                    return ApiClient.getJSON(apiUrl('Providers')).then(renderProviders);
+                }
+
                 function loadCredentials() {
                     return ApiClient.getJSON(apiUrl('Secrets')).then(renderCredentials);
                 }
@@ -224,7 +336,7 @@
                         contentType: 'application/json'
                     }).then(function () {
                         input.value = '';
-                        return loadCredentials();
+                        return Promise.all([loadCredentials(), loadProviders()]);
                     }).then(function () {
                         Dashboard.hideLoadingMsg();
                     }, function () {
@@ -238,7 +350,7 @@
                     }
                     Dashboard.showLoadingMsg();
                     ApiClient.ajax({ type: 'DELETE', url: apiUrl('Secrets/' + encodeURIComponent(kind)) })
-                        .then(loadCredentials)
+                        .then(function () { return Promise.all([loadCredentials(), loadProviders()]); })
                         .then(function () { Dashboard.hideLoadingMsg(); }, function () { showError('The credential could not be removed.'); });
                 }
 
@@ -248,9 +360,10 @@
                         ApiClient.getPluginConfiguration(pluginId).then(function (config) {
                             booleanFields.forEach(function (name) { el(name).checked = config[name] === true; });
                             numberFields.forEach(function (name) { el(name).value = config[name]; });
-                            el('CrossVolumeSourcePolicy').value = config.CrossVolumeSourcePolicy;
+                            selectFields.forEach(function (name) { el(name).value = config[name]; });
                         }),
                         loadStatus(),
+                        loadProviders(),
                         loadCredentials()
                     ]).then(function () {
                         Dashboard.hideLoadingMsg();
@@ -271,10 +384,10 @@
                         }
                         booleanFields.forEach(function (name) { config[name] = el(name).checked; });
                         numberFields.forEach(function (name) { config[name] = parseInt(el(name).value, 10); });
-                        config.CrossVolumeSourcePolicy = el('CrossVolumeSourcePolicy').value;
+                        selectFields.forEach(function (name) { config[name] = el(name).value; });
                         return ApiClient.updatePluginConfiguration(pluginId, config).then(function (result) {
                             Dashboard.processPluginConfigurationUpdateResult(result);
-                            return loadStatus();
+                            return Promise.all([loadStatus(), loadProviders()]);
                         });
                     }).catch(function () {
                         showError('Jump Start settings could not be saved.');

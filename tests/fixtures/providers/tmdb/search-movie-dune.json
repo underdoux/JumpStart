@@ -1,0 +1,10 @@
+{
+  "page": 1,
+  "results": [
+    { "id": 438631, "title": "Dune", "original_title": "Dune", "release_date": "2021-09-15", "overview": "Paul Atreides, a brilliant and gifted young man...", "poster_path": "/d5NXSklXo0qyIYkgV94XAgMIckC.jpg", "popularity": 100.2 },
+    { "id": 841, "title": "Dune", "original_title": "Dune", "release_date": "1984-12-14", "overview": "In the year 10,191, the most precious substance in the universe is the spice Melange.", "poster_path": "/rKpnH4ozC4p4bp8xTVQ3J6JJiB0.jpg", "popularity": 30.5 },
+    { "id": 693134, "title": "Dune: Part Two", "original_title": "Dune: Part Two", "release_date": "2024-02-27", "overview": "Follow the mythic journey of Paul Atreides...", "poster_path": "/1pdfLvkbY9ohJlCjQH2CZjjYVvJ.jpg", "popularity": 90.0 }
+  ],
+  "total_pages": 1,
+  "total_results": 3
+}
