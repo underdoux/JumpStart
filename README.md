@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="branding/logo/jumpstart-horizontal-dark.svg">
+    <img src="branding/logo/jumpstart-horizontal.svg" alt="Jump Start" width="360">
+  </picture>
+</p>
+
 # Jump Start
 
 **Jellyfin Metadata Enricher & Intelligent Media Organizer**
@@ -20,6 +27,7 @@ Jump Start is a native plugin for [Jellyfin](https://jellyfin.org) 12.x. It is p
 | [File organization](docs/FILE_ORGANIZATION.md) | Naming templates, folder layout, sidecars |
 | [File operation safety](docs/FILE_OPERATION_SAFETY.md) | Dry run, collisions, journal, rollback, recovery |
 | [Development plan](docs/DEVELOPMENT_PLAN.md) | Roadmap, CI/CD, release process |
+| [Brand guidelines](docs/BRAND_GUIDELINES.md) | Logo files, colours, typography, usage rules |
 
 ## Compatibility
 
