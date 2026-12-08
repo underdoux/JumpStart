@@ -30,6 +30,28 @@ public sealed class SafeFileOperationServiceTests : IDisposable
     }
 
     [Fact]
+    public void PhysicalGateway_WriteProbeRemovesItsTemporaryFile()
+    {
+        var directory = _temp.Combine("physical-probe");
+        Directory.CreateDirectory(directory);
+        var gateway = new PhysicalFileOperationGateway();
+
+        gateway.ProbeWriteAccess(directory);
+
+        Assert.Empty(Directory.GetFiles(directory, ".jumpstart-write-probe-*"));
+    }
+
+    [Fact]
+    public void PhysicalGateway_ReportsAvailableSpaceForAnExistingDirectory()
+    {
+        var gateway = new PhysicalFileOperationGateway();
+
+        var availableBytes = gateway.GetAvailableFreeSpace(_temp.Path);
+
+        Assert.True(availableBytes > 0);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_WithoutExplicitApproval_LeavesFilesUnchanged()
     {
         var (service, root, source, destination) = await CreateServiceAsync(new FakeFileOperationGateway());
@@ -132,6 +154,45 @@ public sealed class SafeFileOperationServiceTests : IDisposable
         Assert.Equal("video", await File.ReadAllTextAsync(source, TestContext.Current.CancellationToken));
         Assert.Equal("existing", await File.ReadAllTextAsync(destination, TestContext.Current.CancellationToken));
         Assert.Empty(await journal.GetInProgressIdsAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenDestinationWriteProbeFails_RejectsBeforeJournalOrMutation()
+    {
+        var gateway = new FakeFileOperationGateway(failWriteProbe: true);
+        var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(gateway);
+        var item = CreateItem(source, destination, includeSidecar: false);
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.ExecuteAsync(CreatePlan(root, item), item, approved: true, TestContext.Current.CancellationToken));
+
+        Assert.True(File.Exists(source));
+        Assert.False(Directory.Exists(Path.GetDirectoryName(destination)));
+        Assert.Empty(await journal.GetInProgressIdsAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(1, gateway.ProbeCalls);
+        Assert.Equal(0, gateway.CreateDirectoryCalls);
+        Assert.Equal(0, gateway.MoveCalls);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenCrossVolumeDestinationLacksSpace_StopsBeforeStagingAndRollsBackFolders()
+    {
+        var gateway = new FakeFileOperationGateway(forceCrossVolumeForMediaFiles: true, availableFreeSpace: 4);
+        var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(gateway);
+        var item = CreateItem(source, destination, includeSidecar: false);
+
+        var result = await service.ExecuteAsync(CreatePlan(root, item), item, approved: true, TestContext.Current.CancellationToken);
+
+        Assert.Equal(OperationState.RolledBack, result.State);
+        Assert.Contains("Insufficient free space", result.ErrorMessage, StringComparison.Ordinal);
+        Assert.True(File.Exists(source));
+        Assert.False(File.Exists(destination));
+        Assert.False(Directory.Exists(Path.GetDirectoryName(destination)));
+        Assert.Equal(1, gateway.AvailableSpaceChecks);
+        Assert.Equal(1, gateway.MoveCalls);
+        Assert.Empty(Directory.GetFiles(root, "*.jumpstart-tmp-*", SearchOption.AllDirectories));
+        var operation = await journal.GetAsync(result.OperationId, TestContext.Current.CancellationToken);
+        Assert.NotNull(operation);
+        Assert.Equal(OperationState.RolledBack, operation.State);
     }
 
     [Fact]
@@ -821,6 +882,8 @@ public sealed class SafeFileOperationServiceTests : IDisposable
         private readonly int? _crashAfterSuccessfulMove;
         private readonly int? _crashAfterVerificationNumber;
         private readonly bool _crashOnTemporaryVerification;
+        private readonly bool _failWriteProbe;
+        private readonly long _availableFreeSpace;
         private int _moves;
         private int _verifications;
 
@@ -833,7 +896,9 @@ public sealed class SafeFileOperationServiceTests : IDisposable
             int? crashAfterSuccessfulMove = null,
             bool crashAfterDirectoryCreate = false,
             int? crashAfterVerificationNumber = null,
-            bool crashOnTemporaryVerification = false)
+            bool crashOnTemporaryVerification = false,
+            bool failWriteProbe = false,
+            long availableFreeSpace = long.MaxValue)
         {
             _crashAfterDirectoryCreate = crashAfterDirectoryCreate;
             _failOnMove = failOnMove;
@@ -844,15 +909,41 @@ public sealed class SafeFileOperationServiceTests : IDisposable
             _crashAfterSuccessfulMove = crashAfterSuccessfulMove;
             _crashAfterVerificationNumber = crashAfterVerificationNumber;
             _crashOnTemporaryVerification = crashOnTemporaryVerification;
+            _failWriteProbe = failWriteProbe;
+            _availableFreeSpace = availableFreeSpace;
         }
+
+        public int ProbeCalls { get; private set; }
+
+        public int CreateDirectoryCalls { get; private set; }
+
+        public int AvailableSpaceChecks { get; private set; }
+
+        public int MoveCalls => _moves;
 
         public void CreateDirectory(string path)
         {
+            CreateDirectoryCalls++;
             Directory.CreateDirectory(path);
             if (_crashAfterDirectoryCreate)
             {
                 throw new SimulatedProcessCrashException();
             }
+        }
+
+        public void ProbeWriteAccess(string directoryPath)
+        {
+            ProbeCalls++;
+            if (_failWriteProbe)
+            {
+                throw new UnauthorizedAccessException("Injected destination permission failure.");
+            }
+        }
+
+        public long GetAvailableFreeSpace(string directoryPath)
+        {
+            AvailableSpaceChecks++;
+            return _availableFreeSpace;
         }
 
         public void AfterFileVerified(string path)

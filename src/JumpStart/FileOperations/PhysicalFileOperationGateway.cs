@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 
 namespace JumpStart.FileOperations;
 
@@ -13,6 +14,55 @@ internal sealed class PhysicalFileOperationGateway : IFileOperationGateway
     public void AfterFileVerified(string path)
     {
         // The production gateway has no work at this fault-injection boundary.
+    }
+
+    /// <inheritdoc />
+    public void ProbeWriteAccess(string directoryPath)
+    {
+        if (!Directory.Exists(directoryPath))
+        {
+            throw new DirectoryNotFoundException("The destination probe directory does not exist.");
+        }
+
+        var probePath = Path.Combine(directoryPath, ".jumpstart-write-probe-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using var probe = new FileStream(probePath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
+        }
+        finally
+        {
+            if (File.Exists(probePath))
+            {
+                File.Delete(probePath);
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public long GetAvailableFreeSpace(string directoryPath)
+    {
+        if (!Directory.Exists(directoryPath))
+        {
+            throw new DirectoryNotFoundException("The destination volume probe directory does not exist.");
+        }
+
+        var canonicalPath = Path.GetFullPath(directoryPath);
+        var drive = DriveInfo.GetDrives()
+            .Where(candidate =>
+            {
+                var candidateRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(candidate.Name));
+                return string.Equals(candidateRoot, canonicalPath, PathValidator.Comparison)
+                    || PathValidator.IsBelow(candidateRoot, canonicalPath);
+            })
+            .OrderByDescending(candidate => candidate.Name.Length)
+            .FirstOrDefault();
+
+        if (drive is null || !drive.IsReady)
+        {
+            throw new IOException("Jump Start could not determine available space on the destination volume.");
+        }
+
+        return drive.AvailableFreeSpace;
     }
 
     /// <inheritdoc />
