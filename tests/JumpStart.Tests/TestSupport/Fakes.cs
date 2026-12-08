@@ -17,7 +17,12 @@ namespace JumpStart.Tests.TestSupport;
 
 public sealed class FakeConfigurationAccessor : IPluginConfigurationAccessor
 {
-    public PluginConfiguration Current { get; } = new();
+    public FakeConfigurationAccessor(PluginConfiguration? configuration = null)
+    {
+        Current = configuration ?? new PluginConfiguration();
+    }
+
+    public PluginConfiguration Current { get; }
 }
 
 public sealed class FakeSecretStore : ISecretStore

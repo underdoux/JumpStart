@@ -2,9 +2,9 @@
 
 > Read this file and inspect the source tree before continuing work in a new session. A feature counts as implemented only if its code and tests exist; documentation alone does not count.
 
-**Last updated:** 2026-12-07
-**Current phase:** Phase 4 — Metadata engine → **complete** (awaiting owner review; live smoke test with real API keys pending)
-**Next phase:** Phase 5 — Organizer foundation (starts after owner review)
+**Last updated:** 2026-12-08
+**Current phase:** Phase 6 — Safe Rename + Move → **in progress**
+**Next phase:** Complete crash reconciliation, rollback refusal coverage, and Jellyfin library synchronization before exposing file operations in the Dashboard.
 
 ## Project identity
 
@@ -77,15 +77,47 @@
 
 Live checks on Jellyfin 12.4 (2026-12-07): migration 1 applied (schema version 1); Jump Start listed among Movie, Series, Season, Episode and image fetchers; `Providers` and `Test` endpoints answer; a deliberately invalid TMDB key in a test library ("JS Test Movies", one generated 1-second video) produced TMDB's real 401, handled as a warning, with the key absent from logs and databases (only in `secrets.json`, mode 0600). The invalid key was removed afterwards.
 
-## Build status (local, 2026-12-07, after Phase 4)
+### Phase 5 — Organizer foundation (planning surface implemented; identification coverage remains open)
 
-- `dotnet build -c Release`: succeeded, 0 warnings, 0 errors (Jellyfin 12.0.0).
+| Item | Where | Tested |
+|---|---|---|
+| Read-only scan → filename/folder parsing → media classification → metadata enrichment → destination plan | `MediaOrganizer/Planning/OrganizationPlanner.cs` | ✅ isolated temporary-directory tests |
+| Movie folder/file plan and associated sidecar rename | `MediaOrganizer/Planning/` | ✅ |
+| Confidence threshold review state; unsafe provider title sanitization; existing destination collision | `MediaOrganizer/Planning/`, `FileOperations/` | ✅ |
+| Movie year/title parsing, episode folder parsing, multi-episode endings, specials, and TV-root classification rules | `MediaOrganizer/Parsing/`, `MediaOrganizer/Classification/` | ✅ 7 corpus cases |
+| Series-first lookup and episode destination planning with season/episode title | `MediaOrganizer/Planning/` | ✅ |
+| Episode planner preserves S00 special numbering; anime absolute numbering without a verified order stays for review | `MediaOrganizer/Planning/` | ✅ |
+| Multiple video qualities target separate filenames; existing versions are not overwritten | `MediaOrganizer/Planning/`, `FileOperations/` | ✅ |
+| Jellyfin stack resolver preserves movie part indices in distinct planned names | `MediaOrganizer/Scanner/`, `MediaOrganizer/Planning/`, `MediaOrganizer/NamingTemplates/` | ✅ |
+| Sidecar grouping, incomplete-download detection, link skipping, maximum scan depth and access-denied reporting | `MediaOrganizer/Scanner/` | ✅ isolated filesystem tests (permission case on Linux non-root) |
+| A sidecar destination occupied by a directory blocks the complete plan | `MediaOrganizer/Planning/` | ✅ |
+| Configurable roots, six validated templates, bounded scan size, Dashboard fields | `Configuration/`, `MediaOrganizer/NamingTemplates/` | ✅ configuration and planner tests |
+| Plan leaves source files untouched | `MediaOrganizer/Planning/` | ✅ |
+
+The read-only planner and its current corpus are implemented. Same-media collision classification remains conservative: matching or unknown collisions stay in manual review because the planner has not yet verified both files against the same external identity. Absolute-number anime metadata remains pending an authorized ordering provider; unmatched episodes stay in review rather than being treated as season numbering.
+
+### Phase 6 — Safe Rename + Move (in progress)
+
+| Item | Where | Tested |
+|---|---|---|
+| SQLite v2 operation and ordered-step journal; updates require exactly one existing row | `Storage/` | ✅ migration and executor tests |
+| Explicit approval, manual-organization enabled, dry-run disabled, configured-root match, plan membership, and stale size/mtime rejection | `FileOperations/SafeFileOperationService.cs` | ✅ temporary-directory tests |
+| Canonical root confinement, symbolic-link escape checks, duplicate source/destination checks, and preflight collision rejection | `FileOperations/` | ✅ planner/executor tests |
+| Same-volume move without overwrite, SHA-256 verification, and reverse-order rollback | `FileOperations/` | ✅ injected sidecar failure test |
+| Cross-volume temp copy, durable flush, hash/size verification, atomic publish, timestamp preservation, source retained | `FileOperations/` | ✅ simulated cross-volume test |
+| Startup audit marks interrupted operations `NeedsAttention` without touching media | `BackgroundJobs/OperationRecoveryService.cs` | ✅ temporary SQLite/filesystem test |
+
+The execution service is registered but has no Dashboard/API entry point yet. Startup recovery is intentionally conservative: it does not infer or resume partial filesystem work; it marks the journal for manual inspection. Cross-volume source removal is not implemented, even when the setting requests it. Also open: crash injection at each protocol boundary, destination permission/free-space probes, detailed rollback refusal reasons, operation history/rollback API, and Jellyfin targeted refresh plus watched-state verification (S5/S6). Phase 6 is not complete until these are implemented and tested.
+
+## Build status (local, 2026-12-08, after Phase 6 executor and recovery audit)
+
+- `dotnet build src/JumpStart/JumpStart.csproj -c Release --no-restore`: succeeded, 0 warnings, 0 errors (Jellyfin 12.0.0).
 - Compatibility build against Jellyfin 12.4.0: succeeded, 0 warnings (run before the final dashboard-page edit; CI repeats it).
-- `dotnet format --verify-no-changes`: clean.
+- `dotnet format whitespace JumpStart.slnx --verify-no-changes --no-restore`: clean.
 
-## Test results (local, 2026-12-07, after Phase 4)
+## Test results (local, 2026-12-08)
 
-- 193 passed, 0 failed, 0 skipped (Linux).
+- 229 passed, 0 failed, 0 skipped (Linux), including planner, scanner, parser/classification, configuration, executor, journal, rollback, cross-volume simulation, startup recovery, and v1-to-v2 migration tests.
 - Provider tests use **synthetic** fixtures written from the TMDB and OMDb API references (`tests/fixtures/providers/README.md`), not recorded responses. They will be compared with real responses during the live smoke test.
 - GitHub Actions on PR #1 (Phase 3): Linux 62 passed; Windows 61 passed + 1 skipped (Unix file-mode test, by design); latest Jellyfin (12.4.0) 61 passed.
 - GitHub Actions on the Phase 2 pull request (old repository): Linux 62 passed; Windows 61 passed + 1 skipped (Unix file-mode test, by design); latest Jellyfin (12.4.0) 61 passed.
@@ -122,6 +154,7 @@ Pending owner decisions (not blocking development):
 
 ## Next actions
 
-1. Owner reviews the Phase 4 pull request.
-2. Owner enters TMDB and OMDb keys; run the live smoke test (movie, series, season, episode) and compare responses with the synthetic fixtures.
-3. Phase 5 — Organizer foundation.
+1. Add crash injection/reconciliation and rollback refusal tests for every filesystem boundary.
+2. Verify targeted Jellyfin refresh and watched-state preservation with the real `LibrarySynchronizer`; keep execution off the Dashboard until those checks pass.
+3. Improve same-media collision identity checks; absolute-number anime metadata still needs an authorized ordering provider.
+4. Owner enters TMDB and OMDb keys; run the outstanding live smoke test (movie, series, season, episode) and compare responses with the synthetic fixtures.

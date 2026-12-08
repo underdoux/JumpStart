@@ -11,7 +11,7 @@
 | Native metadata providers | ✅ Verified interfaces | `IRemoteMetadataProvider<,>` per item type, aggregating internally | Admin must place Jump Start first in fetcher order |
 | Field-level merge + provenance | ✅ | Inside the plugin; provenance in plugin DB | None significant |
 | Multi-provider ratings | ⚠️ Partial in Jellyfin UI | Plugin store + dashboard; Jellyfin shows 2 native fields | Platform limit, documented |
-| Rename + Move with journal/rollback | ✅ | .NET file APIs behind `SafeFileOperationService` | Cross-volume moves not atomic → copy-verify protocol |
+| Rename + Move with journal/rollback | 🟡 partial | `SafeFileOperationService`, `SqliteOperationJournal`, startup recovery audit | Interrupted work is marked for manual inspection; sync and full crash recovery remain open |
 | Targeted library sync | ✅ Verified interfaces *(spike S5)* | `ILibraryMonitor` begin/complete with `refreshPath: true` | Behavior must be confirmed on a live server |
 | Watched-state preservation after move | ⚠️ Expected *(spike S6)* | Provider-ID-based user data keys | Fallback via `IUserDataManager` if needed |
 | Automatic mode | ✅ | Inbox watcher + `ItemAdded` + scheduled tasks | Partial downloads → multi-signal stability check |
@@ -47,7 +47,7 @@ Clean Architecture inside **one plugin assembly, `JumpStart.dll`**, with layer b
         Dependencies point downward/inward through interfaces only.
 ```
 
-All filesystem mutation goes through `ISafeFileOperationService`. The low-level `IFileSystemGateway` (the only type that calls `File.Move`, `File.Copy` or `Directory.CreateDirectory`) is `internal` to `JumpStart.FileOperations`. A second architecture test asserts that no other namespace calls mutating `System.IO` APIs.
+Organizer filesystem changes are orchestrated by `SafeFileOperationService`, with file moves behind the internal `IFileOperationGateway`. A second architecture test restricts filesystem mutation to `FileOperations/` and Jump Start's own `Storage/`; no other namespace may mutate media files.
 
 ---
 
@@ -68,7 +68,7 @@ All filesystem mutation goes through `ISafeFileOperationService`. The low-level 
 | `NamingTemplateEngine` | Parse, validate and render templates; sanitize | `FilenameSanitizer` |
 | `OrganizationPlanner` | Build `OrganizationPlan` (ordered steps, collisions) | Template engine, `CollisionDetector`, `SidecarManagementService` |
 | `SidecarManagementService` | Associate and rename sidecars with the video | Sidecar rules |
-| `SafeFileOperationService` | Execute plans with write-ahead journal, verify, rollback | `OperationJournal`, `IFileSystemGateway` |
+| `SafeFileOperationService` | Execute explicitly approved plan items, verify, and roll back completed steps | `IOperationJournal`, `IFileOperationGateway` |
 | `RecoveryService` | On startup, reconcile non-terminal journal entries | Journal, gateway |
 | `LibrarySynchronizer` | Suppress watcher, targeted refresh, confirm item | `ILibraryMonitor`, `ILibraryManager` |
 | `AutomaticOrganizationService` | Inbox watching, stability checks, enqueue | `FileStabilityMonitor`, queues |

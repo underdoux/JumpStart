@@ -5,7 +5,9 @@ using JumpStart.BackgroundJobs;
 using JumpStart.Configuration;
 using JumpStart.Core.Enums;
 using JumpStart.Core.Interfaces;
+using JumpStart.FileOperations;
 using JumpStart.Health;
+using JumpStart.MediaOrganizer.Planning;
 using JumpStart.Providers.Http;
 using JumpStart.Providers.Omdb;
 using JumpStart.Providers.Tmdb;
@@ -35,6 +37,7 @@ public class ServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<PluginHealth>();
         serviceCollection.AddSingleton<ProviderHealthMonitor>();
         serviceCollection.AddSingleton<IJumpStartDatabase, JumpStartDatabase>();
+        serviceCollection.AddSingleton<OperationRecoveryService>();
         serviceCollection.AddSingleton<ISecretStore, FileSecretStore>();
         serviceCollection.AddSingleton<IProviderCache, SqliteProviderCache>();
         serviceCollection.AddSingleton<IEnrichmentStore, SqliteEnrichmentStore>();
@@ -52,6 +55,10 @@ public class ServiceRegistrator : IPluginServiceRegistrator
 
         serviceCollection.AddSingleton<IEnrichmentSettingsSource, EnrichmentSettingsSource>();
         serviceCollection.AddSingleton<IMetadataEnricher, MetadataAggregationEngine>();
+        serviceCollection.AddSingleton<OrganizationPlanner>();
+        serviceCollection.AddSingleton<IOperationJournal, SqliteOperationJournal>();
+        serviceCollection.AddSingleton<IFileOperationGateway, PhysicalFileOperationGateway>();
+        serviceCollection.AddSingleton<SafeFileOperationService>();
     }
 
     private static void AddHttpClients(IServiceCollection services)

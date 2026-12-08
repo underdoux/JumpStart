@@ -13,8 +13,8 @@
                     <span>Jump Start</span>
                 </h2>
                 <p class="fieldDescription">
-                    Development build. Metadata enrichment and the media organizer are not available yet;
-                    the safety settings below are stored now and will govern them when they arrive.
+                    Development build. Metadata enrichment is available. Organizer paths and naming rules can be
+                    configured below; file planning and organization controls are still in development.
                 </p>
 
                 <section class="verticalSection" aria-labelledby="jsStatusTitle">
@@ -75,6 +75,10 @@
                             <input id="MinimumConfidence" type="number" is="emby-input" min="60" max="100" step="1" required />
                             <div class="fieldDescription">60–100. Default 95 (exact matches only).</div>
                         </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="MaxScanFiles">Maximum files per planning scan</label>
+                            <input id="MaxScanFiles" type="number" is="emby-input" min="1" max="100000" step="1" required />
+                        </div>
 
                         <div class="selectContainer">
                             <label class="selectLabel" for="CrossVolumeSourcePolicy">After moving to another drive</label>
@@ -82,6 +86,55 @@
                                 <option value="KeepSource">Keep the original file (safest)</option>
                                 <option value="RemoveSourceAfterVerification">Remove the original after the copy is verified</option>
                             </select>
+                        </div>
+                    </section>
+
+                    <section class="verticalSection" aria-labelledby="jsOrganizationTitle">
+                        <h3 id="jsOrganizationTitle" class="sectionTitle">Organizer roots and naming</h3>
+                        <p class="fieldDescription">Leave a root empty to disable planning for that category. Roots must be absolute paths on the Jellyfin server. These settings do not move files.</p>
+
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="MoviesRootPath">Movies root</label>
+                            <input id="MoviesRootPath" type="text" is="emby-input" autocomplete="off" spellcheck="false" />
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="TvRootPath">TV shows root</label>
+                            <input id="TvRootPath" type="text" is="emby-input" autocomplete="off" spellcheck="false" />
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="AnimeRootPath">Anime root</label>
+                            <input id="AnimeRootPath" type="text" is="emby-input" autocomplete="off" spellcheck="false" />
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="InboxRootPath">Inbox root</label>
+                            <input id="InboxRootPath" type="text" is="emby-input" autocomplete="off" spellcheck="false" />
+                        </div>
+
+                        <h4>Templates</h4>
+                        <p class="fieldDescription">Tokens use braces, such as {Title} and {Year}; optional parts use square brackets, such as [ - {Resolution}]. Each template produces one folder name or filename component.</p>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="MovieFolderTemplate">Movie folder</label>
+                            <input id="MovieFolderTemplate" type="text" is="emby-input" />
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="MovieFileTemplate">Movie filename</label>
+                            <input id="MovieFileTemplate" type="text" is="emby-input" />
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="SeriesFolderTemplate">Series folder</label>
+                            <input id="SeriesFolderTemplate" type="text" is="emby-input" />
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="SeasonFolderTemplate">Season folder</label>
+                            <input id="SeasonFolderTemplate" type="text" is="emby-input" />
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="EpisodeFileTemplate">Episode filename</label>
+                            <input id="EpisodeFileTemplate" type="text" is="emby-input" />
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel inputLabelUnfocused" for="AnimeAbsoluteEpisodeFileTemplate">Anime absolute-number filename</label>
+                            <input id="AnimeAbsoluteEpisodeFileTemplate" type="text" is="emby-input" />
                         </div>
                     </section>
 
@@ -193,7 +246,8 @@
                 var pluginId = '869d2f4b-0e87-4de9-b59b-4c4c1fa12ca2';
                 var page = document.querySelector('#JumpStartConfigPage');
                 var booleanFields = ['DryRun', 'RequireApproval', 'EnableManualOrganization', 'EnableAutomaticOrganization', 'EnableAutomaticRenameMove', 'PreserveExistingMetadata', 'EnableTmdb', 'EnableOmdb'];
-                var numberFields = ['MinimumConfidence', 'MetadataMinimumConfidence', 'FileStabilityChecks', 'FileStabilityIntervalSeconds', 'FileSettleDelaySeconds', 'MinimumVideoSizeMegabytes'];
+                var numberFields = ['MinimumConfidence', 'MaxScanFiles', 'MetadataMinimumConfidence', 'FileStabilityChecks', 'FileStabilityIntervalSeconds', 'FileSettleDelaySeconds', 'MinimumVideoSizeMegabytes'];
+                var textFields = ['MoviesRootPath', 'TvRootPath', 'AnimeRootPath', 'InboxRootPath', 'MovieFolderTemplate', 'MovieFileTemplate', 'SeriesFolderTemplate', 'SeasonFolderTemplate', 'EpisodeFileTemplate', 'AnimeAbsoluteEpisodeFileTemplate'];
                 var selectFields = ['CrossVolumeSourcePolicy', 'CommunityRatingSource', 'CommunityRatingFallback', 'CriticRatingSource', 'CriticRatingFallback'];
                 var providerLabels = { Tmdb: 'TMDB', Omdb: 'OMDb' };
                 var credentialLabels = {
@@ -360,6 +414,7 @@
                         ApiClient.getPluginConfiguration(pluginId).then(function (config) {
                             booleanFields.forEach(function (name) { el(name).checked = config[name] === true; });
                             numberFields.forEach(function (name) { el(name).value = config[name]; });
+                            textFields.forEach(function (name) { el(name).value = config[name] || ''; });
                             selectFields.forEach(function (name) { el(name).value = config[name]; });
                         }),
                         loadStatus(),
@@ -384,6 +439,7 @@
                         }
                         booleanFields.forEach(function (name) { config[name] = el(name).checked; });
                         numberFields.forEach(function (name) { config[name] = parseInt(el(name).value, 10); });
+                        textFields.forEach(function (name) { config[name] = el(name).value; });
                         selectFields.forEach(function (name) { config[name] = el(name).value; });
                         return ApiClient.updatePluginConfiguration(pluginId, config).then(function (result) {
                             Dashboard.processPluginConfigurationUpdateResult(result);
