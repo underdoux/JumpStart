@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.IO;
 using System.Linq;
 using JumpStart.Core.Enums;
 using JumpStart.Core.Models;
+using JumpStart.MediaOrganizer.NamingTemplates;
 using MediaBrowser.Model.Plugins;
 
 namespace JumpStart.Configuration;
@@ -38,6 +40,39 @@ public class PluginConfiguration : BasePluginConfiguration
 
     /// <summary>Gets or sets the minimum identification confidence (60–100) for automatic execution.</summary>
     public int MinimumConfidence { get; set; } = ConfidenceScore.ExactThreshold;
+
+    /// <summary>Gets or sets the maximum number of files inspected in one planning scan (1–100,000).</summary>
+    public int MaxScanFiles { get; set; } = 10_000;
+
+    /// <summary>Gets or sets the optional absolute movie library root. Empty means not configured.</summary>
+    public string MoviesRootPath { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the optional absolute TV library root. Empty means not configured.</summary>
+    public string TvRootPath { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the optional absolute anime library root. Empty means not configured.</summary>
+    public string AnimeRootPath { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the optional absolute inbox root. Empty means not configured.</summary>
+    public string InboxRootPath { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the movie folder naming template.</summary>
+    public string MovieFolderTemplate { get; set; } = NamingTemplateDefaults.MovieFolder;
+
+    /// <summary>Gets or sets the movie filename template.</summary>
+    public string MovieFileTemplate { get; set; } = NamingTemplateDefaults.MovieFile;
+
+    /// <summary>Gets or sets the series folder naming template.</summary>
+    public string SeriesFolderTemplate { get; set; } = NamingTemplateDefaults.SeriesFolder;
+
+    /// <summary>Gets or sets the season folder naming template.</summary>
+    public string SeasonFolderTemplate { get; set; } = NamingTemplateDefaults.SeasonFolder;
+
+    /// <summary>Gets or sets the episode filename template.</summary>
+    public string EpisodeFileTemplate { get; set; } = NamingTemplateDefaults.EpisodeFile;
+
+    /// <summary>Gets or sets the anime absolute-number filename template.</summary>
+    public string AnimeAbsoluteEpisodeFileTemplate { get; set; } = NamingTemplateDefaults.AnimeAbsoluteEpisodeFile;
 
     /// <summary>Gets or sets a value indicating whether existing non-empty metadata is kept unless the user approves a change.</summary>
     public bool PreserveExistingMetadata { get; set; } = true;
@@ -124,6 +159,17 @@ public class PluginConfiguration : BasePluginConfiguration
         var changes = new List<string>();
 
         MinimumConfidence = Clamp(nameof(MinimumConfidence), MinimumConfidence, MinimumConfidenceFloor, 100, changes);
+        MaxScanFiles = Clamp(nameof(MaxScanFiles), MaxScanFiles, 1, 100_000, changes);
+        MoviesRootPath = NormalizeRoot(nameof(MoviesRootPath), MoviesRootPath, changes);
+        TvRootPath = NormalizeRoot(nameof(TvRootPath), TvRootPath, changes);
+        AnimeRootPath = NormalizeRoot(nameof(AnimeRootPath), AnimeRootPath, changes);
+        InboxRootPath = NormalizeRoot(nameof(InboxRootPath), InboxRootPath, changes);
+        MovieFolderTemplate = NormalizeTemplate(nameof(MovieFolderTemplate), MovieFolderTemplate, TemplateKind.MovieFolder, changes);
+        MovieFileTemplate = NormalizeTemplate(nameof(MovieFileTemplate), MovieFileTemplate, TemplateKind.MovieFile, changes);
+        SeriesFolderTemplate = NormalizeTemplate(nameof(SeriesFolderTemplate), SeriesFolderTemplate, TemplateKind.SeriesFolder, changes);
+        SeasonFolderTemplate = NormalizeTemplate(nameof(SeasonFolderTemplate), SeasonFolderTemplate, TemplateKind.SeasonFolder, changes);
+        EpisodeFileTemplate = NormalizeTemplate(nameof(EpisodeFileTemplate), EpisodeFileTemplate, TemplateKind.EpisodeFile, changes);
+        AnimeAbsoluteEpisodeFileTemplate = NormalizeTemplate(nameof(AnimeAbsoluteEpisodeFileTemplate), AnimeAbsoluteEpisodeFileTemplate, TemplateKind.AnimeAbsoluteEpisodeFile, changes);
         FileStabilityChecks = Clamp(nameof(FileStabilityChecks), FileStabilityChecks, 1, 20, changes);
         FileStabilityIntervalSeconds = Clamp(nameof(FileStabilityIntervalSeconds), FileStabilityIntervalSeconds, 5, 600, changes);
         FileSettleDelaySeconds = Clamp(nameof(FileSettleDelaySeconds), FileSettleDelaySeconds, 0, 3600, changes);
@@ -161,6 +207,59 @@ public class PluginConfiguration : BasePluginConfiguration
         }
 
         return changes;
+    }
+
+    internal NamingTemplateSet GetNamingTemplateSet()
+        => NamingTemplateSet.Create(new Dictionary<TemplateKind, string?>
+        {
+            [TemplateKind.MovieFolder] = MovieFolderTemplate,
+            [TemplateKind.MovieFile] = MovieFileTemplate,
+            [TemplateKind.SeriesFolder] = SeriesFolderTemplate,
+            [TemplateKind.SeasonFolder] = SeasonFolderTemplate,
+            [TemplateKind.EpisodeFile] = EpisodeFileTemplate,
+            [TemplateKind.AnimeAbsoluteEpisodeFile] = AnimeAbsoluteEpisodeFileTemplate,
+        });
+
+    private static string NormalizeRoot(string name, string? value, List<string> changes)
+    {
+        var trimmed = value?.Trim() ?? string.Empty;
+        if (trimmed.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        if (!string.Equals(trimmed, value, StringComparison.Ordinal))
+        {
+            changes.Add($"{name}: trimmed surrounding whitespace");
+        }
+
+        var hasParentSegment = trimmed.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Any(part => part == "..");
+        if (!Path.IsPathFullyQualified(trimmed) || hasParentSegment)
+        {
+            changes.Add($"{name}: path must be absolute and cannot contain '..'; cleared");
+            return string.Empty;
+        }
+
+        try
+        {
+            return Path.TrimEndingDirectorySeparator(Path.GetFullPath(trimmed));
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            changes.Add($"{name}: invalid path; cleared");
+            return string.Empty;
+        }
+    }
+
+    private static string NormalizeTemplate(string name, string? value, TemplateKind kind, List<string> changes)
+    {
+        if (TemplateValidator.Validate(kind, value, out _) is { Count: 0 })
+        {
+            return value!;
+        }
+
+        changes.Add($"{name}: invalid template; reset to the safe default");
+        return NamingTemplateSet.DefaultText(kind);
     }
 
     private static RatingChoice CheckChoice(string name, RatingChoice value, RatingChoice fallback, RatingChoice[] allowed, List<string> changes)

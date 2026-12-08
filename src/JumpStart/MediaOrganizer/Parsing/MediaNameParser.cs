@@ -53,7 +53,7 @@ internal sealed partial class MediaNameParser
             return new ParsedMediaName { Title = CleanTitle(extraVideo?.Name), ExtraType = extra.ToString(), Ids = ids };
         }
 
-        var seasonFolder = SeasonOf(folders, rootKind);
+        var seasonFolder = SeasonOf(folders, root, rootKind);
         var episode = rootKind == OrganizerRootKind.Movies
             ? null
             : _episodeResolver.Resolve(path, false, null, null, rootKind is OrganizerRootKind.Tv or OrganizerRootKind.Anime, true);
@@ -108,15 +108,18 @@ internal sealed partial class MediaNameParser
             : (cleaned, null);
     }
 
-    private static int? SeasonOf(List<string> folders, OrganizerRootKind rootKind)
+    private static int? SeasonOf(List<string> folders, string root, OrganizerRootKind rootKind)
     {
         if (folders.Count == 0 || rootKind == OrganizerRootKind.Movies)
         {
             return null;
         }
 
-        var parent = folders[^1];
-        var result = SeasonPathParser.Parse(parent, folders.Count > 1 ? folders[^2] : string.Empty, true, false);
+        var parent = Path.Combine(root, Path.Combine(folders.ToArray()));
+        var parentOfParent = folders.Count > 1
+            ? Path.Combine(root, Path.Combine(folders.Take(folders.Count - 1).ToArray()))
+            : root;
+        var result = SeasonPathParser.Parse(parent, parentOfParent, true, false);
         return result.Success ? result.SeasonNumber : null;
     }
 

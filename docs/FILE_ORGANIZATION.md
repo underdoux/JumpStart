@@ -17,7 +17,9 @@ Each category has its own configured root. Nothing is assumed.
 | Extras root | Extras that cannot be attached to a title | Optional |
 | Inbox folders | Incoming files for automatic mode | Optional (recommended for automation) |
 
-Validation at save time: each root must exist, be readable and writable by the Jellyfin process, must not be nested inside another root of a different category, and should match a Jellyfin library folder from `ILibraryManager.GetVirtualFolders()`. A mismatch is a warning, not an error.
+Implemented validation at save time: each configured root must be absolute and cannot contain a `..` segment; surrounding whitespace is removed. The root must exist when a planning scan starts. Write-permission probes, overlap checks and Jellyfin library-folder warnings are still pending the execution/dashboard phases.
+
+Jellyfin's `StackResolver` groups recognized movie parts (for example `cd1` and `cd2`). The planner keeps each part as a separate file and uses `{Part}` in the default movie filename so parts cannot target the same path.
 
 ---
 
@@ -28,7 +30,7 @@ Validation at save time: each root must exist, be readable and writable by the J
 | Template | Default |
 |---|---|
 | Movie folder | `{Title} ({Year})` |
-| Movie file | `{Title} ({Year})[ - {Edition}][ - {Resolution}]` |
+| Movie file | `{Title} ({Year})[ - Part {Part:00}][ - {Edition}][ - {Resolution}]` |
 | Series folder | `{SeriesTitle} ({Year})` |
 | Season folder | `Season {SeasonNumber:00}` |
 | Episode file | `{SeriesTitle} - S{SeasonNumber:00}E{EpisodeNumber:00}[ - {EpisodeTitle}]` |

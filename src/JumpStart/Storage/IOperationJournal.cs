@@ -1,0 +1,52 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using JumpStart.Core.Enums;
+using JumpStart.Core.Models;
+
+namespace JumpStart.Storage;
+
+/// <summary>Write-ahead persistence for media filesystem operations.</summary>
+public interface IOperationJournal
+{
+    /// <summary>Creates an operation and all pending steps atomically before filesystem mutation.</summary>
+    /// <param name="operationId">The unique operation identifier.</param>
+    /// <param name="rootPath">The configured root that confines every step.</param>
+    /// <param name="steps">The ordered steps to persist as pending.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    Task BeginAsync(Guid operationId, string rootPath, IReadOnlyList<PlanStep> steps, CancellationToken cancellationToken);
+
+    /// <summary>Persists a step state and its source fingerprint.</summary>
+    /// <param name="operationId">The operation identifier.</param>
+    /// <param name="sequence">The step's zero-based sequence.</param>
+    /// <param name="state">The new durable step state.</param>
+    /// <param name="size">The source size, when the step moves a file.</param>
+    /// <param name="lastWriteTicks">The source modification time ticks.</param>
+    /// <param name="sha256">The source file hash.</param>
+    /// <param name="sourceRetained">Whether a verified copy left the source in place.</param>
+    /// <param name="directoryCreated">Whether the directory step created its destination.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    Task UpdateStepAsync(Guid operationId, int sequence, OperationStepState state, long? size, long? lastWriteTicks, string? sha256, bool sourceRetained, bool directoryCreated, CancellationToken cancellationToken);
+
+    /// <summary>Persists the operation state and a non-sensitive error summary.</summary>
+    /// <param name="operationId">The operation identifier.</param>
+    /// <param name="state">The new durable operation state.</param>
+    /// <param name="errorMessage">A safe error summary, or null on success.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    Task UpdateOperationAsync(Guid operationId, OperationState state, string? errorMessage, CancellationToken cancellationToken);
+
+    /// <summary>Loads a complete operation for rollback or startup recovery.</summary>
+    /// <param name="operationId">The operation identifier.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The operation and steps, or null if it does not exist.</returns>
+    Task<JournaledOperation?> GetAsync(Guid operationId, CancellationToken cancellationToken);
+
+    /// <summary>Gets identifiers for operations that were still executing when the process stopped.</summary>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The in-progress operation identifiers, oldest first.</returns>
+    Task<IReadOnlyList<Guid>> GetInProgressIdsAsync(CancellationToken cancellationToken);
+}

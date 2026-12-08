@@ -9,7 +9,7 @@ public static class NamingTemplateDefaults
     public const string MovieFolder = "{Title} ({Year})";
 
     /// <summary>Movie file name without extension.</summary>
-    public const string MovieFile = "{Title} ({Year})[ - {Edition}][ - {Resolution}]";
+    public const string MovieFile = "{Title} ({Year})[ - Part {Part:00}][ - {Edition}][ - {Resolution}]";
 
     /// <summary>Series folder.</summary>
     public const string SeriesFolder = "{SeriesTitle} ({Year})";

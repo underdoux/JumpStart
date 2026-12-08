@@ -64,7 +64,7 @@ internal static class CollisionDetector
             };
         }
 
-        return new PlanCollision(CollisionKind.DifferentMedia, destinationPath, "A different file with this name is already there. Choose a new name, skip, or set the destination by hand.")
+        return new PlanCollision(CollisionKind.DifferentMedia, destinationPath, "A file with this name already exists and its media identity could not be verified. Choose a new name, skip, or set the destination by hand.")
         {
             SuggestedPath = FreePath(destinationPath, " (2)"),
         };

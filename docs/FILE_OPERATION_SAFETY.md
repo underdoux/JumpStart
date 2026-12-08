@@ -1,16 +1,18 @@
 # File Operation Safety
 
-This document defines how Jump Start changes the filesystem. Every rule here is enforced in code by `SafeFileOperationService` and covered by tests that run against temporary directories only.
+This document records the approved safety design and the current implementation boundary. Phase 5 creates read-only plans. Phase 6 now has an explicit-approval executor, SQLite write-ahead journal, same-volume moves, verified cross-volume copies that retain the source, rollback for completed steps, and a startup audit. Tests use temporary directories only.
+
+The implementation is still incomplete: startup recovery marks any interrupted operation `NeedsAttention` without inspecting or changing media; cross-volume source removal is refused; no Dashboard/API currently invokes execution; and permission/free-space probes, crash-boundary injection, full rollback refusal handling, and Jellyfin sync/watched-state integration remain open. The following sections describe the intended complete protocol; do not interpret unimplemented behavior as available.
 
 ## 1. Invariants
 
 These hold at all times, regardless of configuration:
 
 1. **No silent overwrite.** No code path calls a file API with `overwrite: true`.
-2. **No automatic deletion of user media.** The only files Jump Start deletes automatically are its own temporary files (`*.jumpstart-tmp-<opId>`) after a verified successful copy, while the source is still intact. Removing a cross-volume source is a separate, user-enabled step.
+2. **No automatic deletion of source media.** Jump Start only removes its own temporary files and a verified cross-volume destination copy during rollback while the original source is intact. Cross-volume source removal is a separate, user-enabled step and is not implemented in the current executor.
 3. **Write-ahead journaling.** The intent of every step is committed to the journal **before** the step runs, and its outcome after.
 4. **Confinement.** Every source and destination path is inside a configured root after full canonicalization and symlink resolution.
-5. **Single writer.** One operation at a time per source file and per destination folder (keyed locks).
+5. **Single writer.** The registered executor serializes operations through one semaphore; filesystem paths are also rechecked immediately before each step to detect outside changes.
 6. **Verification before success.** An operation is `Completed` only after its destination is checked on disk.
 
 ## 2. Operation model
@@ -193,3 +195,12 @@ The test suite must include, at minimum, using only temporary directories:
 - symlink escape attempts and `..` in token values;
 - rollback refusals for each precondition in §8;
 - sidecar failure mid-operation leading to a consistent rollback.
+
+## 12. Current implementation boundary
+
+- Manual execution requires a caller-supplied approval flag, enabled manual organization, dry-run off, a plan item contained in the plan, and the same currently configured root.
+- The executor rechecks canonical confinement, link escapes, source size and modification time from preview, source type, duplicate paths, and destination occupancy before journaling and again at each step. It fingerprints moved files with full SHA-256 for verification and rollback.
+- Same-volume movement uses `File.Move` without overwrite. Cross-volume movement stages only inside the destination root, flushes and verifies the temp file, publishes without overwrite, and retains the source.
+- On process restart, operations left in `Executing` are marked `NeedsAttention`; startup does not attempt a speculative resume or rollback. The files remain untouched by this audit.
+- When rollback cannot verify a moved file or the original path is occupied, the operation remains `NeedsAttention`. A crash during the rollback itself is not yet reconciled automatically.
+- `RemoveSourceAfterVerification` is not honored by this executor yet; it returns a failure before cross-volume copy rather than deleting a source file.

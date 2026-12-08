@@ -58,6 +58,35 @@ internal static class SchemaMigrations
         CREATE INDEX ix_identifications_matched ON identifications (matched, updated_at);
         """;
 
+    private const string OperationJournalSql =
+        """
+        CREATE TABLE operations (
+            operation_id TEXT PRIMARY KEY,
+            root_path TEXT NOT NULL,
+            state TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            error_message TEXT
+        );
+
+        CREATE TABLE operation_steps (
+            operation_id TEXT NOT NULL REFERENCES operations(operation_id) ON DELETE CASCADE,
+            sequence INTEGER NOT NULL,
+            kind TEXT NOT NULL,
+            source_path TEXT,
+            destination_path TEXT NOT NULL,
+            state TEXT NOT NULL,
+            source_size INTEGER,
+            source_last_write_ticks INTEGER,
+            sha256 TEXT,
+            source_retained INTEGER NOT NULL DEFAULT 0,
+            directory_created INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (operation_id, sequence)
+        );
+        CREATE INDEX ix_operations_created ON operations(created_at);
+        CREATE INDEX ix_operation_steps_state ON operation_steps(operation_id, state);
+        """;
+
     /// <summary>Gets all migrations in version order.</summary>
     public static IReadOnlyList<SchemaMigration> All { get; } =
     [
@@ -65,5 +94,6 @@ internal static class SchemaMigrations
             1,
             "Metadata engine: provider cache, ratings, provenance, identifications",
             MetadataEngineSql),
+        new SchemaMigration(2, "Media organizer: operation journal", OperationJournalSql),
     ];
 }

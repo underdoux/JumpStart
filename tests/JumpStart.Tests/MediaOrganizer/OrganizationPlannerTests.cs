@@ -1,0 +1,291 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using JumpStart.Aggregation;
+using JumpStart.Configuration;
+using JumpStart.Core.Enums;
+using JumpStart.Core.Models;
+using JumpStart.MediaOrganizer.NamingTemplates;
+using JumpStart.MediaOrganizer.Planning;
+using JumpStart.Ratings;
+using JumpStart.Tests.TestSupport;
+using Xunit;
+
+namespace JumpStart.Tests.MediaOrganizer;
+
+public sealed class OrganizationPlannerTests
+{
+    [Fact]
+    public async Task MoviePlanIncludesFolderMoveAndMatchingSidecarWithoutChangingDisk()
+    {
+        using var temp = new TempDirectory();
+        var source = temp.Combine("movie_final_1080p.mkv");
+        var subtitle = temp.Combine("movie_final_1080p.en.srt");
+        await File.WriteAllTextAsync(source, "video", TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(subtitle, "subtitle", TestContext.Current.CancellationToken);
+        var planner = new OrganizationPlanner(new FixedEnricher(Record("The Matrix", 1999, "603"), 100), new FakeConfigurationAccessor());
+
+        var plan = await planner.PlanAsync(temp.Path, OrganizerRootKind.Movies, 100, 95, NamingTemplateSet.Default, TestContext.Current.CancellationToken);
+
+        var item = Assert.Single(plan.Items);
+        Assert.Equal(PlanItemStatus.Ready, item.Status);
+        Assert.Equal(Path.Combine(temp.Path, "The Matrix (1999)", "The Matrix (1999) - 1080p.mkv"), item.DestinationPath);
+        Assert.Contains(item.Steps, s => s.Kind == PlanStepKind.CreateDirectory);
+        Assert.Contains(item.Steps, s => s.SourcePath == source && s.Kind == PlanStepKind.MoveFile);
+        Assert.Contains(item.Steps, s => s.SourcePath == subtitle && s.DestinationPath.EndsWith(".en.srt", StringComparison.Ordinal));
+        Assert.True(File.Exists(source));
+        Assert.True(File.Exists(subtitle));
+        Assert.Equal(2, Directory.GetFiles(temp.Path).Length);
+    }
+
+    [Fact]
+    public async Task MoviePlanRequiresReviewWhenConfidenceIsBelowThreshold()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(temp.Combine("The.Matrix.1999.mkv"), "video", TestContext.Current.CancellationToken);
+        var planner = new OrganizationPlanner(new FixedEnricher(Record("The Matrix", 1999, "603"), 80), new FakeConfigurationAccessor());
+
+        var plan = await planner.PlanAsync(temp.Path, OrganizerRootKind.Movies, 100, 95, NamingTemplateSet.Default, TestContext.Current.CancellationToken);
+
+        var item = Assert.Single(plan.Items);
+        Assert.Equal(PlanItemStatus.RequiresReview, item.Status);
+        Assert.Empty(item.Steps);
+    }
+
+    [Fact]
+    public async Task ProviderTitleCannotEscapeConfiguredRoot()
+    {
+        using var temp = new TempDirectory();
+        var source = temp.Combine("Movie.2020.mkv");
+        await File.WriteAllTextAsync(source, "video", TestContext.Current.CancellationToken);
+        var planner = new OrganizationPlanner(new FixedEnricher(Record("../../outside", 2020, "603"), 100), new FakeConfigurationAccessor());
+
+        var plan = await planner.PlanAsync(temp.Path, OrganizerRootKind.Movies, 100, 95, NamingTemplateSet.Default, TestContext.Current.CancellationToken);
+
+        var item = Assert.Single(plan.Items);
+        Assert.NotEqual(PlanItemStatus.Blocked, item.Status);
+        Assert.StartsWith(temp.Path + Path.DirectorySeparatorChar, item.DestinationPath, StringComparison.Ordinal);
+        Assert.True(File.Exists(source));
+    }
+
+    [Fact]
+    public async Task ExistingDestinationIsReportedAndNeverOverwritten()
+    {
+        using var temp = new TempDirectory();
+        var source = temp.Combine("The.Matrix.1999.1080p.mkv");
+        await File.WriteAllTextAsync(source, "source", TestContext.Current.CancellationToken);
+        var destFolder = Directory.CreateDirectory(temp.Combine("The Matrix (1999)")).FullName;
+        var destination = Path.Combine(destFolder, "The Matrix (1999) - 1080p.mkv");
+        await File.WriteAllTextAsync(destination, "existing", TestContext.Current.CancellationToken);
+        var planner = new OrganizationPlanner(new FixedEnricher(Record("The Matrix", 1999, "603"), 100), new FakeConfigurationAccessor());
+
+        var plan = await planner.PlanAsync(temp.Path, OrganizerRootKind.Movies, 100, 95, NamingTemplateSet.Default, TestContext.Current.CancellationToken);
+
+        var item = Assert.Single(plan.Items, i => i.SourcePath == source);
+        Assert.Equal(PlanItemStatus.RequiresReview, item.Status);
+        Assert.Empty(item.Steps);
+        Assert.Equal("source", await File.ReadAllTextAsync(source, TestContext.Current.CancellationToken));
+        Assert.Equal("existing", await File.ReadAllTextAsync(destination, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task EpisodePlanUsesSeriesFolderSeasonAndVerifiedEpisodeTitle()
+    {
+        using var temp = new TempDirectory();
+        var source = temp.Combine("Breaking Bad (2008)", "Season 01", "Breaking.Bad.S01E01.mkv");
+        Directory.CreateDirectory(Path.GetDirectoryName(source)!);
+        await File.WriteAllTextAsync(source, "episode", TestContext.Current.CancellationToken);
+        var episode = new ProviderRecord
+        {
+            Source = MetadataSource.Tmdb,
+            Kind = MediaKind.Episode,
+            Title = "Pilot",
+            Ids = new ExternalIds { Tmdb = "1399" },
+        };
+        var enricher = new FixedEnricher(episode, 100);
+        var planner = new OrganizationPlanner(enricher, new FakeConfigurationAccessor());
+
+        var plan = await planner.PlanAsync(temp.Path, OrganizerRootKind.Tv, 100, 95, NamingTemplateSet.Default, TestContext.Current.CancellationToken);
+
+        var item = Assert.Single(plan.Items);
+        Assert.Equal(MediaKind.Series, enricher.Queries[0].Kind);
+        Assert.Equal(MediaKind.Episode, enricher.LastQuery!.Kind);
+        Assert.Equal(1, enricher.LastQuery.SeasonNumber);
+        Assert.Equal(1, enricher.LastQuery.EpisodeNumber);
+        Assert.Equal(Path.Combine(temp.Path, "Breaking Bad (2008)", "Season 01", "Breaking Bad - S01E01 - Pilot.mkv"), item.DestinationPath);
+        Assert.Equal(PlanItemStatus.Ready, item.Status);
+    }
+
+    [Fact]
+    public async Task ConfiguredRootUsesSavedTemplatesAndScanLimit()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(temp.Combine("The.Matrix.1999.mkv"), "video", TestContext.Current.CancellationToken);
+        var configuration = new PluginConfiguration
+        {
+            MoviesRootPath = temp.Path,
+            MovieFolderTemplate = "{Title} - {Year}",
+            MaxScanFiles = 25,
+        };
+        var planner = new OrganizationPlanner(
+            new FixedEnricher(Record("The Matrix", 1999, "603"), 100),
+            new FakeConfigurationAccessor(configuration));
+
+        var plan = await planner.PlanConfiguredRootAsync(OrganizerRootKind.Movies, TestContext.Current.CancellationToken);
+
+        var item = Assert.Single(plan.Items);
+        Assert.Equal(Path.Combine(temp.Path, "The Matrix - 1999", "The Matrix (1999).mkv"), item.DestinationPath);
+    }
+
+    [Fact]
+    public async Task DifferentQualityVersionsPlanToSeparateNamesWithoutCollision()
+    {
+        using var temp = new TempDirectory();
+        var existing = Path.Combine(temp.Path, "The Matrix (1999)", "The Matrix (1999) - 2160p.mkv");
+        Directory.CreateDirectory(Path.GetDirectoryName(existing)!);
+        await File.WriteAllTextAsync(existing, "2160p", TestContext.Current.CancellationToken);
+        var source = temp.Combine("The.Matrix.1999.1080p.mkv");
+        await File.WriteAllTextAsync(source, "1080p", TestContext.Current.CancellationToken);
+        var planner = new OrganizationPlanner(new FixedEnricher(Record("The Matrix", 1999, "603"), 100), new FakeConfigurationAccessor());
+
+        var plan = await planner.PlanAsync(temp.Path, OrganizerRootKind.Movies, 100, 95, NamingTemplateSet.Default, TestContext.Current.CancellationToken);
+
+        var item = Assert.Single(plan.Items, i => i.SourcePath == source);
+        Assert.Equal(PlanItemStatus.Ready, item.Status);
+        Assert.EndsWith("The Matrix (1999) - 1080p.mkv", item.DestinationPath, StringComparison.Ordinal);
+        Assert.Empty(item.Collisions);
+        Assert.Equal("2160p", await File.ReadAllTextAsync(existing, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task AnimeAbsoluteEpisodeWithoutVerifiedOrderingStaysInManualReview()
+    {
+        using var temp = new TempDirectory();
+        var source = temp.Combine("Anime Name", "Anime.Name - 153.mkv");
+        Directory.CreateDirectory(Path.GetDirectoryName(source)!);
+        await File.WriteAllTextAsync(source, "episode", TestContext.Current.CancellationToken);
+        var enricher = new FixedEnricher(Record("Anime Name", 2024, "999"), 100, rejectSeasonlessEpisodes: true);
+        var planner = new OrganizationPlanner(enricher, new FakeConfigurationAccessor());
+
+        var plan = await planner.PlanAsync(temp.Path, OrganizerRootKind.Anime, 100, 95, NamingTemplateSet.Default, TestContext.Current.CancellationToken);
+
+        var item = Assert.Single(plan.Items);
+        Assert.Equal(MediaClass.Episode, item.Class);
+        Assert.Equal(PlanItemStatus.RequiresReview, item.Status);
+        Assert.Null(item.DestinationPath);
+        Assert.Equal(153, enricher.Queries[1].EpisodeNumber);
+        Assert.Null(enricher.Queries[1].SeasonNumber);
+    }
+
+    [Fact]
+    public async Task SpecialEpisodeUsesSpecialsFolderAndS00Numbering()
+    {
+        using var temp = new TempDirectory();
+        var source = temp.Combine("Sample Show (2024)", "Specials", "Sample.Show.S00E01.mkv");
+        Directory.CreateDirectory(Path.GetDirectoryName(source)!);
+        await File.WriteAllTextAsync(source, "special", TestContext.Current.CancellationToken);
+        var special = new ProviderRecord
+        {
+            Source = MetadataSource.Tmdb,
+            Kind = MediaKind.Episode,
+            Title = "Holiday Special",
+            Ids = new ExternalIds { Tmdb = "42" },
+        };
+        var planner = new OrganizationPlanner(new FixedEnricher(special, 100), new FakeConfigurationAccessor());
+
+        var plan = await planner.PlanAsync(temp.Path, OrganizerRootKind.Tv, 100, 95, NamingTemplateSet.Default, TestContext.Current.CancellationToken);
+
+        var item = Assert.Single(plan.Items);
+        Assert.Equal(MediaClass.Special, item.Class);
+        Assert.Equal(Path.Combine(temp.Path, "Sample Show (2024)", "Specials", "Sample Show - S00E01 - Holiday Special.mkv"), item.DestinationPath);
+        Assert.Equal(PlanItemStatus.Ready, item.Status);
+    }
+
+    [Fact]
+    public async Task StackedMoviePartsKeepDistinctPartNumbersInThePlan()
+    {
+        using var temp = new TempDirectory();
+        var first = temp.Combine("Sample Movie (2020) - cd1.mkv");
+        var second = temp.Combine("Sample Movie (2020) - cd2.mkv");
+        await File.WriteAllTextAsync(first, "part one", TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(second, "part two", TestContext.Current.CancellationToken);
+        var planner = new OrganizationPlanner(new FixedEnricher(Record("Sample Movie", 2020, "42"), 100), new FakeConfigurationAccessor());
+
+        var plan = await planner.PlanAsync(temp.Path, OrganizerRootKind.Movies, 100, 95, NamingTemplateSet.Default, TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, plan.Items.Count);
+        Assert.All(plan.Items, item => Assert.Equal(MediaClass.MultiPartMovie, item.Class));
+        Assert.Equal(
+            new[] { "Sample Movie (2020) - Part 01.mkv", "Sample Movie (2020) - Part 02.mkv" },
+            plan.Items.Select(item => Path.GetFileName(item.DestinationPath!)).OrderBy(name => name, StringComparer.Ordinal).ToArray());
+        Assert.All(plan.Items, item => Assert.Equal(PlanItemStatus.Ready, item.Status));
+    }
+
+    [Fact]
+    public async Task SidecarDestinationOccupiedByDirectoryBlocksTheWholePlan()
+    {
+        using var temp = new TempDirectory();
+        var source = temp.Combine("movie_final_1080p.mkv");
+        var subtitle = temp.Combine("movie_final_1080p.en.srt");
+        await File.WriteAllTextAsync(source, "video", TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(subtitle, "subtitle", TestContext.Current.CancellationToken);
+        var occupiedSidecarPath = temp.Combine("The Matrix (1999)", "The Matrix (1999) - 1080p.en.srt");
+        Directory.CreateDirectory(occupiedSidecarPath);
+        var planner = new OrganizationPlanner(new FixedEnricher(Record("The Matrix", 1999, "603"), 100), new FakeConfigurationAccessor());
+
+        var plan = await planner.PlanAsync(temp.Path, OrganizerRootKind.Movies, 100, 95, NamingTemplateSet.Default, TestContext.Current.CancellationToken);
+
+        var item = Assert.Single(plan.Items, entry => entry.SourcePath == source);
+        Assert.Equal(PlanItemStatus.RequiresReview, item.Status);
+        Assert.Empty(item.Steps);
+        Assert.True(File.Exists(source));
+        Assert.True(File.Exists(subtitle));
+        Assert.True(Directory.Exists(occupiedSidecarPath));
+    }
+
+    private static ProviderRecord Record(string title, int year, string tmdbId)
+        => new()
+        {
+            Source = MetadataSource.Tmdb,
+            Kind = MediaKind.Movie,
+            Title = title,
+            PremiereDate = new DateOnly(year, 1, 1),
+            Ids = new ExternalIds { Tmdb = tmdbId },
+        };
+
+    private sealed class FixedEnricher(ProviderRecord record, int confidence, bool rejectSeasonlessEpisodes = false) : IMetadataEnricher
+    {
+        public MediaQuery? LastQuery { get; private set; }
+
+        public List<MediaQuery> Queries { get; } = [];
+
+        public Task<EnrichmentResult?> EnrichAsync(MediaQuery query, CancellationToken cancellationToken)
+        {
+            LastQuery = query;
+            Queries.Add(query);
+            if (rejectSeasonlessEpisodes && query.Kind == MediaKind.Episode && query.SeasonNumber is null)
+            {
+                return Task.FromResult<EnrichmentResult?>(null);
+            }
+
+            return Task.FromResult<EnrichmentResult?>(new EnrichmentResult
+            {
+                SubjectKey = "movie:tmdb:" + record.Ids.Tmdb,
+                Confidence = new ConfidenceScore(confidence),
+                IdentifiedById = true,
+                Metadata = new MergedMetadata(record, []),
+                Ratings = [],
+                UnifiedScore = new UnifiedScoreResult(null, [], 0),
+            });
+        }
+
+        public Task<IReadOnlyList<ScoredCandidate>> SearchAsync(MediaQuery query, CancellationToken cancellationToken)
+            => Task.FromResult<IReadOnlyList<ScoredCandidate>>([]);
+
+        public Task<IReadOnlyList<ArtworkCandidate>> GetArtworkAsync(MediaQuery query, CancellationToken cancellationToken)
+            => Task.FromResult<IReadOnlyList<ArtworkCandidate>>([]);
+    }
+}

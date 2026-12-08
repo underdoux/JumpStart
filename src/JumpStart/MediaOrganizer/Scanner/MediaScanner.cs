@@ -5,6 +5,7 @@ using System.Linq;
 using System.Security;
 using System.Threading;
 using Emby.Naming.Common;
+using Emby.Naming.Video;
 using JumpStart.Core.Enums;
 using JumpStart.Core.Models;
 
@@ -28,10 +29,12 @@ internal sealed class MediaScanner
 
     private readonly HashSet<string> _videoExtensions;
     private readonly HashSet<string> _subtitles;
+    private readonly NamingOptions _options;
 
     public MediaScanner(NamingOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
+        _options = options;
         _videoExtensions = options.VideoFileExtensions.ToHashSet(StringComparer.OrdinalIgnoreCase);
         _subtitles = options.SubtitleFileExtensions.Concat(_subtitleExtensions).ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
@@ -118,7 +121,7 @@ internal sealed class MediaScanner
         var orphans = new List<ScannedFile>();
         foreach (var files in byFolder.Values)
         {
-            Group(files, videos, orphans);
+            Group(files, videos, orphans, _options);
         }
 
         return new ScanResult
@@ -157,9 +160,10 @@ internal sealed class MediaScanner
         => _incompleteExtensions.Contains(file.Extension, StringComparer.OrdinalIgnoreCase)
            || _incompleteExtensions.Any(e => siblings.Contains(file.Name + e));
 
-    private static void Group(List<ScannedFile> files, List<ScannedVideo> videos, List<ScannedFile> orphans)
+    private static void Group(List<ScannedFile> files, List<ScannedVideo> videos, List<ScannedFile> orphans, NamingOptions options)
     {
         var folderVideos = files.Where(f => f.Kind == MediaFileKind.Video).ToList();
+        var stackParts = StackParts(folderVideos, options);
         var sidecars = new Dictionary<ScannedFile, List<ScannedFile>>();
         var ambiguous = new Dictionary<ScannedFile, List<ScannedFile>>();
         folderVideos.ForEach(v =>
@@ -188,7 +192,29 @@ internal sealed class MediaScanner
             (isAmbiguous ? ambiguous : sidecars)[owner].Add(file);
         }
 
-        videos.AddRange(folderVideos.Select(v => new ScannedVideo(v, sidecars[v], ambiguous[v])));
+        videos.AddRange(folderVideos.Select(v => stackParts.TryGetValue(v.Path, out var stack)
+            ? new ScannedVideo(v, sidecars[v], ambiguous[v]) { StackName = stack.Name, Part = stack.Part }
+            : new ScannedVideo(v, sidecars[v], ambiguous[v])));
+    }
+
+    private static Dictionary<string, (string Name, int Part)> StackParts(List<ScannedFile> videos, NamingOptions options)
+    {
+        var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var result = new Dictionary<string, (string Name, int Part)>(comparer);
+        foreach (var stack in StackResolver.ResolveFiles(videos.Select(v => v.Path), options))
+        {
+            if (stack.Files.Count < 2)
+            {
+                continue;
+            }
+
+            for (var index = 0; index < stack.Files.Count; index++)
+            {
+                result[stack.Files[index]] = (stack.Name, index + 1);
+            }
+        }
+
+        return result;
     }
 
     private static bool StartsWithStem(string name, string stem)

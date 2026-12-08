@@ -1,0 +1,345 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Emby.Naming.Common;
+using JumpStart.Aggregation;
+using JumpStart.Configuration;
+using JumpStart.Core.Enums;
+using JumpStart.Core.Models;
+using JumpStart.FileOperations;
+using JumpStart.MediaOrganizer.Classification;
+using JumpStart.MediaOrganizer.NamingTemplates;
+using JumpStart.MediaOrganizer.Parsing;
+using JumpStart.MediaOrganizer.Scanner;
+
+namespace JumpStart.MediaOrganizer.Planning;
+
+/// <summary>Builds a read-only organization plan from scanned files and verified metadata.</summary>
+internal sealed class OrganizationPlanner
+{
+    private readonly IMetadataEnricher _enricher;
+    private readonly IPluginConfigurationAccessor _configuration;
+    private readonly MediaScanner _scanner;
+    private readonly MediaNameParser _parser = new();
+
+    /// <summary>Initializes a new instance of the <see cref="OrganizationPlanner"/> class.</summary>
+    public OrganizationPlanner(IMetadataEnricher enricher, IPluginConfigurationAccessor configuration)
+    {
+        _enricher = enricher ?? throw new ArgumentNullException(nameof(enricher));
+        _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
+        _scanner = new MediaScanner(_parser.Options);
+    }
+
+    /// <summary>Scans and plans a root. This method never creates, renames, moves, or deletes files.</summary>
+    public async Task<OrganizationPlan> PlanAsync(
+        string root,
+        OrganizerRootKind rootKind,
+        int maxFiles,
+        int minimumConfidence,
+        NamingTemplateSet templates,
+        CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(root);
+        ArgumentNullException.ThrowIfNull(templates);
+        if (maxFiles is < 1 or > 100_000)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maxFiles));
+        }
+
+        if (minimumConfidence is < 0 or > 100)
+        {
+            throw new ArgumentOutOfRangeException(nameof(minimumConfidence));
+        }
+
+        if (!Enum.IsDefined(rootKind))
+        {
+            throw new ArgumentOutOfRangeException(nameof(rootKind));
+        }
+
+        var canonicalRoot = PathValidator.Canonicalize(root);
+        if (canonicalRoot is null || !Directory.Exists(canonicalRoot))
+        {
+            throw new DirectoryNotFoundException("The configured media root is not an accessible absolute directory.");
+        }
+
+        var scan = _scanner.Scan(canonicalRoot, maxFiles, cancellationToken);
+        var planned = new List<PlanItem>(scan.Videos.Count);
+        var destinations = new Dictionary<string, string>(PathValidator.Comparer);
+        foreach (var video in scan.Videos)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            planned.Add(await PlanVideoAsync(video, canonicalRoot, rootKind, minimumConfidence, templates, destinations, cancellationToken).ConfigureAwait(false));
+        }
+
+        return new OrganizationPlan
+        {
+            Id = Guid.NewGuid(),
+            RootKind = rootKind,
+            RootPath = canonicalRoot,
+            CreatedAt = DateTimeOffset.UtcNow,
+            Items = planned,
+            OrphanSidecars = scan.OrphanSidecars.Select(f => f.Path).ToList(),
+            Skipped = scan.Skipped,
+            Truncated = scan.Truncated,
+        };
+    }
+
+    /// <summary>Plans a configured root using the saved naming templates and confidence threshold.</summary>
+    public Task<OrganizationPlan> PlanConfiguredRootAsync(OrganizerRootKind rootKind, CancellationToken cancellationToken)
+    {
+        var configuration = _configuration.Current;
+        if (!configuration.EnableManualOrganization)
+        {
+            throw new InvalidOperationException("Manual organization is disabled in the plugin configuration.");
+        }
+
+        var root = rootKind switch
+        {
+            OrganizerRootKind.Movies => configuration.MoviesRootPath,
+            OrganizerRootKind.Tv => configuration.TvRootPath,
+            OrganizerRootKind.Anime => configuration.AnimeRootPath,
+            OrganizerRootKind.Inbox => configuration.InboxRootPath,
+            _ => throw new ArgumentOutOfRangeException(nameof(rootKind)),
+        };
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            throw new InvalidOperationException("The selected organizer root has not been configured.");
+        }
+
+        return PlanAsync(root, rootKind, configuration.MaxScanFiles, configuration.MinimumConfidence, configuration.GetNamingTemplateSet(), cancellationToken);
+    }
+
+    private static PlanItem Basic(ScannedVideo video, MediaClass mediaClass, bool anime, PlanItemStatus status, string reason, int? confidence = null)
+        => new()
+        {
+            SourcePath = video.File.Path,
+            Class = mediaClass,
+            IsAnime = anime,
+            Confidence = confidence,
+            Status = status,
+            Reasons = [reason],
+        };
+
+    private static string? Render(NamingTemplate template, TemplateValues values, bool fileStem)
+        => FilenameSanitizer.SanitizeComponent(ComponentRenderer.Render(template, values, fileStem), isFileStem: fileStem);
+
+    private async Task<PlanItem> PlanVideoAsync(
+        ScannedVideo video,
+        string root,
+        OrganizerRootKind rootKind,
+        int minimumConfidence,
+        NamingTemplateSet templates,
+        Dictionary<string, string> plannedDestinations,
+        CancellationToken cancellationToken)
+    {
+        var parsed = _parser.Parse(video.File.Path, root, rootKind, video.StackName, video.Part);
+        var classification = MediaClassifier.Classify(parsed, rootKind);
+        if (classification.Class is MediaClass.Unknown or MediaClass.Extra)
+        {
+            return Basic(video, classification.Class, classification.IsAnime, PlanItemStatus.RequiresReview, classification.Reason);
+        }
+
+        var kind = classification.Class is MediaClass.Episode or MediaClass.Special ? MediaKind.Episode : MediaKind.Movie;
+        var query = new MediaQuery
+        {
+            Kind = kind,
+            Title = parsed.Title,
+            Year = parsed.Year,
+            Path = video.File.Path,
+            Ids = parsed.Ids,
+            SeriesIds = kind == MediaKind.Episode ? parsed.Ids : ExternalIds.Empty,
+            SeasonNumber = parsed.SeasonNumber ?? (classification.Class == MediaClass.Special ? 0 : null),
+            EpisodeNumber = parsed.EpisodeNumber ?? parsed.AbsoluteNumber,
+            Language = "en",
+        };
+        EnrichmentResult? seriesEnrichment = null;
+        if (kind == MediaKind.Episode && query.SeriesIds.IsEmpty)
+        {
+            var seriesQuery = query with { Kind = MediaKind.Series, SeriesIds = ExternalIds.Empty, SeasonNumber = null, EpisodeNumber = null };
+            seriesEnrichment = await _enricher.EnrichAsync(seriesQuery, cancellationToken).ConfigureAwait(false);
+            if (seriesEnrichment is null)
+            {
+                return Basic(video, classification.Class, classification.IsAnime, PlanItemStatus.RequiresReview, "The series could not be identified from its title and year.");
+            }
+
+            query = query with { SeriesIds = seriesEnrichment.Metadata.Values.Ids.Merge(parsed.Ids) };
+        }
+
+        var enriched = await _enricher.EnrichAsync(query, cancellationToken).ConfigureAwait(false);
+        if (enriched is null)
+        {
+            return Basic(video, classification.Class, classification.IsAnime, PlanItemStatus.RequiresReview, "No metadata match met the configured confidence threshold.");
+        }
+
+        var record = enriched.Metadata.Values;
+        var confidence = seriesEnrichment is null
+            ? enriched.Confidence.Value
+            : Math.Min(seriesEnrichment.Confidence.Value, enriched.Confidence.Value);
+        var title = record.Title;
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            return Basic(video, classification.Class, classification.IsAnime, PlanItemStatus.Blocked, "The matched metadata has no usable title.", confidence);
+        }
+
+        var isEpisode = kind == MediaKind.Episode;
+        var seriesTitle = isEpisode ? parsed.Title : title;
+        var values = new TemplateValues
+        {
+            Title = isEpisode ? seriesTitle : title,
+            OriginalTitle = record.OriginalTitle,
+            Year = isEpisode ? parsed.Year : record.Year ?? parsed.Year,
+            SeriesTitle = seriesTitle,
+            SeasonNumber = query.SeasonNumber,
+            EpisodeNumber = parsed.EpisodeNumber ?? parsed.AbsoluteNumber,
+            EpisodeNumberEnd = parsed.EpisodeNumberEnd,
+            AbsoluteNumber = parsed.AbsoluteNumber,
+            EpisodeTitle = isEpisode ? title : null,
+            Edition = parsed.Properties.Edition,
+            Resolution = parsed.Properties.Resolution,
+            Source = parsed.Properties.Source,
+            Codec = parsed.Properties.Codec,
+            AudioCodec = parsed.Properties.AudioCodec,
+            Part = parsed.Part,
+            TmdbId = record.Ids.Tmdb,
+        };
+
+        string directory;
+        string stem;
+        if (kind == MediaKind.Movie)
+        {
+            var folder = Render(templates[TemplateKind.MovieFolder], values, false);
+            var filename = Render(templates[TemplateKind.MovieFile], values, true);
+            if (folder is null || filename is null)
+            {
+                return Basic(video, classification.Class, classification.IsAnime, PlanItemStatus.Blocked, "The movie naming template produced an empty or invalid component.", confidence);
+            }
+
+            directory = Path.Combine(root, folder);
+            stem = filename;
+        }
+        else
+        {
+            var seriesFolder = Render(templates[TemplateKind.SeriesFolder], values, false);
+            var seasonNumber = query.SeasonNumber;
+            var seasonFolder = seasonNumber is null ? null : seasonNumber == 0 ? "Specials" : Render(templates[TemplateKind.SeasonFolder], values, false);
+            var episodeTemplate = classification.IsAnime && parsed.AbsoluteNumber is not null
+                ? templates[TemplateKind.AnimeAbsoluteEpisodeFile]
+                : templates[TemplateKind.EpisodeFile];
+            var filename = Render(episodeTemplate, values, true);
+            if (seriesFolder is null || seasonFolder is null || filename is null)
+            {
+                return Basic(video, classification.Class, classification.IsAnime, PlanItemStatus.Blocked, "Episode metadata or a naming template is incomplete; no destination was planned.", confidence);
+            }
+
+            directory = Path.Combine(root, seriesFolder, seasonFolder);
+            stem = filename;
+        }
+
+        var destination = Path.Combine(directory, stem + video.File.Extension);
+        var pathProblem = PathValidator.CheckInside(root, destination);
+        if (pathProblem is not null)
+        {
+            return Basic(video, classification.Class, classification.IsAnime, PlanItemStatus.Blocked, "The destination failed root confinement: " + pathProblem, enriched.Confidence.Value);
+        }
+
+        var collisions = new List<PlanCollision>();
+        if (plannedDestinations.TryGetValue(destination, out var priorSource) && !string.Equals(priorSource, video.File.Path, PathValidator.Comparison))
+        {
+            collisions.Add(new PlanCollision(CollisionKind.PlanConflict, destination, "Another file in this plan targets the same destination."));
+        }
+        else
+        {
+            plannedDestinations[destination] = video.File.Path;
+        }
+
+        var collision = await CollisionDetector.CheckAsync(video.File.Path, destination, false, null, cancellationToken).ConfigureAwait(false);
+        if (collision is not null)
+        {
+            collisions.Add(collision);
+        }
+
+        var reasons = new List<string>();
+        if (confidence < minimumConfidence)
+        {
+            reasons.Add($"Match confidence {confidence} is below the required {minimumConfidence}.");
+        }
+
+        if (video.AmbiguousSidecars.Count > 0)
+        {
+            reasons.Add("One or more sidecars could belong to multiple video versions.");
+        }
+
+        if (collisions.Count > 0)
+        {
+            reasons.Add("The destination conflicts with an existing file or another planned item.");
+        }
+
+        var status = string.Equals(video.File.Path, destination, PathValidator.Comparison)
+            ? PlanItemStatus.AlreadyOrganized
+            : collisions.Count > 0 ? PlanItemStatus.RequiresReview
+            : reasons.Count > 0 ? PlanItemStatus.RequiresReview
+            : PlanItemStatus.Ready;
+        if (status == PlanItemStatus.AlreadyOrganized)
+        {
+            reasons.Add("The file already has the path produced by the templates.");
+        }
+
+        var steps = new List<PlanStep>();
+        if (status is (PlanItemStatus.Ready or PlanItemStatus.RequiresReview) && confidence >= minimumConfidence && collisions.Count == 0)
+        {
+            if (!Directory.Exists(directory))
+            {
+                steps.Add(new PlanStep(PlanStepKind.CreateDirectory, null, directory));
+            }
+
+            steps.Add(new PlanStep(PlanStepKind.MoveFile, video.File.Path, destination)
+            {
+                ExpectedSourceSize = video.File.Size,
+                ExpectedSourceLastWriteTicks = video.File.LastWriteTimeUtc.Ticks,
+            });
+            foreach (var sidecar in video.Sidecars)
+            {
+                var suffix = sidecar.Name[video.File.Stem.Length..];
+                var sidecarDestination = Path.Combine(directory, stem + suffix);
+                if (PathValidator.CheckInside(root, sidecarDestination) is null
+                    && !File.Exists(sidecarDestination)
+                    && !Directory.Exists(sidecarDestination))
+                {
+                    steps.Add(new PlanStep(PlanStepKind.MoveFile, sidecar.Path, sidecarDestination)
+                    {
+                        ExpectedSourceSize = sidecar.Size,
+                        ExpectedSourceLastWriteTicks = sidecar.LastWriteTimeUtc.Ticks,
+                    });
+                }
+                else
+                {
+                    reasons.Add("A sidecar destination is unsafe or already occupied.");
+                    status = PlanItemStatus.RequiresReview;
+                    steps.Clear();
+                    break;
+                }
+            }
+        }
+
+        var id = record.Ids.Tmdb is null ? "metadata ID unavailable" : "TMDB " + record.Ids.Tmdb;
+        var yearText = record.Year?.ToString(CultureInfo.InvariantCulture) ?? "year unknown";
+        var matchTitle = isEpisode ? seriesTitle + " · " + title : title;
+        return new PlanItem
+        {
+            SourcePath = video.File.Path,
+            DestinationPath = destination,
+            Class = classification.Class,
+            IsAnime = classification.IsAnime,
+            Confidence = confidence,
+            Match = $"{classification.Class} · {id} · {matchTitle} ({yearText})",
+            Status = status,
+            Reasons = reasons,
+            Steps = steps,
+            Collisions = collisions,
+        };
+    }
+}

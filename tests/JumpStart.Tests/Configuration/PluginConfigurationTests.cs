@@ -3,6 +3,7 @@ using System.Xml;
 using System.Xml.Serialization;
 using JumpStart.Configuration;
 using JumpStart.Core.Enums;
+using JumpStart.MediaOrganizer.NamingTemplates;
 using Xunit;
 
 namespace JumpStart.Tests.Configuration;
@@ -22,6 +23,8 @@ public class PluginConfigurationTests
         Assert.Equal(95, config.MinimumConfidence);
         Assert.True(config.PreserveExistingMetadata);
         Assert.Equal(CrossVolumeSourcePolicy.KeepSource, config.CrossVolumeSourcePolicy);
+        Assert.Empty(config.MoviesRootPath);
+        Assert.Equal(NamingTemplateDefaults.MovieFolder, config.MovieFolderTemplate);
     }
 
     [Fact]
@@ -36,6 +39,7 @@ public class PluginConfigurationTests
         var config = new PluginConfiguration
         {
             MinimumConfidence = 10,
+            MaxScanFiles = 0,
             FileStabilityChecks = 0,
             FileStabilityIntervalSeconds = 100_000,
             FileSettleDelaySeconds = -1,
@@ -46,8 +50,9 @@ public class PluginConfigurationTests
 
         var changes = config.Normalize();
 
-        Assert.Equal(7, changes.Count);
+        Assert.Equal(8, changes.Count);
         Assert.Equal(PluginConfiguration.MinimumConfidenceFloor, config.MinimumConfidence);
+        Assert.Equal(1, config.MaxScanFiles);
         Assert.Equal(1, config.FileStabilityChecks);
         Assert.Equal(600, config.FileStabilityIntervalSeconds);
         Assert.Equal(0, config.FileSettleDelaySeconds);
@@ -65,6 +70,32 @@ public class PluginConfigurationTests
     }
 
     [Fact]
+    public void Normalize_ClearsRelativeRootAndResetsInvalidTemplate()
+    {
+        var config = new PluginConfiguration
+        {
+            MoviesRootPath = "../outside",
+            MovieFileTemplate = "{Title}/{Year}",
+        };
+
+        var changes = config.Normalize();
+
+        Assert.Equal(string.Empty, config.MoviesRootPath);
+        Assert.Equal(NamingTemplateDefaults.MovieFile, config.MovieFileTemplate);
+        Assert.Equal(2, changes.Count);
+    }
+
+    [Fact]
+    public void Normalize_CanonicalizesConfiguredAbsoluteRoots()
+    {
+        var root = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "jumpstart-media"));
+        var config = new PluginConfiguration { MoviesRootPath = " " + root + " " };
+
+        Assert.Contains(config.Normalize(), change => change.Contains(nameof(config.MoviesRootPath), System.StringComparison.Ordinal));
+        Assert.Equal(root, config.MoviesRootPath);
+    }
+
+    [Fact]
     public void Normalize_UnknownEnumValue_ResetsToKeepSource()
     {
         var config = new PluginConfiguration { CrossVolumeSourcePolicy = (CrossVolumeSourcePolicy)42 };
@@ -76,7 +107,14 @@ public class PluginConfigurationTests
     public void Configuration_RoundTripsThroughXmlSerializer()
     {
         // Jellyfin persists plugin configuration with XmlSerializer.
-        var original = new PluginConfiguration { DryRun = false, MinimumConfidence = 88, CrossVolumeSourcePolicy = CrossVolumeSourcePolicy.RemoveSourceAfterVerification };
+        var original = new PluginConfiguration
+        {
+            DryRun = false,
+            MinimumConfidence = 88,
+            CrossVolumeSourcePolicy = CrossVolumeSourcePolicy.RemoveSourceAfterVerification,
+            MoviesRootPath = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "movies")),
+            MovieFileTemplate = "{Title} ({Year})[ - {Resolution}]",
+        };
         var serializer = new XmlSerializer(typeof(PluginConfiguration));
         using var buffer = new StringWriter();
         serializer.Serialize(buffer, original);
@@ -87,5 +125,7 @@ public class PluginConfigurationTests
         Assert.False(copy.DryRun);
         Assert.Equal(88, copy.MinimumConfidence);
         Assert.Equal(CrossVolumeSourcePolicy.RemoveSourceAfterVerification, copy.CrossVolumeSourcePolicy);
+        Assert.Equal(original.MoviesRootPath, copy.MoviesRootPath);
+        Assert.Equal(original.MovieFileTemplate, copy.MovieFileTemplate);
     }
 }

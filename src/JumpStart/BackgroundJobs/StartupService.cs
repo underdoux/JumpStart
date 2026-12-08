@@ -16,6 +16,7 @@ namespace JumpStart.BackgroundJobs;
 public sealed partial class StartupService : IHostedService
 {
     private readonly IJumpStartDatabase _database;
+    private readonly OperationRecoveryService _recovery;
     private readonly PluginHealth _health;
     private readonly ILogger<StartupService> _logger;
 
@@ -23,11 +24,13 @@ public sealed partial class StartupService : IHostedService
     /// Initializes a new instance of the <see cref="StartupService"/> class.
     /// </summary>
     /// <param name="database">The database.</param>
+    /// <param name="recovery">The interrupted-operation recovery service.</param>
     /// <param name="health">The health tracker.</param>
     /// <param name="logger">Logger.</param>
-    public StartupService(IJumpStartDatabase database, PluginHealth health, ILogger<StartupService> logger)
+    public StartupService(IJumpStartDatabase database, OperationRecoveryService recovery, PluginHealth health, ILogger<StartupService> logger)
     {
         _database = database;
+        _recovery = recovery;
         _health = health;
         _logger = logger;
     }
@@ -42,6 +45,7 @@ public sealed partial class StartupService : IHostedService
         try
         {
             await _database.InitializeAsync(cancellationToken).ConfigureAwait(false);
+            await _recovery.RecoverInterruptedAsync(cancellationToken).ConfigureAwait(false);
             _health.ReportDatabaseReady();
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

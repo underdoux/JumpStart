@@ -76,6 +76,24 @@ public sealed class JumpStartDatabaseTests : IDisposable
     }
 
     [Fact]
+    public async Task Initialize_UpgradesMetadataDatabaseToOperationJournalVersion()
+    {
+        using (var versionOne = new JumpStartDatabase(DbPath, SchemaMigrations.All.Take(1).ToArray(), NullLogger.Instance, TimeProvider.System))
+        {
+            await versionOne.InitializeAsync(TestContext.Current.CancellationToken);
+            Assert.Equal(1, versionOne.SchemaVersion);
+        }
+
+        using var current = new JumpStartDatabase(DbPath, SchemaMigrations.All, NullLogger.Instance, TimeProvider.System);
+        await current.InitializeAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, current.SchemaVersion);
+        Assert.True(File.Exists(DbPath + ".bak-v1"));
+        Assert.True(await TableExistsAsync(current, "operations"));
+        Assert.True(await TableExistsAsync(current, "operation_steps"));
+    }
+
+    [Fact]
     public async Task Initialize_FailingMigration_RollsBackAndKeepsPreviousVersion()
     {
         var broken = new SchemaMigration(2, "broken", "CREATE TABLE b (id INTEGER); THIS IS NOT SQL;");
