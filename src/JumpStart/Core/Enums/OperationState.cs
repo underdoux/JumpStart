@@ -9,7 +9,7 @@ public enum OperationState
     /// <summary>Filesystem work is in progress.</summary>
     Executing = 1,
 
-    /// <summary>All planned steps completed and were verified.</summary>
+    /// <summary>Filesystem steps completed and Jellyfin confirmed the destination item.</summary>
     Completed = 2,
 
     /// <summary>A step failed and rollback completed.</summary>
@@ -17,4 +17,7 @@ public enum OperationState
 
     /// <summary>Rollback could not safely restore every completed step.</summary>
     NeedsAttention = 4,
+
+    /// <summary>Filesystem work completed but Jellyfin has not confirmed the destination item yet.</summary>
+    SyncPending = 5,
 }

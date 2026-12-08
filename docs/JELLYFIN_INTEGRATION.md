@@ -1,6 +1,6 @@
 # Jellyfin Integration and SDK Compatibility Report
 
-**Last verified:** 2026-12-07 against the Jellyfin 12.4.0 NuGet packages.
+**Last verified:** 2026-12-08 against Jellyfin 12.4.0 packages and the local Jellyfin 12.4.0 server.
 
 Every interface named in this document was confirmed by loading the published assemblies (`MediaBrowser.Controller.dll`, `MediaBrowser.Model.dll`, `MediaBrowser.Common.dll`, `Emby.Naming.dll`) with `System.Reflection.MetadataLoadContext` and listing their public members. Nothing here comes from memory or blog posts alone. If an interface is not listed, Jump Start does not rely on it.
 
@@ -112,17 +112,16 @@ Jellyfin has **no supported API to change an item's path**. Updating `BaseItem.P
 ### Sequence
 
 ```
-1. ILibraryMonitor.ReportFileSystemChangeBeginning(sourceDir)
-   ILibraryMonitor.ReportFileSystemChangeBeginning(destinationDir)
-      → Jellyfin's watcher ignores these paths while we work.
+1. ILibraryMonitor.ReportFileSystemChangeBeginning(sourceFile)
+   ILibraryMonitor.ReportFileSystemChangeBeginning(destinationFile)
+      → Jellyfin's watcher ignores the file changes and their containing-folder events while we work.
 2. SafeFileOperationService executes and verifies the move.
-3. ILibraryMonitor.ReportFileSystemChangeComplete(destinationDir, refreshPath: true)
-   ILibraryMonitor.ReportFileSystemChangeComplete(sourceDir,      refreshPath: true)
-      → Jellyfin rescans only these folders.
-4. Poll ILibraryManager.FindByPath(newPath) with backoff (default up to 5 minutes).
-5. Found      → journal state Synced; QueueRefresh(item) only if metadata is missing.
-   Not found  → journal state SyncPending; retried by the maintenance task;
-                shown in the dashboard with a "Rescan folder" action.
+3. ILibraryMonitor.ReportFileSystemChangeComplete(destinationFile, refreshPath: true)
+   ILibraryMonitor.ReportFileSystemChangeComplete(sourceFile,      refreshPath: true)
+      → Jellyfin refreshes the affected paths. Jellyfin's implementation waits 45 seconds before dispatching each refresh.
+4. Poll `ILibraryManager.FindByPath(newPath)` every 500 ms for up to 120 seconds, allowing Jellyfin's watcher delay and the targeted scan to finish.
+5. Found      → call `ILibraryManager.ReattachUserDataAsync(item)` and mark the operation `Completed`.
+   Not found  → mark the operation `SyncPending`; try again on the next server start.
 ```
 
 A Jellyfin refresh failure **never** reverses a successful, verified move. The filesystem state and the Jellyfin state are recovered independently.
@@ -130,7 +129,7 @@ A Jellyfin refresh failure **never** reverses a successful, verified move. The f
 ### Duplicate entries and watched state
 
 - Because the source folder is rescanned, Jellyfin removes the old item when its file is gone. The destination scan adds the new item. Duplicates come from scanning the destination before the source is rescanned, so both folders are reported in one step.
-- For movies and episodes, `BaseItem.GetUserDataKeys()` includes keys built from provider IDs. A moved item that resolves to the same IMDb/TMDB/TVDB ID should pick up the same watched state. **This is a design expectation, not a verified fact.** It is a mandatory integration test (Phase 12) on a real Jellyfin 12 server. If it fails, the fallback is to read and restore user data through `IUserDataManager` around the move.
+- For movies and episodes, `BaseItem.GetUserDataKeys()` includes keys built from provider IDs. Jellyfin's `ReattachUserDataAsync` uses the supported user-data reattachment path after a matching item is found. On 2026-12-08, a generated movie with a local NFO carrying TMDb 603 was marked watched, moved through the executor, rediscovered, and retained `Played=true` / `PlayCount=1`. A control item without provider IDs became unwatched because the old and new items had no shared user-data key; watched-state continuity is therefore only verified when Jellyfin can match a provider ID. Cross-volume `KeepSource` retains the original file, so detached user data may not be available to reattach; watched-state behavior for that case needs its own check.
 - The **preferred automatic workflow** avoids the problem entirely: new files land in an **inbox folder outside the libraries** and are moved into the library already named correctly. Jellyfin then sees each file once, at its final path.
 
 ---
@@ -158,8 +157,8 @@ Run on 2026-12-07 against a local **Jellyfin 12.4.0** server (portable build, `s
 | S2 | Controller under `/JumpStart/…` with `RequiresElevation` | ✅ no token **401**, non-admin user **403** (GET and PUT), admin **200/204** |
 | S3 | `IHostedService` registered through `IPluginServiceRegistrator` runs | ✅ `Jump Start database ready … (schema version 0)` logged on every start |
 | S4 | `Microsoft.Data.Sqlite` compiled with `ExcludeAssets=runtime` uses the server's copy | ✅ database created and reopened; no load errors |
-| S5 | `ReportFileSystemChangeComplete(dir, true)` triggers a targeted scan | ⏳ Moved to **Phase 6**: verified with the real `LibrarySynchronizer` instead of throwaway spike code |
-| S6 | Moved movie keeps watched state | ⏳ Moved to **Phase 6**, same reason. Phase 6 cannot complete without it |
+| S5 | `ReportFileSystemChangeComplete(file, true)` triggers a targeted refresh through `JellyfinFileLibrarySynchronizer` | ✅ Observed the affected movie/source paths refresh on Jellyfin 12.4.0; an operation that exceeded its first wait stayed `SyncPending` and the background startup retry completed its journal |
+| S6 | Moved movie keeps watched state through `ReattachUserDataAsync` | ✅ With shared TMDb ID 603, watched state remained `Played=true` and `PlayCount=1`; no-provider-ID control did not retain it |
 
 Additional findings:
 

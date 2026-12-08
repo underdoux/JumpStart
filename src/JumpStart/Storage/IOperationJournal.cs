@@ -49,4 +49,9 @@ public interface IOperationJournal
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The in-progress operation identifiers, oldest first.</returns>
     Task<IReadOnlyList<Guid>> GetInProgressIdsAsync(CancellationToken cancellationToken);
+
+    /// <summary>Gets identifiers for completed filesystem operations still waiting for Jellyfin synchronization.</summary>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The pending synchronization operation identifiers, oldest first.</returns>
+    Task<IReadOnlyList<Guid>> GetSyncPendingIdsAsync(CancellationToken cancellationToken);
 }

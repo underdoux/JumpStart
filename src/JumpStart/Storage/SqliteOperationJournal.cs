@@ -198,6 +198,31 @@ public sealed class SqliteOperationJournal : IOperationJournal
         return operationIds;
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<Guid>> GetSyncPendingIdsAsync(CancellationToken cancellationToken)
+    {
+        var connection = await _database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connectionDisposal = connection.ConfigureAwait(false);
+        var command = connection.CreateCommand();
+        await using var commandDisposal = command.ConfigureAwait(false);
+        command.CommandText = "SELECT operation_id FROM operations WHERE state = $state ORDER BY created_at;";
+        command.Parameters.AddWithValue("$state", OperationState.SyncPending.ToString());
+        var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        await using var readerDisposal = reader.ConfigureAwait(false);
+        var operationIds = new List<Guid>();
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            if (!Guid.TryParseExact(reader.GetString(0), "N", out var operationId))
+            {
+                throw new InvalidOperationException("The operation journal contains an invalid operation identifier.");
+            }
+
+            operationIds.Add(operationId);
+        }
+
+        return operationIds;
+    }
+
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities", Justification = "All SQL strings are compile-time constants in this internal implementation.")]
     private static async Task<int> ExecuteAsync(SqliteConnection connection, SqliteTransaction? transaction, string sql, CancellationToken cancellationToken, params (string Name, object Value)[] parameters)
     {

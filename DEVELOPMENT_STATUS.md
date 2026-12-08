@@ -4,7 +4,7 @@
 
 **Last updated:** 2026-12-08
 **Current phase:** Phase 6 — Safe Rename + Move → **in progress**
-**Next phase:** Complete crash reconciliation, rollback refusal coverage, and Jellyfin library synchronization before exposing file operations in the Dashboard.
+**Next phase:** Close remaining crash-boundary gaps, finish filesystem preflight/history/rollback work, and keep file execution off the Dashboard until those safety gaps are closed.
 
 ## Project identity
 
@@ -16,7 +16,7 @@
 | Version | 0.1.0 (unreleased) |
 | Target | Jellyfin 12.x, compiled against 12.0.0, `targetAbi 12.0.0.0`, `net10.0` |
 | Repository | https://github.com/underdoux/JumpStart (**public** since 2026-12-07), default branch `main` |
-| Branches | `main` (Phases 1–3; protected: pull request plus the Linux and Windows CI checks required), `feature/metadata-engine` (Phase 4, pull request open) |
+| Branches | `main` (Phases 1–5 and Phase 6 executor baseline; protected: pull request plus Linux and Windows CI checks required), `feature/crash-recovery-reconciliation` (current local work) |
 | Commit author | `underdoux <327508+underdoux@users.noreply.github.com>` only. On 2026-12-07 the history was rewritten (trees unchanged) and the repository recreated, so no personal e-mail address remains in any commit or ref |
 | License | GPL-3.0-or-later, copyright Ajie Wibowo |
 
@@ -105,23 +105,26 @@ The read-only planner and its current corpus are implemented. Same-media collisi
 | Canonical root confinement, symbolic-link escape checks, duplicate source/destination checks, and preflight collision rejection | `FileOperations/` | ✅ planner/executor tests |
 | Same-volume move without overwrite, SHA-256 verification, and reverse-order rollback | `FileOperations/` | ✅ injected sidecar failure test |
 | Cross-volume temp copy, durable flush, hash/size verification, atomic publish, timestamp preservation, source retained | `FileOperations/` | ✅ simulated cross-volume test |
-| Startup audit marks interrupted operations `NeedsAttention` without touching media | `BackgroundJobs/OperationRecoveryService.cs` | ✅ temporary SQLite/filesystem test |
+| Startup audit reconciles interrupted file moves only when size, mtime, and SHA-256 prove the outcome; leaves temp or ambiguous files untouched and marks the operation `NeedsAttention` | `BackgroundJobs/OperationRecoveryService.cs`, `FileOperations/` | ✅ simulated crash tests for same-volume move and cross-volume publish |
+| Fault injection after journal begin/intent/result commits, directory creation, staged-copy verification, publish verification, and rollback movement/verification/commit | `FileOperations/`, tests | ✅ temporary-directory recovery tests; remaining boundaries still to review |
+| Jellyfin monitor notifications on affected file paths, targeted refresh, rediscovery polling, and `ReattachUserDataAsync`; unresolved refreshes persist as `SyncPending` and retry in a background service after startup | `FileOperations/JellyfinFileLibrarySynchronizer.cs`, `BackgroundJobs/LibrarySynchronizationRecoveryService.cs`, `Storage/` | ✅ 253 tests; ✅ live S5/S6 with a shared TMDb ID; watched state is not preserved by Jellyfin when the item has no shared provider ID |
 
-The execution service is registered but has no Dashboard/API entry point yet. Startup recovery is intentionally conservative: it does not infer or resume partial filesystem work; it marks the journal for manual inspection. Cross-volume source removal is not implemented, even when the setting requests it. Also open: crash injection at each protocol boundary, destination permission/free-space probes, detailed rollback refusal reasons, operation history/rollback API, and Jellyfin targeted refresh plus watched-state verification (S5/S6). Phase 6 is not complete until these are implemented and tested.
+The execution service is registered but has no Dashboard/API entry point yet. Startup recovery reconciles only clearly proven move outcomes in the journal; it never resumes, rolls back, or changes files. Any interrupted operation remains `NeedsAttention`, and temp files or mismatched fingerprints stay untouched. A successful filesystem move is not rolled back when Jellyfin refresh fails; it remains `SyncPending` for a background retry after startup. Cross-volume source removal is not implemented, even when the setting requests it. Still open: review and fill remaining crash-boundary cases, destination permission/free-space probes, operation history/rollback API, and watched-state behavior for items without shared provider IDs. Phase 6 is not complete until these safety gaps are addressed.
 
-## Build status (local, 2026-12-08, after Phase 6 executor and recovery audit)
+## Build status (local, 2026-12-08, after crash-boundary coverage)
 
-- `dotnet build src/JumpStart/JumpStart.csproj -c Release --no-restore`: succeeded, 0 warnings, 0 errors (Jellyfin 12.0.0).
-- Compatibility build against Jellyfin 12.4.0: succeeded, 0 warnings (run before the final dashboard-page edit; CI repeats it).
+- `dotnet build JumpStart.slnx -c Release --no-restore`: succeeded, 0 warnings, 0 errors (Jellyfin 12.0.0).
+- Compatibility build against Jellyfin 12.4.0: succeeded, 0 warnings in post-merge CI.
 - `dotnet format whitespace JumpStart.slnx --verify-no-changes --no-restore`: clean.
 
 ## Test results (local, 2026-12-08)
 
-- 229 passed, 0 failed, 0 skipped (Linux), including planner, scanner, parser/classification, configuration, executor, journal, rollback, cross-volume simulation, startup recovery, and v1-to-v2 migration tests.
+- 253 passed, 0 failed, 0 skipped (Linux), including planner, scanner, parser/classification, configuration, executor, journal, rollback refusal, injected crashes across journal, directory, staging, publish, verification and rollback boundaries, partial-temp preservation, Jellyfin adapter, reattachment-failure handling, library-sync pending/retry, and v1-to-v2 migration tests.
 - Provider tests use **synthetic** fixtures written from the TMDB and OMDb API references (`tests/fixtures/providers/README.md`), not recorded responses. They will be compared with real responses during the live smoke test.
 - GitHub Actions on PR #1 (Phase 3): Linux 62 passed; Windows 61 passed + 1 skipped (Unix file-mode test, by design); latest Jellyfin (12.4.0) 61 passed.
 - GitHub Actions on the Phase 2 pull request (old repository): Linux 62 passed; Windows 61 passed + 1 skipped (Unix file-mode test, by design); latest Jellyfin (12.4.0) 61 passed.
-- Live spikes on Jellyfin 12.4.0: S1–S4 passed. See [JELLYFIN_INTEGRATION.md §7](docs/JELLYFIN_INTEGRATION.md#7-phase-2-spike-verify-before-building-on-it).
+- Live spikes on Jellyfin 12.4.0: S1–S6 passed for the supported provider-ID case. The latest plugin build loaded and applied migration 2; the temporary sync probe was removed. A no-provider-ID control did not retain watched state. See [JELLYFIN_INTEGRATION.md §7](docs/JELLYFIN_INTEGRATION.md#7-phase-2-spike-verify-before-building-on-it).
+- PR #3 merged to `main`; its Ubuntu, Windows, and Jellyfin 12.x compatibility jobs passed. See [PR #3](https://github.com/underdoux/JumpStart/pull/3).
 
 ## Architecture decisions
 
@@ -131,7 +134,7 @@ Phase 2 correction: Dependabot ignores `Jellyfin.*` and `Microsoft.Data.Sqlite` 
 
 ## Known issues / open verifications
 
-- **S5 (targeted refresh) and S6 (watched state after a move)** are moved to Phase 6, where they are tested with the real `LibrarySynchronizer`. Phase 6 cannot complete without them.
+- **S5/S6 limitation:** a generated movie with a shared TMDb ID was rediscovered at its new path and retained `Played=true`/`PlayCount=1` after the move. A control item without a provider ID became unwatched; Jellyfin has no shared user-data key for `ReattachUserDataAsync` in that case. See [JELLYFIN_INTEGRATION.md §5](docs/JELLYFIN_INTEGRATION.md#5-library-synchronization-after-rename--move).
 - Dashboard JavaScript has not been exercised in a browser yet (the page is served correctly).
 - Credentials are stored unencrypted (file mode 0600 on Unix). Encryption with ASP.NET Core Data Protection is not implemented; it depends on whether the server registers it.
 - A rejected credential returns a message ending in `(Parameter 'value')`; cosmetic.
@@ -154,7 +157,7 @@ Pending owner decisions (not blocking development):
 
 ## Next actions
 
-1. Add crash injection/reconciliation and rollback refusal tests for every filesystem boundary.
-2. Verify targeted Jellyfin refresh and watched-state preservation with the real `LibrarySynchronizer`; keep execution off the Dashboard until those checks pass.
-3. Improve same-media collision identity checks; absolute-number anime metadata still needs an authorized ordering provider.
+1. Review the crash matrix and add any remaining staging, retained-source, and rollback cleanup boundaries.
+2. Add destination permission/free-space preflight and operation history/rollback workflow before adding a Dashboard execution surface.
+3. Decide how to guard watched-state continuity when Jellyfin items have no shared provider IDs; absolute-number anime metadata still needs an authorized ordering provider.
 4. Owner enters TMDB and OMDb keys; run the outstanding live smoke test (movie, series, season, episode) and compare responses with the synthetic fixtures.

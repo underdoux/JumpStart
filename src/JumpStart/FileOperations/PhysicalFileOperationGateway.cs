@@ -7,6 +7,15 @@ namespace JumpStart.FileOperations;
 internal sealed class PhysicalFileOperationGateway : IFileOperationGateway
 {
     /// <inheritdoc />
+    public void CreateDirectory(string path) => Directory.CreateDirectory(path);
+
+    /// <inheritdoc />
+    public void AfterFileVerified(string path)
+    {
+        // The production gateway has no work at this fault-injection boundary.
+    }
+
+    /// <inheritdoc />
     public void MoveFile(string sourcePath, string destinationPath)
     {
         try
