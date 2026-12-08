@@ -15,8 +15,8 @@ namespace JumpStart.FileOperations;
 /// <summary>Uses Jellyfin's supported library monitor and manager APIs after organizer file changes.</summary>
 public sealed partial class JellyfinFileLibrarySynchronizer : IFileLibrarySynchronizer
 {
-    private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(500);
-    private static readonly TimeSpan DiscoveryTimeout = TimeSpan.FromSeconds(120);
+    private static readonly TimeSpan _pollInterval = TimeSpan.FromMilliseconds(500);
+    private static readonly TimeSpan _discoveryTimeout = TimeSpan.FromSeconds(120);
     private readonly ILibraryMonitor _libraryMonitor;
     private readonly ILibraryManager _libraryManager;
     private readonly ILogger<JellyfinFileLibrarySynchronizer> _logger;
@@ -79,7 +79,7 @@ public sealed partial class JellyfinFileLibrarySynchronizer : IFileLibrarySynchr
             return reportsSucceeded;
         }
 
-        var deadline = DateTimeOffset.UtcNow + DiscoveryTimeout;
+        var deadline = DateTimeOffset.UtcNow + _discoveryTimeout;
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -110,11 +110,11 @@ public sealed partial class JellyfinFileLibrarySynchronizer : IFileLibrarySynchr
 
             if (DateTimeOffset.UtcNow >= deadline)
             {
-                LogDiscoveryTimedOut(_logger, primaryDestination, DiscoveryTimeout.TotalSeconds);
+                LogDiscoveryTimedOut(_logger, primaryDestination, _discoveryTimeout.TotalSeconds);
                 return false;
             }
 
-            await Task.Delay(PollInterval, cancellationToken).ConfigureAwait(false);
+            await Task.Delay(_pollInterval, cancellationToken).ConfigureAwait(false);
         }
     }
 
