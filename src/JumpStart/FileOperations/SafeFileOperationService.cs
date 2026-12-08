@@ -22,21 +22,29 @@ public sealed class SafeFileOperationService : IDisposable
     private readonly IOperationJournal _journal;
     private readonly IPluginConfigurationAccessor _configuration;
     private readonly IFileOperationGateway _fileOperations;
+    private readonly IFileLibrarySynchronizer _librarySynchronizer;
     private readonly SemaphoreSlim _singleWriter = new(1, 1);
 
     /// <summary>Initializes a new instance of the <see cref="SafeFileOperationService"/> class.</summary>
     /// <param name="journal">The durable operation journal.</param>
     /// <param name="configuration">The current plugin settings.</param>
-    public SafeFileOperationService(IOperationJournal journal, IPluginConfigurationAccessor configuration)
-        : this(journal, configuration, new PhysicalFileOperationGateway())
+    /// <param name="librarySynchronizer">The Jellyfin library notification and rediscovery service.</param>
+    public SafeFileOperationService(IOperationJournal journal, IPluginConfigurationAccessor configuration, IFileLibrarySynchronizer librarySynchronizer)
+        : this(journal, configuration, new PhysicalFileOperationGateway(), librarySynchronizer)
     {
     }
 
     internal SafeFileOperationService(IOperationJournal journal, IPluginConfigurationAccessor configuration, IFileOperationGateway fileOperations)
+        : this(journal, configuration, fileOperations, new NoOpFileLibrarySynchronizer())
+    {
+    }
+
+    internal SafeFileOperationService(IOperationJournal journal, IPluginConfigurationAccessor configuration, IFileOperationGateway fileOperations, IFileLibrarySynchronizer librarySynchronizer)
     {
         _journal = journal ?? throw new ArgumentNullException(nameof(journal));
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
         _fileOperations = fileOperations ?? throw new ArgumentNullException(nameof(fileOperations));
+        _librarySynchronizer = librarySynchronizer ?? throw new ArgumentNullException(nameof(librarySynchronizer));
     }
 
     /// <inheritdoc />
@@ -93,6 +101,159 @@ public sealed class SafeFileOperationService : IDisposable
         }
     }
 
+    internal async Task ReconcileInterruptedOperationAsync(Guid operationId, CancellationToken cancellationToken)
+    {
+        await _singleWriter.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var operation = await _journal.GetAsync(operationId, cancellationToken).ConfigureAwait(false);
+            if (operation is null || operation.State != OperationState.Executing)
+            {
+                return;
+            }
+
+            var root = PathValidator.Canonicalize(operation.RootPath);
+            if (root is null || !IsConfiguredRoot(_configuration.Current, root))
+            {
+                await _journal.UpdateOperationAsync(
+                    operationId,
+                    OperationState.NeedsAttention,
+                    "The configured root changed while this operation was interrupted. Inspect its journal and files manually.",
+                    cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            var reconciledSteps = 0;
+            foreach (var stepRecord in operation.Steps)
+            {
+                if (stepRecord.State != OperationStepState.Started || stepRecord.Kind != PlanStepKind.MoveFile)
+                {
+                    continue;
+                }
+
+                if (stepRecord.SourcePath is null || stepRecord.SourceSize is null || stepRecord.Sha256 is null)
+                {
+                    continue;
+                }
+
+                var step = new PlanStep(stepRecord.Kind, stepRecord.SourcePath, stepRecord.DestinationPath);
+                try
+                {
+                    ValidateStep(root, step);
+                    var temporaryPath = TemporaryPath(step.DestinationPath, operationId, stepRecord.Sequence);
+                    if (PathValidator.CheckInside(root, temporaryPath) is not null)
+                    {
+                        continue;
+                    }
+
+                    // A staged copy may be partial. Keep it and the operation journal untouched for manual inspection.
+                    if (File.Exists(temporaryPath) || Directory.Exists(temporaryPath))
+                    {
+                        continue;
+                    }
+
+                    var sourceExists = File.Exists(step.SourcePath) || Directory.Exists(step.SourcePath);
+                    var destinationExists = File.Exists(step.DestinationPath) || Directory.Exists(step.DestinationPath);
+                    var sourceMatches = File.Exists(step.SourcePath)
+                        && await MatchesJournalFingerprintAsync(step.SourcePath, stepRecord, cancellationToken).ConfigureAwait(false);
+                    var destinationMatches = File.Exists(step.DestinationPath)
+                        && await MatchesJournalFingerprintAsync(step.DestinationPath, stepRecord, cancellationToken).ConfigureAwait(false);
+
+                    if (sourceMatches && !destinationExists)
+                    {
+                        await _journal.UpdateStepAsync(
+                            operationId,
+                            stepRecord.Sequence,
+                            OperationStepState.Failed,
+                            stepRecord.SourceSize,
+                            stepRecord.SourceLastWriteTicks,
+                            stepRecord.Sha256,
+                            false,
+                            false,
+                            cancellationToken).ConfigureAwait(false);
+                        reconciledSteps++;
+                    }
+                    else if (!sourceExists && destinationMatches)
+                    {
+                        await _journal.UpdateStepAsync(
+                            operationId,
+                            stepRecord.Sequence,
+                            OperationStepState.Done,
+                            stepRecord.SourceSize,
+                            stepRecord.SourceLastWriteTicks,
+                            stepRecord.Sha256,
+                            false,
+                            false,
+                            cancellationToken).ConfigureAwait(false);
+                        reconciledSteps++;
+                    }
+                    else if (sourceMatches && destinationMatches)
+                    {
+                        await _journal.UpdateStepAsync(
+                            operationId,
+                            stepRecord.Sequence,
+                            OperationStepState.Done,
+                            stepRecord.SourceSize,
+                            stepRecord.SourceLastWriteTicks,
+                            stepRecord.Sha256,
+                            true,
+                            false,
+                            cancellationToken).ConfigureAwait(false);
+                        reconciledSteps++;
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException or InvalidOperationException or ArgumentException or NotSupportedException or SecurityException)
+                {
+                    // Keep ambiguous steps Started. The operation is marked NeedsAttention below.
+                }
+            }
+
+            var message = reconciledSteps == 0
+                ? "Jump Start restarted while this operation was in progress. No filesystem entries were changed; inspect its journal and files manually."
+                : $"Jump Start restarted while this operation was in progress. {reconciledSteps} move step(s) were reconciled from their journaled fingerprints; no filesystem entries were changed. Inspect the operation before proceeding.";
+            await _journal.UpdateOperationAsync(operationId, OperationState.NeedsAttention, message, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                _ = await _librarySynchronizer.ReportChangeCompleteAsync(operation.Steps.Select(ToPlanStep).ToArray(), null, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or OperationCanceledException)
+            {
+                // Recovery already left the operation in NeedsAttention; Jellyfin's regular scan remains available.
+            }
+        }
+        finally
+        {
+            _singleWriter.Release();
+        }
+    }
+
+    internal async Task<bool> RetryLibrarySynchronizationAsync(Guid operationId, CancellationToken cancellationToken)
+    {
+        await _singleWriter.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var operation = await _journal.GetAsync(operationId, cancellationToken).ConfigureAwait(false);
+            if (operation is null || operation.State != OperationState.SyncPending)
+            {
+                return true;
+            }
+
+            var steps = operation.Steps.Select(ToPlanStep).ToArray();
+            var primaryDestination = steps.FirstOrDefault(step => step.Kind == PlanStepKind.MoveFile)?.DestinationPath;
+            var synced = await _librarySynchronizer.ReportChangeCompleteAsync(steps, primaryDestination, cancellationToken).ConfigureAwait(false);
+            if (synced)
+            {
+                await _journal.UpdateOperationAsync(operationId, OperationState.Completed, null, cancellationToken).ConfigureAwait(false);
+            }
+
+            return synced;
+        }
+        finally
+        {
+            _singleWriter.Release();
+        }
+    }
+
     private async Task<OperationExecutionResult> ExecuteCoreAsync(OrganizationPlan plan, PlanItem item, PluginConfiguration settings, CancellationToken cancellationToken)
     {
         var root = ConfiguredRoot(settings, plan.RootKind);
@@ -115,9 +276,12 @@ public sealed class SafeFileOperationService : IDisposable
         ValidateSteps(canonicalRoot, item.Steps);
         var operationId = Guid.NewGuid();
         await _journal.BeginAsync(operationId, canonicalRoot, item.Steps, cancellationToken).ConfigureAwait(false);
+        var changeBeginningReported = _librarySynchronizer.ReportChangeBeginning(item.Steps);
 
         var applied = new List<AppliedStep>();
         var activeSequence = -1;
+        OperationState finalState;
+        string? finalMessage;
         try
         {
             for (var sequence = 0; sequence < item.Steps.Count; sequence++)
@@ -133,7 +297,7 @@ public sealed class SafeFileOperationService : IDisposable
                     await _journal.UpdateStepAsync(operationId, sequence, OperationStepState.Started, null, null, null, false, false, cancellationToken).ConfigureAwait(false);
                     if (created)
                     {
-                        Directory.CreateDirectory(step.DestinationPath);
+                        _fileOperations.CreateDirectory(step.DestinationPath);
                         applied.Add(new AppliedStep(sequence, step, false, missingDirectories));
                     }
 
@@ -191,9 +355,11 @@ public sealed class SafeFileOperationService : IDisposable
                 }
 
                 await VerifyFileAsync(step.DestinationPath, sourceSize, sourceHash, cancellationToken).ConfigureAwait(false);
+                _fileOperations.AfterFileVerified(step.DestinationPath);
                 if (sourceRetained)
                 {
                     await VerifyFileAsync(step.SourcePath!, sourceSize, sourceHash, cancellationToken).ConfigureAwait(false);
+                    _fileOperations.AfterFileVerified(step.SourcePath!);
                 }
                 else if (File.Exists(step.SourcePath))
                 {
@@ -203,8 +369,13 @@ public sealed class SafeFileOperationService : IDisposable
                 await _journal.UpdateStepAsync(operationId, sequence, OperationStepState.Done, sourceSize, lastWriteTicks, sourceHash, sourceRetained, false, cancellationToken).ConfigureAwait(false);
             }
 
-            await _journal.UpdateOperationAsync(operationId, OperationState.Completed, null, cancellationToken).ConfigureAwait(false);
-            return new OperationExecutionResult { OperationId = operationId, State = OperationState.Completed };
+            await _journal.UpdateOperationAsync(
+                operationId,
+                OperationState.SyncPending,
+                "The filesystem operation is verified and waiting for Jellyfin to refresh the destination item.",
+                cancellationToken).ConfigureAwait(false);
+            finalState = OperationState.Completed;
+            finalMessage = null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException or CryptographicException or InvalidOperationException or ArgumentException or NotSupportedException or SecurityException or Microsoft.Data.Sqlite.SqliteException)
         {
@@ -232,11 +403,39 @@ public sealed class SafeFileOperationService : IDisposable
             }
 
             var rolledBack = await RollBackAppliedAsync(operationId, canonicalRoot, applied).ConfigureAwait(false);
-            var finalState = rolledBack ? OperationState.RolledBack : OperationState.NeedsAttention;
-            const string safeMessage = "The operation failed. Completed steps were rolled back where the files still matched their journaled fingerprints.";
-            await _journal.UpdateOperationAsync(operationId, finalState, safeMessage, CancellationToken.None).ConfigureAwait(false);
-            return new OperationExecutionResult { OperationId = operationId, State = finalState, ErrorMessage = safeMessage };
+            finalState = rolledBack ? OperationState.RolledBack : OperationState.NeedsAttention;
+            finalMessage = "The operation failed. Completed steps were rolled back where the files still matched their journaled fingerprints.";
+            await _journal.UpdateOperationAsync(operationId, finalState, finalMessage, CancellationToken.None).ConfigureAwait(false);
         }
+
+        var synchronized = false;
+        try
+        {
+            synchronized = await _librarySynchronizer.ReportChangeCompleteAsync(
+                item.Steps,
+                finalState == OperationState.Completed ? item.DestinationPath : null,
+                CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or OperationCanceledException)
+        {
+            // The filesystem operation is already durable. Leave it pending so a later recovery pass can retry.
+        }
+
+        if (finalState == OperationState.Completed)
+        {
+            if (synchronized && changeBeginningReported)
+            {
+                await _journal.UpdateOperationAsync(operationId, OperationState.Completed, null, CancellationToken.None).ConfigureAwait(false);
+            }
+            else
+            {
+                finalState = OperationState.SyncPending;
+                finalMessage = "The filesystem operation is verified, but Jellyfin has not confirmed the destination item. Synchronization will be retried on the next server start.";
+                await _journal.UpdateOperationAsync(operationId, finalState, finalMessage, CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+
+        return new OperationExecutionResult { OperationId = operationId, State = finalState, ErrorMessage = finalMessage };
     }
 
     private async Task<bool> RollBackAppliedAsync(Guid operationId, string root, List<AppliedStep> applied)
@@ -268,9 +467,11 @@ public sealed class SafeFileOperationService : IDisposable
                     }
 
                     await VerifyFileAsync(appliedStep.Step.DestinationPath, expectedSize, stepRecord.Sha256, CancellationToken.None).ConfigureAwait(false);
+                    _fileOperations.AfterFileVerified(appliedStep.Step.DestinationPath);
                     if (appliedStep.SourceRetained)
                     {
                         await VerifyFileAsync(appliedStep.Step.SourcePath!, expectedSize, stepRecord.Sha256, CancellationToken.None).ConfigureAwait(false);
+                        _fileOperations.AfterFileVerified(appliedStep.Step.SourcePath!);
                         File.Delete(appliedStep.Step.DestinationPath);
                     }
                     else
@@ -283,6 +484,7 @@ public sealed class SafeFileOperationService : IDisposable
                         Directory.CreateDirectory(Path.GetDirectoryName(appliedStep.Step.SourcePath!)!);
                         _fileOperations.MoveFile(appliedStep.Step.DestinationPath, appliedStep.Step.SourcePath!);
                         await VerifyFileAsync(appliedStep.Step.SourcePath!, expectedSize, stepRecord.Sha256, CancellationToken.None).ConfigureAwait(false);
+                        _fileOperations.AfterFileVerified(appliedStep.Step.SourcePath!);
                     }
                 }
 
@@ -299,7 +501,7 @@ public sealed class SafeFileOperationService : IDisposable
 
     private async Task CopyAcrossVolumeAsync(string source, string destination, Guid operationId, int sequence, long expectedSize, string expectedHash, DateTime sourceLastWriteUtc, Action destinationPublished, CancellationToken cancellationToken)
     {
-        var temporaryPath = destination + ".jumpstart-tmp-" + operationId.ToString("N") + "-" + sequence.ToString(CultureInfo.InvariantCulture);
+        var temporaryPath = TemporaryPath(destination, operationId, sequence);
         if (File.Exists(temporaryPath) || Directory.Exists(temporaryPath))
         {
             throw new IOException("The operation's temporary destination already exists.");
@@ -340,12 +542,14 @@ public sealed class SafeFileOperationService : IDisposable
             }
 
             await VerifyFileAsync(temporaryPath, expectedSize, expectedHash, cancellationToken).ConfigureAwait(false);
+            _fileOperations.AfterFileVerified(temporaryPath);
             File.SetLastWriteTimeUtc(temporaryPath, sourceLastWriteUtc);
             _fileOperations.MoveFile(temporaryPath, destination);
             destinationPublished();
             await VerifyFileAsync(destination, expectedSize, expectedHash, cancellationToken).ConfigureAwait(false);
+            _fileOperations.AfterFileVerified(destination);
         }
-        catch
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException or OperationCanceledException or ArgumentException or NotSupportedException or SecurityException)
         {
             if (File.Exists(temporaryPath))
             {
@@ -485,6 +689,41 @@ public sealed class SafeFileOperationService : IDisposable
             throw new IOException("A source file changed after the organization preview was created.");
         }
     }
+
+    private static async Task<bool> MatchesJournalFingerprintAsync(string path, JournaledOperationStep step, CancellationToken cancellationToken)
+    {
+        if (step.SourceSize is not long expectedSize || step.SourceLastWriteTicks is not long expectedTicks || step.Sha256 is null)
+        {
+            return false;
+        }
+
+        var info = new FileInfo(path);
+        if (!info.Exists || info.LinkTarget is not null || info.Length != expectedSize || info.LastWriteTimeUtc.Ticks != expectedTicks)
+        {
+            return false;
+        }
+
+        var actualHash = await HashFileAsync(path, cancellationToken).ConfigureAwait(false);
+        return string.Equals(actualHash, step.Sha256, StringComparison.Ordinal);
+    }
+
+    private static PlanStep ToPlanStep(JournaledOperationStep step)
+        => new(step.Kind, step.SourcePath, step.DestinationPath)
+        {
+            ExpectedSourceSize = step.SourceSize,
+            ExpectedSourceLastWriteTicks = step.SourceLastWriteTicks,
+        };
+
+    private static bool IsConfiguredRoot(PluginConfiguration settings, string canonicalRoot)
+    {
+        var configuredRoots = new[] { settings.MoviesRootPath, settings.TvRootPath, settings.AnimeRootPath, settings.InboxRootPath };
+        return configuredRoots
+            .Select(PathValidator.Canonicalize)
+            .Any(root => root is not null && string.Equals(root, canonicalRoot, PathValidator.Comparison));
+    }
+
+    private static string TemporaryPath(string destination, Guid operationId, int sequence)
+        => destination + ".jumpstart-tmp-" + operationId.ToString("N") + "-" + sequence.ToString(CultureInfo.InvariantCulture);
 
     private static async Task VerifyFileAsync(string path, long expectedSize, string expectedHash, CancellationToken cancellationToken)
     {

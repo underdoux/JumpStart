@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using JumpStart.BackgroundJobs;
@@ -79,6 +81,45 @@ public sealed class SafeFileOperationServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ExecuteAsync_NotifiesJellyfinAndCompletesAfterDestinationIsFound()
+    {
+        var synchronizer = new FakeFileLibrarySynchronizer();
+        var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(new FakeFileOperationGateway(), librarySynchronizer: synchronizer);
+        var item = CreateItem(source, destination, includeSidecar: false);
+
+        var result = await service.ExecuteAsync(CreatePlan(root, item), item, approved: true, TestContext.Current.CancellationToken);
+
+        Assert.Equal(OperationState.Completed, result.State);
+        Assert.Equal(1, synchronizer.BeginCalls);
+        Assert.Equal(1, synchronizer.CompleteCalls);
+        Assert.Equal(destination, synchronizer.LastPrimaryDestination);
+        Assert.Contains(synchronizer.LastSteps, step => string.Equals(step.SourcePath, source, StringComparison.Ordinal));
+        var operation = await journal.GetAsync(result.OperationId, TestContext.Current.CancellationToken);
+        Assert.NotNull(operation);
+        Assert.Equal(OperationState.Completed, operation.State);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenJellyfinDoesNotFindDestination_RecordsSyncPendingForStartupRetry()
+    {
+        var synchronizer = new FakeFileLibrarySynchronizer(false, true);
+        var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(new FakeFileOperationGateway(), librarySynchronizer: synchronizer);
+        var item = CreateItem(source, destination, includeSidecar: false);
+
+        var result = await service.ExecuteAsync(CreatePlan(root, item), item, approved: true, TestContext.Current.CancellationToken);
+
+        Assert.Equal(OperationState.SyncPending, result.State);
+        Assert.Equal("video", await File.ReadAllTextAsync(destination, TestContext.Current.CancellationToken));
+        var recovery = new OperationRecoveryService(journal, service, NullLogger<OperationRecoveryService>.Instance);
+        await recovery.RetryPendingLibrarySynchronizationAsync(TestContext.Current.CancellationToken);
+
+        var operation = await journal.GetAsync(result.OperationId, TestContext.Current.CancellationToken);
+        Assert.NotNull(operation);
+        Assert.Equal(OperationState.Completed, operation.State);
+        Assert.Equal(2, synchronizer.CompleteCalls);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_WhenDestinationExists_DoesNotOverwriteOrStartJournal()
     {
         var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(new FakeFileOperationGateway());
@@ -140,7 +181,53 @@ public sealed class SafeFileOperationServiceTests : IDisposable
     {
         var root = _temp.Combine("movies");
         var source = Path.Combine(root, "inbox", "Arrival_final.mkv");
-        var gateway = new FakeFileOperationGateway(failOnMove: 3, forceCrossVolumeForMediaFiles: true, mutatePathOnFailure: source);
+        var gateway = new FakeFileOperationGateway(failOnMove: 3, forceCrossVolumeForMediaFiles: true, mutatePathOnFailure: source, mutationContent: "other");
+        var (service, _, _, destination, journal) = await CreateServiceWithJournalAsync(gateway);
+        var sidecar = Path.Combine(Path.GetDirectoryName(source)!, "Arrival.en.srt");
+        var sidecarDestination = Path.Combine(Path.GetDirectoryName(destination)!, "Arrival (2016).en.srt");
+        await File.WriteAllTextAsync(sidecar, "subtitle", TestContext.Current.CancellationToken);
+        var item = CreateItem(source, destination, includeSidecar: true, sidecar, sidecarDestination);
+
+        var result = await service.ExecuteAsync(CreatePlan(root, item), item, approved: true, TestContext.Current.CancellationToken);
+
+        Assert.Equal(OperationState.NeedsAttention, result.State);
+        Assert.Equal("other", await File.ReadAllTextAsync(source, TestContext.Current.CancellationToken));
+        Assert.Equal("video", await File.ReadAllTextAsync(destination, TestContext.Current.CancellationToken));
+        Assert.True(File.Exists(sidecar));
+        var operation = await journal.GetAsync(result.OperationId, TestContext.Current.CancellationToken);
+        Assert.NotNull(operation);
+        Assert.Equal(OperationState.NeedsAttention, operation.State);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenDestinationChangesBeforeRollback_LeavesItForAttention()
+    {
+        var root = _temp.Combine("movies");
+        var destination = Path.Combine(root, "organized", "Arrival (2016)", "Arrival (2016).mkv");
+        var gateway = new FakeFileOperationGateway(failOnMove: 2, mutatePathOnFailure: destination, mutationContent: "xxxxx");
+        var (service, _, source, _, journal) = await CreateServiceWithJournalAsync(gateway);
+        var sidecar = Path.Combine(Path.GetDirectoryName(source)!, "Arrival.en.srt");
+        var sidecarDestination = Path.Combine(Path.GetDirectoryName(destination)!, "Arrival (2016).en.srt");
+        await File.WriteAllTextAsync(sidecar, "subtitle", TestContext.Current.CancellationToken);
+        var item = CreateItem(source, destination, includeSidecar: true, sidecar, sidecarDestination);
+
+        var result = await service.ExecuteAsync(CreatePlan(root, item), item, approved: true, TestContext.Current.CancellationToken);
+
+        Assert.Equal(OperationState.NeedsAttention, result.State);
+        Assert.False(File.Exists(source));
+        Assert.Equal("xxxxx", await File.ReadAllTextAsync(destination, TestContext.Current.CancellationToken));
+        Assert.True(File.Exists(sidecar));
+        var operation = await journal.GetAsync(result.OperationId, TestContext.Current.CancellationToken);
+        Assert.NotNull(operation);
+        Assert.Equal(OperationState.NeedsAttention, operation.State);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenOriginalPathBecomesOccupied_RefusesRollbackWithoutOverwrite()
+    {
+        var root = _temp.Combine("movies");
+        var source = Path.Combine(root, "inbox", "Arrival_final.mkv");
+        var gateway = new FakeFileOperationGateway(failOnMove: 2, createPathOnFailure: source);
         var (service, _, _, destination, journal) = await CreateServiceWithJournalAsync(gateway);
         var sidecar = Path.Combine(Path.GetDirectoryName(source)!, "Arrival.en.srt");
         var sidecarDestination = Path.Combine(Path.GetDirectoryName(destination)!, "Arrival (2016).en.srt");
@@ -187,12 +274,14 @@ public sealed class SafeFileOperationServiceTests : IDisposable
     [Fact]
     public async Task RecoveryService_MarksInterruptedOperationForAttention_WithoutChangingFiles()
     {
-        var (_, root, source, destination, journal) = await CreateServiceWithJournalAsync(new FakeFileOperationGateway());
+        var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(new FakeFileOperationGateway());
         var item = CreateItem(source, destination, includeSidecar: false);
         var operationId = Guid.NewGuid();
+        var fingerprint = await GetFingerprintAsync(source);
         await journal.BeginAsync(operationId, root, item.Steps, TestContext.Current.CancellationToken);
-        await journal.UpdateStepAsync(operationId, 1, OperationStepState.Started, 5, null, "ABCD", false, false, TestContext.Current.CancellationToken);
-        var recovery = new OperationRecoveryService(journal, NullLogger<OperationRecoveryService>.Instance);
+        await journal.UpdateStepAsync(operationId, 1, OperationStepState.Started, fingerprint.Size, fingerprint.LastWriteTicks, fingerprint.Sha256, false, false, TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(source, "changed source", TestContext.Current.CancellationToken);
+        var recovery = new OperationRecoveryService(journal, service, NullLogger<OperationRecoveryService>.Instance);
 
         await recovery.RecoverInterruptedAsync(TestContext.Current.CancellationToken);
 
@@ -200,6 +289,436 @@ public sealed class SafeFileOperationServiceTests : IDisposable
         Assert.NotNull(operation);
         Assert.Equal(OperationState.NeedsAttention, operation.State);
         Assert.Equal(OperationStepState.Started, operation.Steps[1].State);
+        Assert.Equal("changed source", await File.ReadAllTextAsync(source, TestContext.Current.CancellationToken));
+        Assert.False(File.Exists(destination));
+    }
+
+    [Fact]
+    public async Task RecoveryService_CrashAfterJournalBeginLeavesFilesAndReconcilesTheOperation()
+    {
+        var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(
+            new FakeFileOperationGateway(),
+            journalDecorator: inner => new FaultingOperationJournal(inner, crashAfterBegin: true));
+        var item = CreateItem(source, destination, includeSidecar: false);
+
+        await Assert.ThrowsAsync<SimulatedProcessCrashException>(() => service.ExecuteAsync(CreatePlan(root, item), item, approved: true, TestContext.Current.CancellationToken));
+
+        var operationId = Assert.Single(await journal.GetInProgressIdsAsync(TestContext.Current.CancellationToken));
+        var recovery = new OperationRecoveryService(journal, service, NullLogger<OperationRecoveryService>.Instance);
+        await recovery.RecoverInterruptedAsync(TestContext.Current.CancellationToken);
+
+        var operation = await journal.GetAsync(operationId, TestContext.Current.CancellationToken);
+        Assert.NotNull(operation);
+        Assert.Equal(OperationState.NeedsAttention, operation.State);
+        Assert.All(operation.Steps, step => Assert.Equal(OperationStepState.Pending, step.State));
+        Assert.Equal("video", await File.ReadAllTextAsync(source, TestContext.Current.CancellationToken));
+        Assert.False(File.Exists(destination));
+    }
+
+    [Fact]
+    public async Task RecoveryService_CrashAfterDestinationDirectoryCreationLeavesTheDirectoryUntouched()
+    {
+        var gateway = new FakeFileOperationGateway(crashAfterDirectoryCreate: true);
+        var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(gateway);
+        var item = CreateItem(source, destination, includeSidecar: false);
+
+        await Assert.ThrowsAsync<SimulatedProcessCrashException>(() => service.ExecuteAsync(CreatePlan(root, item), item, approved: true, TestContext.Current.CancellationToken));
+
+        var operationId = Assert.Single(await journal.GetInProgressIdsAsync(TestContext.Current.CancellationToken));
+        var recovery = new OperationRecoveryService(journal, service, NullLogger<OperationRecoveryService>.Instance);
+        await recovery.RecoverInterruptedAsync(TestContext.Current.CancellationToken);
+
+        var operation = await journal.GetAsync(operationId, TestContext.Current.CancellationToken);
+        Assert.NotNull(operation);
+        Assert.Equal(OperationState.NeedsAttention, operation.State);
+        Assert.Equal(OperationStepState.Started, operation.Steps[0].State);
+        Assert.True(Directory.Exists(Path.GetDirectoryName(destination)));
+        Assert.Equal("video", await File.ReadAllTextAsync(source, TestContext.Current.CancellationToken));
+        Assert.False(File.Exists(destination));
+    }
+
+    [Fact]
+    public async Task RecoveryService_CrashAfterDirectoryStepJournalCommitLeavesTheCreatedDirectory()
+    {
+        var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(
+            new FakeFileOperationGateway(),
+            journalDecorator: inner => new FaultingOperationJournal(inner, stepSequence: 0, stepState: OperationStepState.Done));
+        var item = CreateItem(source, destination, includeSidecar: false);
+
+        await Assert.ThrowsAsync<SimulatedProcessCrashException>(() => service.ExecuteAsync(CreatePlan(root, item), item, approved: true, TestContext.Current.CancellationToken));
+
+        var operationId = Assert.Single(await journal.GetInProgressIdsAsync(TestContext.Current.CancellationToken));
+        var recovery = new OperationRecoveryService(journal, service, NullLogger<OperationRecoveryService>.Instance);
+        await recovery.RecoverInterruptedAsync(TestContext.Current.CancellationToken);
+
+        var operation = await journal.GetAsync(operationId, TestContext.Current.CancellationToken);
+        Assert.NotNull(operation);
+        Assert.Equal(OperationState.NeedsAttention, operation.State);
+        Assert.Equal(OperationStepState.Done, operation.Steps[0].State);
+        Assert.True(Directory.Exists(Path.GetDirectoryName(destination)));
+        Assert.Equal("video", await File.ReadAllTextAsync(source, TestContext.Current.CancellationToken));
+        Assert.False(File.Exists(destination));
+    }
+
+    [Fact]
+    public async Task RecoveryService_CrashAfterMoveIntentCommitMarksTheUnappliedMoveFailed()
+    {
+        var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(
+            new FakeFileOperationGateway(),
+            journalDecorator: inner => new FaultingOperationJournal(inner, stepSequence: 1, stepState: OperationStepState.Started));
+        var item = CreateItem(source, destination, includeSidecar: false);
+
+        await Assert.ThrowsAsync<SimulatedProcessCrashException>(() => service.ExecuteAsync(CreatePlan(root, item), item, approved: true, TestContext.Current.CancellationToken));
+
+        var operationId = Assert.Single(await journal.GetInProgressIdsAsync(TestContext.Current.CancellationToken));
+        var recovery = new OperationRecoveryService(journal, service, NullLogger<OperationRecoveryService>.Instance);
+        await recovery.RecoverInterruptedAsync(TestContext.Current.CancellationToken);
+
+        var operation = await journal.GetAsync(operationId, TestContext.Current.CancellationToken);
+        Assert.NotNull(operation);
+        Assert.Equal(OperationState.NeedsAttention, operation.State);
+        Assert.Equal(OperationStepState.Failed, operation.Steps[1].State);
+        Assert.Equal("video", await File.ReadAllTextAsync(source, TestContext.Current.CancellationToken));
+        Assert.False(File.Exists(destination));
+    }
+
+    [Fact]
+    public async Task RecoveryService_CrashAfterCompletedMoveJournalCommitPreservesThePublishedFile()
+    {
+        var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(
+            new FakeFileOperationGateway(),
+            journalDecorator: inner => new FaultingOperationJournal(inner, stepSequence: 1, stepState: OperationStepState.Done));
+        var item = CreateItem(source, destination, includeSidecar: false);
+
+        await Assert.ThrowsAsync<SimulatedProcessCrashException>(() => service.ExecuteAsync(CreatePlan(root, item), item, approved: true, TestContext.Current.CancellationToken));
+
+        var operationId = Assert.Single(await journal.GetInProgressIdsAsync(TestContext.Current.CancellationToken));
+        var recovery = new OperationRecoveryService(journal, service, NullLogger<OperationRecoveryService>.Instance);
+        await recovery.RecoverInterruptedAsync(TestContext.Current.CancellationToken);
+
+        var operation = await journal.GetAsync(operationId, TestContext.Current.CancellationToken);
+        Assert.NotNull(operation);
+        Assert.Equal(OperationState.NeedsAttention, operation.State);
+        Assert.Equal(OperationStepState.Done, operation.Steps[1].State);
+        Assert.False(File.Exists(source));
+        Assert.Equal("video", await File.ReadAllTextAsync(destination, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task RecoveryService_CrashAfterDestinationVerificationReconcilesTheStartedMove()
+    {
+        var gateway = new FakeFileOperationGateway(crashAfterVerificationNumber: 1);
+        var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(gateway);
+        var item = CreateItem(source, destination, includeSidecar: false);
+
+        await Assert.ThrowsAsync<SimulatedProcessCrashException>(() => service.ExecuteAsync(CreatePlan(root, item), item, approved: true, TestContext.Current.CancellationToken));
+
+        var operationId = Assert.Single(await journal.GetInProgressIdsAsync(TestContext.Current.CancellationToken));
+        var recovery = new OperationRecoveryService(journal, service, NullLogger<OperationRecoveryService>.Instance);
+        await recovery.RecoverInterruptedAsync(TestContext.Current.CancellationToken);
+
+        var operation = await journal.GetAsync(operationId, TestContext.Current.CancellationToken);
+        Assert.NotNull(operation);
+        Assert.Equal(OperationState.NeedsAttention, operation.State);
+        Assert.Equal(OperationStepState.Done, operation.Steps[1].State);
+        Assert.False(File.Exists(source));
+        Assert.Equal("video", await File.ReadAllTextAsync(destination, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task RecoveryService_CrashAfterStagingVerificationLeavesTheTemporaryCopyUntouched()
+    {
+        var gateway = new FakeFileOperationGateway(forceCrossVolumeForMediaFiles: true, crashOnTemporaryVerification: true);
+        var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(gateway);
+        var item = CreateItem(source, destination, includeSidecar: false);
+
+        await Assert.ThrowsAsync<SimulatedProcessCrashException>(() => service.ExecuteAsync(CreatePlan(root, item), item, approved: true, TestContext.Current.CancellationToken));
+
+        var operationId = Assert.Single(await journal.GetInProgressIdsAsync(TestContext.Current.CancellationToken));
+        var temporaryPath = destination + ".jumpstart-tmp-" + operationId.ToString("N") + "-1";
+        var recovery = new OperationRecoveryService(journal, service, NullLogger<OperationRecoveryService>.Instance);
+        await recovery.RecoverInterruptedAsync(TestContext.Current.CancellationToken);
+
+        var operation = await journal.GetAsync(operationId, TestContext.Current.CancellationToken);
+        Assert.NotNull(operation);
+        Assert.Equal(OperationState.NeedsAttention, operation.State);
+        Assert.Equal(OperationStepState.Started, operation.Steps[1].State);
+        Assert.True(File.Exists(temporaryPath));
+        Assert.Equal("video", await File.ReadAllTextAsync(temporaryPath, TestContext.Current.CancellationToken));
+        Assert.Equal("video", await File.ReadAllTextAsync(source, TestContext.Current.CancellationToken));
+        Assert.False(File.Exists(destination));
+    }
+
+    [Fact]
+    public async Task RecoveryService_CrashAfterSyncPendingJournalCommitRetriesOnlyJellyfinSynchronization()
+    {
+        var synchronizer = new FakeFileLibrarySynchronizer();
+        var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(
+            new FakeFileOperationGateway(),
+            librarySynchronizer: synchronizer,
+            journalDecorator: inner => new FaultingOperationJournal(inner, operationState: OperationState.SyncPending));
+        var item = CreateItem(source, destination, includeSidecar: false);
+
+        await Assert.ThrowsAsync<SimulatedProcessCrashException>(() => service.ExecuteAsync(CreatePlan(root, item), item, approved: true, TestContext.Current.CancellationToken));
+
+        var operationId = Assert.Single(await journal.GetSyncPendingIdsAsync(TestContext.Current.CancellationToken));
+        var recovery = new OperationRecoveryService(journal, service, NullLogger<OperationRecoveryService>.Instance);
+        await recovery.RetryPendingLibrarySynchronizationAsync(TestContext.Current.CancellationToken);
+
+        var operation = await journal.GetAsync(operationId, TestContext.Current.CancellationToken);
+        Assert.NotNull(operation);
+        Assert.Equal(OperationState.Completed, operation.State);
+        Assert.False(File.Exists(source));
+        Assert.Equal("video", await File.ReadAllTextAsync(destination, TestContext.Current.CancellationToken));
+        Assert.Equal(1, synchronizer.CompleteCalls);
+    }
+
+    [Fact]
+    public async Task RecoveryService_CrashDuringRollbackLeavesRestoredFilesAndRequiresAttention()
+    {
+        var gateway = new FakeFileOperationGateway(failOnMove: 2, crashAfterSuccessfulMove: 3);
+        var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(gateway);
+        var sidecar = Path.Combine(Path.GetDirectoryName(source)!, "Arrival.en.srt");
+        var sidecarDestination = Path.Combine(Path.GetDirectoryName(destination)!, "Arrival (2016).en.srt");
+        await File.WriteAllTextAsync(sidecar, "subtitle", TestContext.Current.CancellationToken);
+        var item = CreateItem(source, destination, includeSidecar: true, sidecar, sidecarDestination);
+
+        await Assert.ThrowsAsync<SimulatedProcessCrashException>(() => service.ExecuteAsync(CreatePlan(root, item), item, approved: true, TestContext.Current.CancellationToken));
+
+        var operationId = Assert.Single(await journal.GetInProgressIdsAsync(TestContext.Current.CancellationToken));
+        var recovery = new OperationRecoveryService(journal, service, NullLogger<OperationRecoveryService>.Instance);
+        await recovery.RecoverInterruptedAsync(TestContext.Current.CancellationToken);
+
+        var operation = await journal.GetAsync(operationId, TestContext.Current.CancellationToken);
+        Assert.NotNull(operation);
+        Assert.Equal(OperationState.NeedsAttention, operation.State);
+        Assert.Equal(OperationStepState.Done, operation.Steps[1].State);
+        Assert.Equal("video", await File.ReadAllTextAsync(source, TestContext.Current.CancellationToken));
+        Assert.Equal("subtitle", await File.ReadAllTextAsync(sidecar, TestContext.Current.CancellationToken));
+        Assert.False(File.Exists(destination));
+        Assert.True(Directory.Exists(Path.GetDirectoryName(destination)));
+    }
+
+    [Fact]
+    public async Task RecoveryService_CrashAfterRollbackStepJournalCommitLeavesRestoredFilesForAttention()
+    {
+        var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(
+            new FakeFileOperationGateway(failOnMove: 2),
+            journalDecorator: inner => new FaultingOperationJournal(inner, stepSequence: 1, stepState: OperationStepState.Reverted));
+        var sidecar = Path.Combine(Path.GetDirectoryName(source)!, "Arrival.en.srt");
+        var sidecarDestination = Path.Combine(Path.GetDirectoryName(destination)!, "Arrival (2016).en.srt");
+        await File.WriteAllTextAsync(sidecar, "subtitle", TestContext.Current.CancellationToken);
+        var item = CreateItem(source, destination, includeSidecar: true, sidecar, sidecarDestination);
+
+        await Assert.ThrowsAsync<SimulatedProcessCrashException>(() => service.ExecuteAsync(CreatePlan(root, item), item, approved: true, TestContext.Current.CancellationToken));
+
+        var operationId = Assert.Single(await journal.GetInProgressIdsAsync(TestContext.Current.CancellationToken));
+        var recovery = new OperationRecoveryService(journal, service, NullLogger<OperationRecoveryService>.Instance);
+        await recovery.RecoverInterruptedAsync(TestContext.Current.CancellationToken);
+
+        var operation = await journal.GetAsync(operationId, TestContext.Current.CancellationToken);
+        Assert.NotNull(operation);
+        Assert.Equal(OperationState.NeedsAttention, operation.State);
+        Assert.Equal(OperationStepState.Reverted, operation.Steps[1].State);
+        Assert.Equal("video", await File.ReadAllTextAsync(source, TestContext.Current.CancellationToken));
+        Assert.Equal("subtitle", await File.ReadAllTextAsync(sidecar, TestContext.Current.CancellationToken));
+        Assert.False(File.Exists(destination));
+    }
+
+    [Fact]
+    public async Task RecoveryService_CrashAfterRolledBackOperationCommitPreservesTheFinalState()
+    {
+        var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(
+            new FakeFileOperationGateway(failOnMove: 2),
+            journalDecorator: inner => new FaultingOperationJournal(inner, operationState: OperationState.RolledBack));
+        var sidecar = Path.Combine(Path.GetDirectoryName(source)!, "Arrival.en.srt");
+        var sidecarDestination = Path.Combine(Path.GetDirectoryName(destination)!, "Arrival (2016).en.srt");
+        await File.WriteAllTextAsync(sidecar, "subtitle", TestContext.Current.CancellationToken);
+        var item = CreateItem(source, destination, includeSidecar: true, sidecar, sidecarDestination);
+
+        await Assert.ThrowsAsync<SimulatedProcessCrashException>(() => service.ExecuteAsync(CreatePlan(root, item), item, approved: true, TestContext.Current.CancellationToken));
+
+        var operationId = Assert.IsType<FaultingOperationJournal>(journal).OperationId;
+        Assert.NotNull(operationId);
+        var recovery = new OperationRecoveryService(journal, service, NullLogger<OperationRecoveryService>.Instance);
+        await recovery.RecoverInterruptedAsync(TestContext.Current.CancellationToken);
+
+        var operation = await journal.GetAsync(operationId.Value, TestContext.Current.CancellationToken);
+        Assert.NotNull(operation);
+        Assert.Equal(OperationState.RolledBack, operation.State);
+        Assert.Equal("video", await File.ReadAllTextAsync(source, TestContext.Current.CancellationToken));
+        Assert.Equal("subtitle", await File.ReadAllTextAsync(sidecar, TestContext.Current.CancellationToken));
+        Assert.False(Directory.Exists(Path.GetDirectoryName(destination)));
+    }
+
+    [Fact]
+    public async Task RecoveryService_CrashAfterRollbackVerificationLeavesFilesUntouchedForAttention()
+    {
+        var gateway = new FakeFileOperationGateway(failOnMove: 2, crashAfterVerificationNumber: 2);
+        var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(gateway);
+        var sidecar = Path.Combine(Path.GetDirectoryName(source)!, "Arrival.en.srt");
+        var sidecarDestination = Path.Combine(Path.GetDirectoryName(destination)!, "Arrival (2016).en.srt");
+        await File.WriteAllTextAsync(sidecar, "subtitle", TestContext.Current.CancellationToken);
+        var item = CreateItem(source, destination, includeSidecar: true, sidecar, sidecarDestination);
+
+        await Assert.ThrowsAsync<SimulatedProcessCrashException>(() => service.ExecuteAsync(CreatePlan(root, item), item, approved: true, TestContext.Current.CancellationToken));
+
+        var operationId = Assert.Single(await journal.GetInProgressIdsAsync(TestContext.Current.CancellationToken));
+        var recovery = new OperationRecoveryService(journal, service, NullLogger<OperationRecoveryService>.Instance);
+        await recovery.RecoverInterruptedAsync(TestContext.Current.CancellationToken);
+
+        var operation = await journal.GetAsync(operationId, TestContext.Current.CancellationToken);
+        Assert.NotNull(operation);
+        Assert.Equal(OperationState.NeedsAttention, operation.State);
+        Assert.Equal(OperationStepState.Done, operation.Steps[1].State);
+        Assert.False(File.Exists(source));
+        Assert.Equal("video", await File.ReadAllTextAsync(destination, TestContext.Current.CancellationToken));
+        Assert.Equal("subtitle", await File.ReadAllTextAsync(sidecar, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task RecoveryService_CrashAfterCompletedOperationCommitLeavesCompletedFilesAlone()
+    {
+        var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(
+            new FakeFileOperationGateway(),
+            journalDecorator: inner => new FaultingOperationJournal(inner, operationState: OperationState.Completed));
+        var item = CreateItem(source, destination, includeSidecar: false);
+
+        await Assert.ThrowsAsync<SimulatedProcessCrashException>(() => service.ExecuteAsync(CreatePlan(root, item), item, approved: true, TestContext.Current.CancellationToken));
+
+        var operationId = Assert.IsType<FaultingOperationJournal>(journal).OperationId;
+        Assert.NotNull(operationId);
+        var operation = await journal.GetAsync(operationId.Value, TestContext.Current.CancellationToken);
+        Assert.NotNull(operation);
+        Assert.Equal(OperationState.Completed, operation.State);
+        var recovery = new OperationRecoveryService(journal, service, NullLogger<OperationRecoveryService>.Instance);
+        await recovery.RecoverInterruptedAsync(TestContext.Current.CancellationToken);
+
+        var unchanged = await journal.GetAsync(operation.Id, TestContext.Current.CancellationToken);
+        Assert.NotNull(unchanged);
+        Assert.Equal(OperationState.Completed, unchanged.State);
+        Assert.False(File.Exists(source));
+        Assert.Equal("video", await File.ReadAllTextAsync(destination, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task RecoveryService_ReconcilesMoveThatCompletedBeforeJournalUpdate()
+    {
+        var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(new FakeFileOperationGateway());
+        var item = CreateItem(source, destination, includeSidecar: false);
+        var operationId = Guid.NewGuid();
+        var fingerprint = await GetFingerprintAsync(source);
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        await journal.BeginAsync(operationId, root, item.Steps, TestContext.Current.CancellationToken);
+        await journal.UpdateStepAsync(operationId, 0, OperationStepState.Done, null, null, null, false, true, TestContext.Current.CancellationToken);
+        await journal.UpdateStepAsync(operationId, 1, OperationStepState.Started, fingerprint.Size, fingerprint.LastWriteTicks, fingerprint.Sha256, false, false, TestContext.Current.CancellationToken);
+        File.Move(source, destination, overwrite: false);
+        var recovery = new OperationRecoveryService(journal, service, NullLogger<OperationRecoveryService>.Instance);
+
+        await recovery.RecoverInterruptedAsync(TestContext.Current.CancellationToken);
+
+        var operation = await journal.GetAsync(operationId, TestContext.Current.CancellationToken);
+        Assert.NotNull(operation);
+        Assert.Equal(OperationState.NeedsAttention, operation.State);
+        Assert.Equal(OperationStepState.Done, operation.Steps[1].State);
+        Assert.False(operation.Steps[1].SourceRetained);
+        Assert.False(File.Exists(source));
+        Assert.Equal("video", await File.ReadAllTextAsync(destination, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task RecoveryService_ReconcilesMoveAfterSimulatedCrashBetweenMoveAndJournalUpdate()
+    {
+        var gateway = new FakeFileOperationGateway(crashAfterSuccessfulMove: 1);
+        var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(gateway);
+        var item = CreateItem(source, destination, includeSidecar: false);
+        var recovery = new OperationRecoveryService(journal, service, NullLogger<OperationRecoveryService>.Instance);
+
+        await Assert.ThrowsAsync<SimulatedProcessCrashException>(() => service.ExecuteAsync(CreatePlan(root, item), item, approved: true, TestContext.Current.CancellationToken));
+
+        var interrupted = await journal.GetInProgressIdsAsync(TestContext.Current.CancellationToken);
+        var operationId = Assert.Single(interrupted);
+        await recovery.RecoverInterruptedAsync(TestContext.Current.CancellationToken);
+
+        var operation = await journal.GetAsync(operationId, TestContext.Current.CancellationToken);
+        Assert.NotNull(operation);
+        Assert.Equal(OperationState.NeedsAttention, operation.State);
+        Assert.Equal(OperationStepState.Done, operation.Steps[1].State);
+        Assert.False(File.Exists(source));
+        Assert.Equal("video", await File.ReadAllTextAsync(destination, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task RecoveryService_ReconcilesPublishedCrossVolumeCopyAndRetainsBothFiles()
+    {
+        var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(new FakeFileOperationGateway());
+        var item = CreateItem(source, destination, includeSidecar: false);
+        var operationId = Guid.NewGuid();
+        var fingerprint = await GetFingerprintAsync(source);
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        await File.WriteAllTextAsync(destination, "video", TestContext.Current.CancellationToken);
+        File.SetLastWriteTimeUtc(destination, new FileInfo(source).LastWriteTimeUtc);
+        await journal.BeginAsync(operationId, root, item.Steps, TestContext.Current.CancellationToken);
+        await journal.UpdateStepAsync(operationId, 0, OperationStepState.Done, null, null, null, false, true, TestContext.Current.CancellationToken);
+        await journal.UpdateStepAsync(operationId, 1, OperationStepState.Started, fingerprint.Size, fingerprint.LastWriteTicks, fingerprint.Sha256, false, false, TestContext.Current.CancellationToken);
+        var recovery = new OperationRecoveryService(journal, service, NullLogger<OperationRecoveryService>.Instance);
+
+        await recovery.RecoverInterruptedAsync(TestContext.Current.CancellationToken);
+
+        var operation = await journal.GetAsync(operationId, TestContext.Current.CancellationToken);
+        Assert.NotNull(operation);
+        Assert.Equal(OperationState.NeedsAttention, operation.State);
+        Assert.Equal(OperationStepState.Done, operation.Steps[1].State);
+        Assert.True(operation.Steps[1].SourceRetained);
+        Assert.Equal("video", await File.ReadAllTextAsync(source, TestContext.Current.CancellationToken));
+        Assert.Equal("video", await File.ReadAllTextAsync(destination, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task RecoveryService_ReconcilesPublishedCopyAfterSimulatedCrashBeforeJournalUpdate()
+    {
+        var gateway = new FakeFileOperationGateway(forceCrossVolumeForMediaFiles: true, crashAfterSuccessfulMove: 2);
+        var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(gateway);
+        var item = CreateItem(source, destination, includeSidecar: false);
+        var recovery = new OperationRecoveryService(journal, service, NullLogger<OperationRecoveryService>.Instance);
+
+        await Assert.ThrowsAsync<SimulatedProcessCrashException>(() => service.ExecuteAsync(CreatePlan(root, item), item, approved: true, TestContext.Current.CancellationToken));
+
+        var operationId = Assert.Single(await journal.GetInProgressIdsAsync(TestContext.Current.CancellationToken));
+        await recovery.RecoverInterruptedAsync(TestContext.Current.CancellationToken);
+
+        var operation = await journal.GetAsync(operationId, TestContext.Current.CancellationToken);
+        Assert.NotNull(operation);
+        Assert.Equal(OperationState.NeedsAttention, operation.State);
+        Assert.Equal(OperationStepState.Done, operation.Steps[1].State);
+        Assert.True(operation.Steps[1].SourceRetained);
+        Assert.Equal("video", await File.ReadAllTextAsync(source, TestContext.Current.CancellationToken));
+        Assert.Equal("video", await File.ReadAllTextAsync(destination, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task RecoveryService_LeavesPartialTemporaryCopyAndStartedStepUntouched()
+    {
+        var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(new FakeFileOperationGateway());
+        var item = CreateItem(source, destination, includeSidecar: false);
+        var operationId = Guid.NewGuid();
+        var fingerprint = await GetFingerprintAsync(source);
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        var temporaryPath = destination + ".jumpstart-tmp-" + operationId.ToString("N") + "-1";
+        await File.WriteAllTextAsync(temporaryPath, "partial", TestContext.Current.CancellationToken);
+        await journal.BeginAsync(operationId, root, item.Steps, TestContext.Current.CancellationToken);
+        await journal.UpdateStepAsync(operationId, 0, OperationStepState.Done, null, null, null, false, true, TestContext.Current.CancellationToken);
+        await journal.UpdateStepAsync(operationId, 1, OperationStepState.Started, fingerprint.Size, fingerprint.LastWriteTicks, fingerprint.Sha256, false, false, TestContext.Current.CancellationToken);
+        var recovery = new OperationRecoveryService(journal, service, NullLogger<OperationRecoveryService>.Instance);
+
+        await recovery.RecoverInterruptedAsync(TestContext.Current.CancellationToken);
+
+        var operation = await journal.GetAsync(operationId, TestContext.Current.CancellationToken);
+        Assert.NotNull(operation);
+        Assert.Equal(OperationState.NeedsAttention, operation.State);
+        Assert.Equal(OperationStepState.Started, operation.Steps[1].State);
+        Assert.True(File.Exists(temporaryPath));
+        Assert.Equal("partial", await File.ReadAllTextAsync(temporaryPath, TestContext.Current.CancellationToken));
         Assert.True(File.Exists(source));
         Assert.False(File.Exists(destination));
     }
@@ -210,7 +729,11 @@ public sealed class SafeFileOperationServiceTests : IDisposable
         return (service, root, source, destination);
     }
 
-    private async Task<(SafeFileOperationService Service, string Root, string Source, string Destination, IOperationJournal Journal)> CreateServiceWithJournalAsync(FakeFileOperationGateway gateway, PluginConfiguration? configuration = null)
+    private async Task<(SafeFileOperationService Service, string Root, string Source, string Destination, IOperationJournal Journal)> CreateServiceWithJournalAsync(
+        FakeFileOperationGateway gateway,
+        PluginConfiguration? configuration = null,
+        IFileLibrarySynchronizer? librarySynchronizer = null,
+        Func<IOperationJournal, IOperationJournal>? journalDecorator = null)
     {
         var root = _temp.Combine("movies");
         var sourceFolder = Path.Combine(root, "inbox");
@@ -222,14 +745,24 @@ public sealed class SafeFileOperationServiceTests : IDisposable
         _database = CreateDatabase();
         await _database.InitializeAsync(TestContext.Current.CancellationToken);
         var journal = new SqliteOperationJournal(_database, TimeProvider.System);
+        var operationJournal = journalDecorator?.Invoke(journal) ?? journal;
         var settings = configuration ?? new PluginConfiguration { MoviesRootPath = root, DryRun = false };
-        var service = new SafeFileOperationService(journal, new FakeConfigurationAccessor(settings), gateway);
+        var service = librarySynchronizer is null
+            ? new SafeFileOperationService(operationJournal, new FakeConfigurationAccessor(settings), gateway)
+            : new SafeFileOperationService(operationJournal, new FakeConfigurationAccessor(settings), gateway, librarySynchronizer);
         _service = service;
-        return (service, root, source, destination, journal);
+        return (service, root, source, destination, operationJournal);
     }
 
     private JumpStartDatabase CreateDatabase()
         => new(_temp.Combine("data", "jumpstart.db"), SchemaMigrations.All, NullLogger.Instance, TimeProvider.System);
+
+    private static async Task<(long Size, long LastWriteTicks, string Sha256)> GetFingerprintAsync(string path)
+    {
+        var info = new FileInfo(path);
+        var bytes = await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken);
+        return (info.Length, info.LastWriteTimeUtc.Ticks, Convert.ToHexString(SHA256.HashData(bytes)));
+    }
 
     private static PlanItem CreateItem(string source, string destination, bool includeSidecar, string? sidecar = null, string? sidecarDestination = null)
     {
@@ -279,16 +812,57 @@ public sealed class SafeFileOperationServiceTests : IDisposable
 
     private sealed class FakeFileOperationGateway : IFileOperationGateway
     {
+        private readonly bool _crashAfterDirectoryCreate;
         private readonly int? _failOnMove;
         private readonly bool _forceCrossVolumeForMediaFiles;
         private readonly string? _mutatePathOnFailure;
+        private readonly string? _createPathOnFailure;
+        private readonly string _mutationContent;
+        private readonly int? _crashAfterSuccessfulMove;
+        private readonly int? _crashAfterVerificationNumber;
+        private readonly bool _crashOnTemporaryVerification;
         private int _moves;
+        private int _verifications;
 
-        public FakeFileOperationGateway(int? failOnMove = null, bool forceCrossVolumeForMediaFiles = false, string? mutatePathOnFailure = null)
+        public FakeFileOperationGateway(
+            int? failOnMove = null,
+            bool forceCrossVolumeForMediaFiles = false,
+            string? mutatePathOnFailure = null,
+            string? createPathOnFailure = null,
+            string mutationContent = "changed source",
+            int? crashAfterSuccessfulMove = null,
+            bool crashAfterDirectoryCreate = false,
+            int? crashAfterVerificationNumber = null,
+            bool crashOnTemporaryVerification = false)
         {
+            _crashAfterDirectoryCreate = crashAfterDirectoryCreate;
             _failOnMove = failOnMove;
             _forceCrossVolumeForMediaFiles = forceCrossVolumeForMediaFiles;
             _mutatePathOnFailure = mutatePathOnFailure;
+            _createPathOnFailure = createPathOnFailure;
+            _mutationContent = mutationContent;
+            _crashAfterSuccessfulMove = crashAfterSuccessfulMove;
+            _crashAfterVerificationNumber = crashAfterVerificationNumber;
+            _crashOnTemporaryVerification = crashOnTemporaryVerification;
+        }
+
+        public void CreateDirectory(string path)
+        {
+            Directory.CreateDirectory(path);
+            if (_crashAfterDirectoryCreate)
+            {
+                throw new SimulatedProcessCrashException();
+            }
+        }
+
+        public void AfterFileVerified(string path)
+        {
+            _verifications++;
+            if (_verifications == _crashAfterVerificationNumber
+                || (_crashOnTemporaryVerification && Path.GetFileName(path).Contains(".jumpstart-tmp-", StringComparison.Ordinal)))
+            {
+                throw new SimulatedProcessCrashException();
+            }
         }
 
         public void MoveFile(string sourcePath, string destinationPath)
@@ -298,7 +872,12 @@ public sealed class SafeFileOperationServiceTests : IDisposable
             {
                 if (_mutatePathOnFailure is not null)
                 {
-                    File.WriteAllText(_mutatePathOnFailure, "changed source");
+                    File.WriteAllText(_mutatePathOnFailure, _mutationContent);
+                }
+
+                if (_createPathOnFailure is not null)
+                {
+                    File.WriteAllText(_createPathOnFailure, _mutationContent);
                 }
 
                 throw new IOException("Injected filesystem failure.");
@@ -310,6 +889,126 @@ public sealed class SafeFileOperationServiceTests : IDisposable
             }
 
             File.Move(sourcePath, destinationPath, overwrite: false);
+            if (_moves == _crashAfterSuccessfulMove)
+            {
+                throw new SimulatedProcessCrashException();
+            }
+        }
+    }
+
+    private sealed class FaultingOperationJournal : IOperationJournal
+    {
+        private readonly IOperationJournal _inner;
+        private readonly bool _crashAfterBegin;
+        private readonly int? _stepSequence;
+        private readonly OperationStepState? _stepState;
+        private readonly OperationState? _operationState;
+        private bool _hasCrashed;
+
+        public FaultingOperationJournal(
+            IOperationJournal inner,
+            bool crashAfterBegin = false,
+            int? stepSequence = null,
+            OperationStepState? stepState = null,
+            OperationState? operationState = null)
+        {
+            _inner = inner;
+            _crashAfterBegin = crashAfterBegin;
+            _stepSequence = stepSequence;
+            _stepState = stepState;
+            _operationState = operationState;
+        }
+
+        public Guid? OperationId { get; private set; }
+
+        public async Task BeginAsync(Guid operationId, string rootPath, IReadOnlyList<PlanStep> steps, CancellationToken cancellationToken)
+        {
+            await _inner.BeginAsync(operationId, rootPath, steps, cancellationToken);
+            OperationId = operationId;
+            if (_crashAfterBegin)
+            {
+                Crash();
+            }
+        }
+
+        public async Task UpdateStepAsync(Guid operationId, int sequence, OperationStepState state, long? size, long? lastWriteTicks, string? sha256, bool sourceRetained, bool directoryCreated, CancellationToken cancellationToken)
+        {
+            await _inner.UpdateStepAsync(operationId, sequence, state, size, lastWriteTicks, sha256, sourceRetained, directoryCreated, cancellationToken);
+            if (sequence == _stepSequence && state == _stepState)
+            {
+                Crash();
+            }
+        }
+
+        public async Task UpdateOperationAsync(Guid operationId, OperationState state, string? errorMessage, CancellationToken cancellationToken)
+        {
+            await _inner.UpdateOperationAsync(operationId, state, errorMessage, cancellationToken);
+            if (state == _operationState)
+            {
+                Crash();
+            }
+        }
+
+        public Task<JournaledOperation?> GetAsync(Guid operationId, CancellationToken cancellationToken)
+            => _inner.GetAsync(operationId, cancellationToken);
+
+        public Task<IReadOnlyList<Guid>> GetInProgressIdsAsync(CancellationToken cancellationToken)
+            => _inner.GetInProgressIdsAsync(cancellationToken);
+
+        public Task<IReadOnlyList<Guid>> GetSyncPendingIdsAsync(CancellationToken cancellationToken)
+            => _inner.GetSyncPendingIdsAsync(cancellationToken);
+
+        private void Crash()
+        {
+            if (_hasCrashed)
+            {
+                return;
+            }
+
+            _hasCrashed = true;
+            throw new SimulatedProcessCrashException();
+        }
+    }
+
+    private sealed class FakeFileLibrarySynchronizer : IFileLibrarySynchronizer
+    {
+        private readonly Queue<bool> _results;
+
+        public FakeFileLibrarySynchronizer(params bool[] results)
+        {
+            _results = new Queue<bool>(results.Length == 0 ? new[] { true } : results);
+        }
+
+        public int BeginCalls { get; private set; }
+
+        public int CompleteCalls { get; private set; }
+
+        public string? LastPrimaryDestination { get; private set; }
+
+        public IReadOnlyList<PlanStep> LastSteps { get; private set; } = [];
+
+        public bool ReportChangeBeginning(IReadOnlyList<PlanStep> steps)
+        {
+            BeginCalls++;
+            LastSteps = steps;
+            return true;
+        }
+
+        public Task<bool> ReportChangeCompleteAsync(IReadOnlyList<PlanStep> steps, string? primaryDestination, CancellationToken cancellationToken)
+        {
+            CompleteCalls++;
+            LastSteps = steps;
+            LastPrimaryDestination = primaryDestination;
+            return Task.FromResult(_results.Count == 0 || _results.Dequeue());
+        }
+    }
+
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1032:Implement standard exception constructors", Justification = "This exception is only used to simulate process interruption in tests.")]
+    private sealed class SimulatedProcessCrashException : Exception
+    {
+        public SimulatedProcessCrashException()
+            : base("Injected process interruption.")
+        {
         }
     }
 }

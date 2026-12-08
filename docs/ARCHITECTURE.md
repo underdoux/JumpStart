@@ -11,9 +11,9 @@
 | Native metadata providers | ✅ Verified interfaces | `IRemoteMetadataProvider<,>` per item type, aggregating internally | Admin must place Jump Start first in fetcher order |
 | Field-level merge + provenance | ✅ | Inside the plugin; provenance in plugin DB | None significant |
 | Multi-provider ratings | ⚠️ Partial in Jellyfin UI | Plugin store + dashboard; Jellyfin shows 2 native fields | Platform limit, documented |
-| Rename + Move with journal/rollback | 🟡 partial | `SafeFileOperationService`, `SqliteOperationJournal`, startup recovery audit | Interrupted work is marked for manual inspection; sync and full crash recovery remain open |
-| Targeted library sync | ✅ Verified interfaces *(spike S5)* | `ILibraryMonitor` begin/complete with `refreshPath: true` | Behavior must be confirmed on a live server |
-| Watched-state preservation after move | ⚠️ Expected *(spike S6)* | Provider-ID-based user data keys | Fallback via `IUserDataManager` if needed |
+| Rename + Move with journal/rollback | 🟡 partial | `SafeFileOperationService`, `SqliteOperationJournal`, startup recovery audit | Interrupted work is marked for manual inspection; full crash recovery remains open |
+| Targeted library sync | 🟡 implemented, live check pending | `ILibraryMonitor` begin/complete, `ILibraryManager.FindByPath` polling | Behavior must be confirmed on a live server |
+| Watched-state preservation after move | ⚠️ unverified | `ILibraryManager.ReattachUserDataAsync` after destination discovery | Must be validated on a live move; `KeepSource` cross-volume behavior is separate |
 | Automatic mode | ✅ | Inbox watcher + `ItemAdded` + scheduled tasks | Partial downloads → multi-signal stability check |
 | Dashboard | ✅ *(spike S1, S2)* | Embedded HTML/JS pages + admin-only REST controllers | Must not restyle Jellyfin globally |
 | Secure credential storage | ⚠️ Limited | No Jellyfin secret store; write-only fields, redaction, optional encryption | Plaintext config on server disk if encryption unavailable |
@@ -296,7 +296,7 @@ Why SQLite and not JSON files: the operation journal needs atomic, durable state
 | 005 | **Single assembly** with architecture tests instead of multiple projects | Simple packaging; boundaries still enforced |
 | 006 | Reuse **Emby.Naming** parsers | Identification consistent with Jellyfin |
 | 007 | **Inbox model** preferred for automatic mode; in-library supported | Fewer duplicate/rediscovery issues |
-| 008 | **No path mutation of Jellyfin items**; sync via `ILibraryMonitor` targeted refresh | Relies on Jellyfin rediscovery; verified in spike S5/S6 |
+| 008 | **No path mutation of Jellyfin items**; sync via `ILibraryMonitor` targeted refresh | Live S5/S6 passed on Jellyfin 12.4 for an item with a shared TMDb ID; no-provider-ID and cross-volume watched-state behavior remain open |
 | 009 | Cross-volume: copy → verify SHA-256 → finalize; **source kept by default** | Safe by default; user opts in to source removal |
 | 010 | User-supplied API keys; no bundled keys | Extra setup step; no shared-key leakage or ToS breach |
 | 011 | Dashboard = embedded HTML/JS with Jellyfin's own components and CSS variables; no front-end build chain in 1.0 | Fewer dependencies; consistent look |

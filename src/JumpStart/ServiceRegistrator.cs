@@ -42,6 +42,7 @@ public class ServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<IProviderCache, SqliteProviderCache>();
         serviceCollection.AddSingleton<IEnrichmentStore, SqliteEnrichmentStore>();
         serviceCollection.AddHostedService<StartupService>();
+        serviceCollection.AddHostedService<LibrarySynchronizationRecoveryService>();
 
         AddHttpClients(serviceCollection);
         serviceCollection.AddSingleton<ProviderHttpClient>();
@@ -58,6 +59,7 @@ public class ServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<OrganizationPlanner>();
         serviceCollection.AddSingleton<IOperationJournal, SqliteOperationJournal>();
         serviceCollection.AddSingleton<IFileOperationGateway, PhysicalFileOperationGateway>();
+        serviceCollection.AddSingleton<IFileLibrarySynchronizer, JellyfinFileLibrarySynchronizer>();
         serviceCollection.AddSingleton<SafeFileOperationService>();
     }
 
