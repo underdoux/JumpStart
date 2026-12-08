@@ -2,7 +2,7 @@
 
 This document records the approved safety design and the current implementation boundary. Phase 5 creates read-only plans. Phase 6 now has an explicit-approval executor, SQLite write-ahead journal, same-volume moves, verified cross-volume copies that retain the source, rollback for completed steps, and a startup audit. Tests use temporary directories only.
 
-The implementation is still incomplete: startup recovery inspects fingerprints for interrupted moves but never resumes, rolls back, or changes media; every interrupted operation remains `NeedsAttention`; cross-volume source removal is refused; no Dashboard/API currently invokes execution; and permission/free-space probes, remaining crash-boundary cases, and operation history/rollback flows remain open. Live Jellyfin S5/S6 checks passed for a movie with a shared provider ID; items without a shared provider ID and cross-volume watched-state behavior remain limitations. The following sections describe the intended complete protocol; do not interpret unimplemented behavior as available.
+The implementation is still incomplete: startup recovery inspects fingerprints for interrupted moves but never resumes, rolls back, or changes media; every interrupted operation remains `NeedsAttention`; cross-volume source removal is refused; no Dashboard/API currently invokes execution; remaining crash-boundary cases and operation history/rollback flows remain open. Destination access is probed before journaling, and available space is checked before staging a detected cross-volume copy. Live Jellyfin S5/S6 checks passed for a movie with a shared provider ID; items without a shared provider ID and cross-volume watched-state behavior remain limitations. The following sections describe the intended complete protocol; do not interpret unimplemented behavior as available.
 
 ## 1. Invariants
 
@@ -68,7 +68,7 @@ For every path, before planning **and again** immediately before execution (the 
 3. Prefix comparison against the root **with a trailing separator** (so `/media/movies2` is not inside `/media/movies`). Case-insensitive on Windows, case-sensitive elsewhere.
 4. Reject the root itself as a move source or destination.
 5. Source files that are symlinks are skipped (reported) unless "follow symlinked files" is enabled.
-6. Check that the process can write to the destination folder (create-and-delete probe in a Jump Start-named temp file) before any step runs.
+6. Check that the process can write to the nearest existing destination folder (create-and-delete probe in a Jump Start-named temporary file) before the operation is journaled. For a cross-volume copy, check available destination bytes against the source size plus a 1% or 100 MB margin (whichever is larger) before creating its staging file; the check can still race with other writers, so copy and verification failures remain journaled and rolled back where safe.
 
 ## 5. Collision detection
 
@@ -175,13 +175,13 @@ Recovery never deletes anything except Jump Start's own `.jumpstart-tmp-*` files
 | Error | Behavior |
 |---|---|
 | `UnauthorizedAccessException` / `EACCES` | Step Failed; no retry; message names the folder and the Jellyfin process user |
-| Disk full (`ENOSPC`, `ERROR_DISK_FULL`) | Delete our tmp; Failed; free space required shown in UI |
+| Insufficient free space / disk full (`ENOSPC`, `ERROR_DISK_FULL`) | Check available bytes before cross-volume staging; if capacity changes during the copy, remove our partial temp file; fail and roll back where safe |
 | Network share timeout / `EIO` | Retry up to 3 times with backoff, then Failed + rollback |
 | Path too long | Planning error (never reaches execution) |
 | File locked / in use | Retry later via queue; after limit → Requires review |
 | Destination appeared during execution | Collision → rollback of completed steps |
 
-Before execution, the planner checks free space on the destination volume for cross-volume moves (file size + 1% + 100 MB margin).
+Before cross-volume staging, the executor checks available destination space for the file size plus a margin of 1% or 100 MB, whichever is larger.
 
 ## 11. Test obligations
 

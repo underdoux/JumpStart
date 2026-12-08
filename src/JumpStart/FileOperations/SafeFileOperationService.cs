@@ -19,6 +19,7 @@ namespace JumpStart.FileOperations;
 public sealed class SafeFileOperationService : IDisposable
 {
     private const int BufferSize = 1024 * 1024;
+    private const long MinimumCrossVolumeSpaceMargin = 100L * 1024 * 1024;
     private readonly IOperationJournal _journal;
     private readonly IPluginConfigurationAccessor _configuration;
     private readonly IFileOperationGateway _fileOperations;
@@ -274,6 +275,7 @@ public sealed class SafeFileOperationService : IDisposable
         }
 
         ValidateSteps(canonicalRoot, item.Steps);
+        PreflightDestinationAccess(canonicalRoot, item.Steps, cancellationToken);
         var operationId = Guid.NewGuid();
         await _journal.BeginAsync(operationId, canonicalRoot, item.Steps, cancellationToken).ConfigureAwait(false);
         var changeBeginningReported = _librarySynchronizer.ReportChangeBeginning(item.Steps);
@@ -404,7 +406,9 @@ public sealed class SafeFileOperationService : IDisposable
 
             var rolledBack = await RollBackAppliedAsync(operationId, canonicalRoot, applied).ConfigureAwait(false);
             finalState = rolledBack ? OperationState.RolledBack : OperationState.NeedsAttention;
-            finalMessage = "The operation failed. Completed steps were rolled back where the files still matched their journaled fingerprints.";
+            finalMessage = ex is InsufficientDestinationSpaceException
+                ? ex.Message
+                : "The operation failed. Completed steps were rolled back where the files still matched their journaled fingerprints.";
             await _journal.UpdateOperationAsync(operationId, finalState, finalMessage, CancellationToken.None).ConfigureAwait(false);
         }
 
@@ -505,6 +509,15 @@ public sealed class SafeFileOperationService : IDisposable
         if (File.Exists(temporaryPath) || Directory.Exists(temporaryPath))
         {
             throw new IOException("The operation's temporary destination already exists.");
+        }
+
+        var destinationDirectory = Path.GetDirectoryName(destination) ?? throw new IOException("The destination has no parent directory.");
+        var availableSpace = _fileOperations.GetAvailableFreeSpace(destinationDirectory);
+        var margin = Math.Max(expectedSize / 100, MinimumCrossVolumeSpaceMargin);
+        var requiredSpace = expectedSize > long.MaxValue - margin ? long.MaxValue : expectedSize + margin;
+        if (availableSpace < requiredSpace)
+        {
+            throw new InsufficientDestinationSpaceException(requiredSpace, availableSpace);
         }
 
         try
@@ -681,6 +694,44 @@ public sealed class SafeFileOperationService : IDisposable
         return missing;
     }
 
+    private void PreflightDestinationAccess(string root, IReadOnlyList<PlanStep> steps, CancellationToken cancellationToken)
+    {
+        var probedDirectories = new HashSet<string>(PathValidator.Comparer);
+        foreach (var step in steps)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var targetDirectory = Path.GetDirectoryName(step.DestinationPath);
+            if (targetDirectory is null)
+            {
+                throw new IOException("A destination path has no parent directory.");
+            }
+
+            var existingDirectory = targetDirectory;
+            while (!Directory.Exists(existingDirectory))
+            {
+                if (string.Equals(existingDirectory, root, PathValidator.Comparison)
+                    || PathValidator.CheckInside(root, existingDirectory) is not null)
+                {
+                    throw new UnauthorizedAccessException("The destination directory chain leaves the configured root or has no accessible parent.");
+                }
+
+                existingDirectory = Path.GetDirectoryName(existingDirectory)
+                    ?? throw new IOException("The destination has no existing parent directory to probe.");
+            }
+
+            if (PathValidator.CheckInside(root, existingDirectory) is not null
+                && !string.Equals(existingDirectory, root, PathValidator.Comparison))
+            {
+                throw new UnauthorizedAccessException("The destination probe directory is outside the configured root.");
+            }
+
+            if (probedDirectories.Add(existingDirectory))
+            {
+                _fileOperations.ProbeWriteAccess(existingDirectory);
+            }
+        }
+    }
+
     private static void ValidateSourceSnapshot(PlanStep step, FileInfo sourceInfo)
     {
         if ((step.ExpectedSourceSize is long expectedSize && sourceInfo.Length != expectedSize)
@@ -758,4 +809,13 @@ public sealed class SafeFileOperationService : IDisposable
         };
 
     private sealed record AppliedStep(int Sequence, PlanStep Step, bool SourceRetained, IReadOnlyList<string> CreatedDirectories);
+
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1032:Implement standard exception constructors", Justification = "This internal signal carries a user-safe preflight result from cross-volume staging.")]
+    private sealed class InsufficientDestinationSpaceException : IOException
+    {
+        public InsufficientDestinationSpaceException(long requiredBytes, long availableBytes)
+            : base(FormattableString.Invariant($"Insufficient free space for the cross-volume copy: {availableBytes} bytes available, {requiredBytes} bytes required."))
+        {
+        }
+    }
 }

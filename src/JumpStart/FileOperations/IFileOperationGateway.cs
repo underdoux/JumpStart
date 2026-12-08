@@ -13,6 +13,15 @@ internal interface IFileOperationGateway
     /// <param name="path">The verified file path.</param>
     void AfterFileVerified(string path);
 
+    /// <summary>Creates and removes a temporary file to verify write access to an existing destination directory.</summary>
+    /// <param name="directoryPath">The existing destination directory to probe.</param>
+    void ProbeWriteAccess(string directoryPath);
+
+    /// <summary>Gets the free bytes available to the current process on a destination volume.</summary>
+    /// <param name="directoryPath">An existing directory on the destination volume.</param>
+    /// <returns>The currently available byte count.</returns>
+    long GetAvailableFreeSpace(string directoryPath);
+
     /// <summary>Moves a file without overwrite. Throws <see cref="CrossDeviceFileMoveException"/> across volumes.</summary>
     /// <param name="sourcePath">The existing source file.</param>
     /// <param name="destinationPath">The destination path, which must not exist.</param>
