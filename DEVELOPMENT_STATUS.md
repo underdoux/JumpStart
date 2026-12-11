@@ -2,9 +2,10 @@
 
 > Read this file and inspect the source tree before continuing work in a new session. A feature counts as implemented only if its code and tests exist; documentation alone does not count.
 
-**Last updated:** 2026-12-08
+**Last updated:** 2026-12-12
 **Current phase:** Phase 6 — Safe Rename + Move → **in progress**
 **Next phase:** Close remaining crash-boundary gaps and operation history/rollback work; keep file execution off the Dashboard until those safety gaps are closed.
+**Latest on `main`:** PR #5 (preflight destination permissions and free space) merged 2026-12-08; Linux, Windows and latest-Jellyfin CI green.
 
 ## Project identity
 
@@ -16,7 +17,7 @@
 | Version | 0.1.0 (unreleased) |
 | Target | Jellyfin 12.x, compiled against 12.0.0, `targetAbi 12.0.0.0`, `net10.0` |
 | Repository | https://github.com/underdoux/JumpStart (**public** since 2026-12-07), default branch `main` |
-| Branches | `main` (Phases 1–5 and Phase 6 executor baseline; protected: pull request plus Linux and Windows CI checks required), `feature/filesystem-preflight` (current local work) |
+| Branches | `main` (Phases 1–5 and Phase 6 executor baseline; protected: pull request plus Linux and Windows CI checks required) |
 | Commit author | `underdoux <327508+underdoux@users.noreply.github.com>` only. On 2026-12-07 the history was rewritten (trees unchanged) and the repository recreated, so no personal e-mail address remains in any commit or ref |
 | License | GPL-3.0-or-later, copyright Ajie Wibowo |
 
@@ -114,6 +115,8 @@ The execution service is registered but has no Dashboard/API entry point yet. St
 
 ## Build status (local, 2026-12-08, after crash-boundary coverage)
 
+CI on `main` (commit `9d0f243`, PR #5 merge): Linux, Windows and latest-Jellyfin 12.x compatibility jobs all passed.
+
 - `dotnet build JumpStart.slnx -c Release --no-restore`: succeeded, 0 warnings, 0 errors (Jellyfin 12.0.0).
 - Compatibility build against Jellyfin 12.4.0: succeeded, 0 warnings in post-merge CI.
 - `dotnet format JumpStart.slnx --verify-no-changes --no-restore`: clean.
@@ -126,6 +129,7 @@ The execution service is registered but has no Dashboard/API entry point yet. St
 - GitHub Actions on the Phase 2 pull request (old repository): Linux 62 passed; Windows 61 passed + 1 skipped (Unix file-mode test, by design); latest Jellyfin (12.4.0) 61 passed.
 - Live spikes on Jellyfin 12.4.0: S1–S6 passed for the supported provider-ID case. The latest plugin build loaded and applied migration 2; the temporary sync probe was removed. A no-provider-ID control did not retain watched state. See [JELLYFIN_INTEGRATION.md §7](docs/JELLYFIN_INTEGRATION.md#7-phase-2-spike-verify-before-building-on-it).
 - PR #3 merged to `main`; its Ubuntu, Windows, and Jellyfin 12.x compatibility jobs passed. See [PR #3](https://github.com/underdoux/JumpStart/pull/3).
+- PR #4 (interrupted-operation reconciliation + Jellyfin sync) and PR #5 (destination permission and free-space preflight) merged to `main` on 2026-12-08; all CI jobs passed. See [PR #4](https://github.com/underdoux/JumpStart/pull/4), [PR #5](https://github.com/underdoux/JumpStart/pull/5).
 
 ## Architecture decisions
 
