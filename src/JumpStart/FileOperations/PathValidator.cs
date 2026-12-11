@@ -44,6 +44,7 @@ internal static class PathValidator
     /// <param name="root">The root.</param>
     /// <param name="path">The path to check.</param>
     /// <returns>Null if the path is safe to use; otherwise the reason it is not.</returns>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA3003:Review code for file path injection vulnerabilities", Justification = "CheckInside is the path trust boundary: it canonicalizes the input, confines it below a configured root, and resolves any existing links before its filesystem probes.")]
     public static string? CheckInside(string root, string path)
     {
         var canonicalRoot = Canonicalize(root);

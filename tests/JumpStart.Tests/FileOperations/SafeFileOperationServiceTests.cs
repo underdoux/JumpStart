@@ -1049,6 +1049,9 @@ public sealed class SafeFileOperationServiceTests : IDisposable
         public Task<IReadOnlyList<Guid>> GetSyncPendingIdsAsync(CancellationToken cancellationToken)
             => _inner.GetSyncPendingIdsAsync(cancellationToken);
 
+        public Task<IReadOnlyList<OperationHistoryEntry>> GetHistoryAsync(OperationHistoryQuery query, CancellationToken cancellationToken)
+            => _inner.GetHistoryAsync(query, cancellationToken);
+
         private void Crash()
         {
             if (_hasCrashed)

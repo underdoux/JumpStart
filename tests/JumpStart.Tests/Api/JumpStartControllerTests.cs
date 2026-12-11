@@ -6,12 +6,14 @@ using System.Threading.Tasks;
 using JumpStart.Api;
 using JumpStart.Configuration;
 using JumpStart.Core.Enums;
+using JumpStart.FileOperations;
 using JumpStart.Health;
 using JumpStart.Storage;
 using JumpStart.Tests.TestSupport;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace JumpStart.Tests.Api;
@@ -23,16 +25,25 @@ public sealed class JumpStartControllerTests : IDisposable
     private readonly TempDirectory _temp = new();
     private readonly FileSecretStore _secrets;
     private readonly PluginHealth _health = new();
+    private readonly JumpStartDatabase _database;
+    private readonly SqliteOperationJournal _journal;
+    private readonly SafeFileOperationService _fileOperations;
     private readonly JumpStartController _controller;
 
     public JumpStartControllerTests()
     {
         _secrets = new FileSecretStore(_temp.Combine("secrets.json"), new CapturingLogger<FileSecretStore>(), TimeProvider.System);
-        _controller = new JumpStartController(_health, new FakeDatabase(), _secrets, new FakeConfigurationAccessor());
+        _database = new JumpStartDatabase(_temp.Combine("data", "jumpstart.db"), SchemaMigrations.All, NullLogger<JumpStartDatabase>.Instance, TimeProvider.System);
+        _database.InitializeAsync(CancellationToken.None).GetAwaiter().GetResult();
+        _journal = new SqliteOperationJournal(_database, TimeProvider.System);
+        _fileOperations = new SafeFileOperationService(_journal, new FakeConfigurationAccessor(), new NoOpFileOperationGateway());
+        _controller = new JumpStartController(_health, _database, _secrets, new FakeConfigurationAccessor(), _journal, _fileOperations);
     }
 
     public void Dispose()
     {
+        _fileOperations.Dispose();
+        _database.Dispose();
         _secrets.Dispose();
         _temp.Dispose();
     }
@@ -99,14 +110,14 @@ public sealed class JumpStartControllerTests : IDisposable
         var health = _controller.GetHealth().Value!;
 
         Assert.Equal(DatabaseState.Ready, health.DatabaseState);
-        Assert.Equal(3, health.SchemaVersion);
+        Assert.Equal(SchemaMigrations.All.Count, health.SchemaVersion);
         Assert.True(health.DryRun);
         Assert.False(health.AutomaticOrganization);
     }
 
     private sealed class FakeDatabase : IJumpStartDatabase
     {
-        public int SchemaVersion => 3;
+        public int SchemaVersion => SchemaMigrations.All.Count;
 
         public Task InitializeAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
