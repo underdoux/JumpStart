@@ -102,6 +102,98 @@ public sealed class SafeFileOperationService : IDisposable
         }
     }
 
+    /// <summary>
+    /// Moves the files of a finished operation back to their original paths after verifying every destination
+    /// against its journaled fingerprint. Never overwrites: an occupied original path leaves the operation untouched.
+    /// </summary>
+    /// <param name="operationId">The journaled operation identifier.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The resulting operation state: <see cref="OperationState.RolledBack"/> on success, or
+    /// <see cref="OperationState.NeedsAttention"/> when a step could not be verified or reverted.</returns>
+    /// <exception cref="KeyNotFoundException">The operation does not exist.</exception>
+    /// <exception cref="InvalidOperationException">The operation is not in a rollback-eligible state, its root is no
+    /// longer configured, or approval is not currently enabled for manual organization.</exception>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA3003:Review code for file path injection vulnerabilities", Justification = "Every path comes from the internal write-ahead journal, is confined to a configured root, and is re-validated by ValidateStep before any filesystem access.")]
+    public async Task<OperationExecutionResult> RollbackCompletedOperationAsync(Guid operationId, CancellationToken cancellationToken)
+    {
+        await _singleWriter.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var settings = _configuration.Current;
+            var operation = await _journal.GetAsync(operationId, cancellationToken).ConfigureAwait(false)
+                ?? throw new KeyNotFoundException("The operation does not exist.");
+            if (operation.State is not (OperationState.Completed or OperationState.SyncPending))
+            {
+                throw new InvalidOperationException($"An operation in state {operation.State} cannot be rolled back.");
+            }
+
+            var root = PathValidator.Canonicalize(operation.RootPath);
+            if (root is null || !IsConfiguredRoot(settings, root))
+            {
+                throw new InvalidOperationException("The operation's root is no longer a configured root; inspect its files manually.");
+            }
+
+            if (!settings.EnableManualOrganization)
+            {
+                throw new InvalidOperationException("Manual organization is disabled.");
+            }
+
+            if (settings.DryRun)
+            {
+                throw new InvalidOperationException("Dry run is enabled; no filesystem changes are allowed.");
+            }
+
+            // Refuse when any journaled step still needs outcome reconciliation or attention.
+            if (operation.Steps.Any(step => step.State is OperationStepState.Started or OperationStepState.Pending or OperationStepState.Failed))
+            {
+                throw new InvalidOperationException("The operation has steps that were never verified; inspect its journal and files manually.");
+            }
+
+            var applied = new List<AppliedStep>();
+            foreach (var stepRecord in operation.Steps)
+            {
+                var step = ToPlanStep(stepRecord);
+                ValidateStep(root, step);
+                var destinationExists = step.Kind == PlanStepKind.MoveFile
+                    ? File.Exists(step.DestinationPath) || Directory.Exists(step.DestinationPath)
+                    : Directory.Exists(step.DestinationPath);
+                if (destinationExists)
+                {
+                    applied.Add(new AppliedStep(stepRecord.Sequence, step, stepRecord.SourceRetained, stepRecord.DirectoryCreated ? [step.DestinationPath] : []));
+                }
+                else if (stepRecord.DirectoryCreated && stepRecord.State == OperationStepState.Done)
+                {
+                    applied.Add(new AppliedStep(stepRecord.Sequence, step, false, [step.DestinationPath]));
+                }
+            }
+
+            var rolledBack = await RollBackAppliedAsync(operationId, root, applied).ConfigureAwait(false);
+            var finalState = rolledBack ? OperationState.RolledBack : OperationState.NeedsAttention;
+            var message = rolledBack
+                ? "The operation was rolled back after explicit approval; every file passed its fingerprint verification."
+                : "The rollback could not verify or revert every file. Nothing was overwritten; inspect the operation manually.";
+            await _journal.UpdateOperationAsync(operationId, finalState, message, cancellationToken).ConfigureAwait(false);
+
+            try
+            {
+                _ = await _librarySynchronizer.ReportChangeCompleteAsync(
+                    operation.Steps.Select(ToPlanStep).ToArray(),
+                    null,
+                    CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or OperationCanceledException)
+            {
+                // The rollback is already durable; Jellyfin's regular scan covers the restore.
+            }
+
+            return new OperationExecutionResult { OperationId = operationId, State = finalState, ErrorMessage = rolledBack ? null : message };
+        }
+        finally
+        {
+            _singleWriter.Release();
+        }
+    }
+
     internal async Task ReconcileInterruptedOperationAsync(Guid operationId, CancellationToken cancellationToken)
     {
         await _singleWriter.WaitAsync(cancellationToken).ConfigureAwait(false);

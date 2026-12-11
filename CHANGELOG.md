@@ -25,6 +25,8 @@ All notable changes to Jump Start are documented here. The format follows [Keep 
 - Safe Rename + Move executor: explicit-approval execution, SQLite write-ahead operation journal, same-volume moves, verified cross-volume copies that retain the source, SHA-256 verification, reverse-order rollback, and destination permission/space preflight (Phase 6, in progress).
 - Startup recovery audit that reconciles interrupted moves only when size, modification time and SHA-256 prove the outcome, marking everything else `NeedsAttention` without touching files.
 - Jellyfin library synchronization after moves: targeted refresh through `ILibraryMonitor`, `ReattachUserDataAsync` for watched state, and a background retry service for `SyncPending` operations.
+- Operation history API: `GET /JumpStart/Operations` (recent operations, newest first) and `GET /JumpStart/Operations/{id}` (detail with ordered steps), administrator-only.
+- Manual rollback of a finished operation: `POST /JumpStart/Operations/{id}/Rollback?approved=true` moves verified files back to their original paths, removes folders it created, and never overwrites an occupied original path.
 
 ### Notes
 

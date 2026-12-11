@@ -12,6 +12,7 @@ namespace JumpStart.Storage;
 /// <summary>SQLite write-ahead journal for filesystem operations.</summary>
 public sealed class SqliteOperationJournal : IOperationJournal
 {
+    private const int MaxHistoryLimit = 200;
     private readonly IJumpStartDatabase _database;
     private readonly TimeProvider _timeProvider;
 
@@ -221,6 +222,56 @@ public sealed class SqliteOperationJournal : IOperationJournal
         }
 
         return operationIds;
+    }
+
+    /// <inheritdoc />
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities", Justification = "All SQL strings are compile-time constants in this internal implementation.")]
+    public async Task<IReadOnlyList<OperationHistoryEntry>> GetHistoryAsync(OperationHistoryQuery query, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        var limit = Math.Clamp(query.Limit, 1, MaxHistoryLimit);
+        var offset = Math.Max(query.Offset, 0);
+        var connection = await _database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connectionDisposal = connection.ConfigureAwait(false);
+        var command = connection.CreateCommand();
+        await using var commandDisposal = command.ConfigureAwait(false);
+        command.CommandText =
+            """
+            SELECT o.operation_id, o.root_path, o.state, o.created_at, o.updated_at, o.error_message,
+                   (SELECT COUNT(*) FROM operation_steps s WHERE s.operation_id = o.operation_id) AS step_count,
+                   (SELECT COUNT(*) FROM operation_steps s WHERE s.operation_id = o.operation_id AND s.state IN ($done, $reverted)) AS finished_step_count
+            FROM operations o
+            ORDER BY o.created_at DESC, o.operation_id DESC
+            LIMIT $limit OFFSET $offset;
+            """;
+        command.Parameters.AddWithValue("$done", OperationStepState.Done.ToString());
+        command.Parameters.AddWithValue("$reverted", OperationStepState.Reverted.ToString());
+        command.Parameters.AddWithValue("$limit", limit);
+        command.Parameters.AddWithValue("$offset", offset);
+        var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        await using var readerDisposal = reader.ConfigureAwait(false);
+        var entries = new List<OperationHistoryEntry>();
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            if (!Guid.TryParseExact(reader.GetString(0), "N", out var operationId))
+            {
+                throw new InvalidOperationException("The operation journal contains an invalid operation identifier.");
+            }
+
+            entries.Add(new OperationHistoryEntry
+            {
+                Id = operationId,
+                RootPath = reader.GetString(1),
+                State = Parse<OperationState>(reader.GetString(2)),
+                CreatedAt = ParseTimestamp(reader.GetString(3)),
+                UpdatedAt = ParseTimestamp(reader.GetString(4)),
+                ErrorMessage = await reader.IsDBNullAsync(5, cancellationToken).ConfigureAwait(false) ? null : reader.GetString(5),
+                StepCount = reader.GetInt64(6) > int.MaxValue ? int.MaxValue : (int)reader.GetInt64(6),
+                FinishedStepCount = reader.GetInt64(7) > int.MaxValue ? int.MaxValue : (int)reader.GetInt64(7),
+            });
+        }
+
+        return entries;
     }
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities", Justification = "All SQL strings are compile-time constants in this internal implementation.")]

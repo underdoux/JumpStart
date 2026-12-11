@@ -54,4 +54,10 @@ public interface IOperationJournal
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The pending synchronization operation identifiers, oldest first.</returns>
     Task<IReadOnlyList<Guid>> GetSyncPendingIdsAsync(CancellationToken cancellationToken);
+
+    /// <summary>Gets the most recent operations for the history view, newest first.</summary>
+    /// <param name="query">Paging limits.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The operation summaries, newest first.</returns>
+    Task<IReadOnlyList<OperationHistoryEntry>> GetHistoryAsync(OperationHistoryQuery query, CancellationToken cancellationToken);
 }
