@@ -21,5 +21,11 @@ All notable changes to Jump Start are documented here. The format follows [Keep 
 - Provider cache with size limit, per-provider rate limiting, retries and health tracking; API keys never appear in logs.
 - Administrator-only API: `GET /JumpStart/Providers`, `POST /JumpStart/Providers/{source}/Test`, `GET /JumpStart/Items/{itemId}/Ratings`.
 - Dashboard sections for metadata settings and provider connection tests.
+- Read-only organizer: media scanner, filename/folder parsing, classification, and a destination planner for movies, series, episodes and anime (Phase 5).
+- Safe Rename + Move executor: explicit-approval execution, SQLite write-ahead operation journal, same-volume moves, verified cross-volume copies that retain the source, SHA-256 verification, reverse-order rollback, and destination permission/space preflight (Phase 6, in progress).
+- Startup recovery audit that reconciles interrupted moves only when size, modification time and SHA-256 prove the outcome, marking everything else `NeedsAttention` without touching files.
+- Jellyfin library synchronization after moves: targeted refresh through `ILibraryMonitor`, `ReattachUserDataAsync` for watched state, and a background retry service for `SyncPending` operations.
 
-Media organization is **not** implemented yet. The metadata engine has not yet been tested against the live TMDB and OMDb services with valid keys.
+### Notes
+
+- Media organization execution has **no Dashboard/API entry point yet**. The metadata engine has not yet been tested against the live TMDB and OMDb services with valid keys.

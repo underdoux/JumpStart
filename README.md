@@ -9,12 +9,33 @@
 
 **Jellyfin Metadata Enricher & Intelligent Media Organizer**
 
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+[![Platform](https://img.shields.io/badge/platform-Jellyfin%2012.x-00A4DC)](https://jellyfin.org)
+[![.NET](https://img.shields.io/badge/.NET-10-512BD4)](https://dotnet.microsoft.com)
+[![Version](https://img.shields.io/badge/version-0.1.0--alpha-orange)](CHANGELOG.md)
+[![Status](https://img.shields.io/badge/status-early%20development-red)](DEVELOPMENT_STATUS.md)
+[![CI](https://github.com/underdoux/JumpStart/actions/workflows/ci.yml/badge.svg)](https://github.com/underdoux/JumpStart/actions/workflows/ci.yml)
+[![Code style](https://img.shields.io/badge/code%20style-analyzers%20%2B%20StyleCop-blueviolet)](.editorconfig)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](docs/DEVELOPMENT.md)
+
 > ⚠️ **Early development.** Jump Start is not usable yet. Metadata enrichment and media organization are still being built. Do not install it on a server you rely on. Progress is tracked in [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
 
 Jump Start is a native plugin for [Jellyfin](https://jellyfin.org) 12.x. It is planned to combine two systems:
 
-- **Universal metadata enricher.** Field-level merging of metadata from TMDB, OMDb/IMDb, TheTVDB, Trakt, AniList and Fanart.tv, with per-field provenance and transparent multi-provider ratings.
-- **Intelligent media organizer.** Identifies movies, series, episodes and anime, then renames and moves files into a clean folder structure. Subtitles and sidecars move with their videos. Every operation has a dry run, needs approval, is journaled and can be rolled back.
+- **Universal metadata enricher.** Field-level merging of metadata from TMDB, OMDb/IMDb, TheTVDB, Trakt, AniList and Fanart.tv, with per-field provenance and transparent multi-provider ratings. *(Implemented for TMDB + OMDb; live smoke test with real keys pending.)*
+- **Intelligent media organizer.** Identifies movies, series, episodes and anime, then renames and moves files into a clean folder structure. Subtitles and sidecars move with their videos. Every operation has a dry run, needs approval, is journaled and can be rolled back. *(Planner and safe executor built; Dashboard entry point still open.)*
+
+## Current status
+
+| Phase | State |
+|---|---|
+| 1. Research & architecture | ✅ Done |
+| 2. Foundation | ✅ Done |
+| 3. Branding | ✅ Done |
+| 4. Metadata engine (TMDB + OMDb) | ✅ Done — live smoke test pending |
+| 5. Organizer foundation (planner) | ✅ Done |
+| 6. Safe Rename + Move | 🟡 In progress |
+| 7–12 | ⏳ Planned |
 
 ## Documentation
 
@@ -28,13 +49,25 @@ Jump Start is a native plugin for [Jellyfin](https://jellyfin.org) 12.x. It is p
 | [File operation safety](docs/FILE_OPERATION_SAFETY.md) | Dry run, collisions, journal, rollback, recovery |
 | [Development plan](docs/DEVELOPMENT_PLAN.md) | Roadmap, CI/CD, release process |
 | [Brand guidelines](docs/BRAND_GUIDELINES.md) | Logo files, colours, typography, usage rules |
+| [Development status](DEVELOPMENT_STATUS.md) | Phase progress, build/test results, open issues |
+| [Changelog](CHANGELOG.md) | Notable changes per release |
 
 ## Compatibility
 
 | Component | Version |
 |---|---|
-| Jellyfin Server | 12.x |
+| Jellyfin Server | 12.x (compiled against 12.0.0) |
 | .NET | 10 |
+
+## Building from source
+
+```bash
+dotnet restore JumpStart.slnx --locked-mode
+dotnet build JumpStart.slnx -c Release --no-restore
+dotnet test JumpStart.slnx -c Release --no-build
+```
+
+See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for the full guide, including the local Jellyfin test server.
 
 ## License
 
