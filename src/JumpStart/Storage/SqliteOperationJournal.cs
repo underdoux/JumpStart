@@ -181,8 +181,9 @@ public sealed class SqliteOperationJournal : IOperationJournal
         await using var connectionDisposal = connection.ConfigureAwait(false);
         var command = connection.CreateCommand();
         await using var commandDisposal = command.ConfigureAwait(false);
-        command.CommandText = "SELECT operation_id FROM operations WHERE state = $state ORDER BY created_at;";
-        command.Parameters.AddWithValue("$state", OperationState.Executing.ToString());
+        command.CommandText = "SELECT operation_id FROM operations WHERE state IN ($executing, $rollingBack) ORDER BY created_at;";
+        command.Parameters.AddWithValue("$executing", OperationState.Executing.ToString());
+        command.Parameters.AddWithValue("$rollingBack", OperationState.RollingBack.ToString());
         var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         await using var readerDisposal = reader.ConfigureAwait(false);
         var operationIds = new List<Guid>();

@@ -3,8 +3,8 @@
 > Read this file and inspect the source tree before continuing work in a new session. A feature counts as implemented only if its code and tests exist; documentation alone does not count.
 
 **Last updated:** 2026-12-12
-**Current phase:** Phase 6 — Safe Rename + Move → **in progress** (operation history + manual rollback API done; crash-boundary review remains)
-**Next phase:** Close remaining crash-boundary gaps; keep execution approval out of the Dashboard until the crash matrix is fully covered.
+**Current phase:** Phase 6 — Safe Rename + Move → **in progress** (history + rollback API done; interrupted-rollback reconciliation done; crash-boundary review continues)
+**Next phase:** Finish the crash-matrix review for the remaining executor boundaries; keep execution approval out of the Dashboard until the crash matrix is fully covered.
 **Latest on `main`:** PR #5 (preflight destination permissions and free space) merged 2026-12-08; Linux, Windows and latest-Jellyfin CI green.
 
 ## Project identity
@@ -112,10 +112,11 @@ The read-only planner and its current corpus are implemented. Same-media collisi
 | Jellyfin monitor notifications on affected file paths, targeted refresh, rediscovery polling, and `ReattachUserDataAsync`; unresolved refreshes persist as `SyncPending` and retry in a background service after startup | `FileOperations/JellyfinFileLibrarySynchronizer.cs`, `BackgroundJobs/LibrarySynchronizationRecoveryService.cs`, `Storage/` | ✅ 272 tests; ✅ live S5/S6 with a shared TMDb ID; watched state is not preserved by Jellyfin when the item has no shared provider ID |
 | Operation history: journal query, `GET /JumpStart/Operations` (newest first, paged) and `GET /JumpStart/Operations/{id}` (ordered steps), admin-only | `Storage/SqliteOperationJournal.cs`, `Api/JumpStartController.cs` | ✅ controller tests |
 | Manual rollback of a `Completed`/`SyncPending` operation via `POST /JumpStart/Operations/{id}/Rollback?approved=true`; every destination is verified against its journaled SHA-256, an occupied original path aborts without overwrite, empty created folders are removed, and the operation becomes `RolledBack` or `NeedsAttention` | `FileOperations/SafeFileOperationService.cs` | ✅ restore, occupied-original refusal, dry-run refusal, changed-root refusal, executing-state refusal, unknown-id tests |
+| Crash-safe manual rollback: the rollback intent (`RollingBack`) and each step's `Started` state are journaled before any file moves; startup recovery reconciles interrupted rollbacks from fingerprints only (proven outcomes recorded, ambiguous files untouched, operation stays `RollingBack`); an approved retry finishes the restore | `FileOperations/SafeFileOperationService.cs`, `BackgroundJobs/OperationRecoveryService.cs`, `Storage/` | ✅ simulated-crash tests: interrupted rollback, retry finishing the restore, changed-root refusal, sync-retry exclusion |
 
 The execution service's only filesystem entry points remain the internal executor path; the new rollback endpoint is the first API surface that can move files, and it requires `approved=true`, manual organization enabled, dry run off, a currently configured root, and fingerprint verification of every file. Startup recovery still reconciles only clearly proven move outcomes in the journal; it never resumes, rolls back, or changes files. Any interrupted operation remains `NeedsAttention`, and temp files or mismatched fingerprints stay untouched. A successful filesystem move is not rolled back when Jellyfin refresh fails; it remains `SyncPending` for a background retry after startup. Cross-volume source removal is not implemented, even when the setting requests it. Still open: review and fill remaining crash-boundary cases, and watched-state behavior for items without shared provider IDs. Phase 6 is not complete until these safety gaps are addressed.
 
-## Build status (local, 2026-12-12, after operation history and rollback)
+## Build status (local, 2026-12-12, after crash-safe rollback)
 
 CI on `main` (commit `9d0f243`, PR #5 merge): Linux, Windows and latest-Jellyfin 12.x compatibility jobs all passed.
 
@@ -125,7 +126,7 @@ CI on `main` (commit `9d0f243`, PR #5 merge): Linux, Windows and latest-Jellyfin
 
 ## Test results (local, 2026-12-12)
 
-- 272 passed, 0 failed, 0 skipped (Linux), including planner, scanner, parser/classification, configuration, executor, journal, rollback refusal, injected crashes across journal, directory, staging, publish, verification and rollback boundaries, partial-temp preservation, destination permission and free-space preflight, Jellyfin adapter, reattachment-failure handling, library-sync pending/retry, operation history endpoints, completed-operation rollback (restore, occupied-original refusal, dry-run refusal, changed-root refusal), and v1-to-v2 migration tests.
+- 276 passed, 0 failed, 0 skipped (Linux), including planner, scanner, parser/classification, configuration, executor, journal, rollback refusal, injected crashes across journal, directory, staging, publish, verification and rollback boundaries, partial-temp preservation, destination permission and free-space preflight, Jellyfin adapter, reattachment-failure handling, library-sync pending/retry, operation history endpoints, completed-operation rollback (restore, occupied-original refusal, dry-run refusal, changed-root refusal), interrupted-rollback reconciliation and approved retry, and v1-to-v2 migration tests.
 - Provider tests use **synthetic** fixtures written from the TMDB and OMDb API references (`tests/fixtures/providers/README.md`), not recorded responses. They will be compared with real responses during the live smoke test.
 - GitHub Actions on PR #1 (Phase 3): Linux 62 passed; Windows 61 passed + 1 skipped (Unix file-mode test, by design); latest Jellyfin (12.4.0) 61 passed.
 - GitHub Actions on the Phase 2 pull request (old repository): Linux 62 passed; Windows 61 passed + 1 skipped (Unix file-mode test, by design); latest Jellyfin (12.4.0) 61 passed.

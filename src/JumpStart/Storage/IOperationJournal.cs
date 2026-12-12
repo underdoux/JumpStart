@@ -45,7 +45,7 @@ public interface IOperationJournal
     /// <returns>The operation and steps, or null if it does not exist.</returns>
     Task<JournaledOperation?> GetAsync(Guid operationId, CancellationToken cancellationToken);
 
-    /// <summary>Gets identifiers for operations that were still executing when the process stopped.</summary>
+    /// <summary>Gets identifiers for operations that were still executing or rolling back when the process stopped.</summary>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The in-progress operation identifiers, oldest first.</returns>
     Task<IReadOnlyList<Guid>> GetInProgressIdsAsync(CancellationToken cancellationToken);
