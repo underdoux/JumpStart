@@ -1097,12 +1097,4 @@ public sealed class SafeFileOperationServiceTests : IDisposable
         }
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1032:Implement standard exception constructors", Justification = "This exception is only used to simulate process interruption in tests.")]
-    private sealed class SimulatedProcessCrashException : Exception
-    {
-        public SimulatedProcessCrashException()
-            : base("Injected process interruption.")
-        {
-        }
-    }
 }

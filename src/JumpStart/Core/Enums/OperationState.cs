@@ -20,4 +20,7 @@ public enum OperationState
 
     /// <summary>Filesystem work completed but Jellyfin has not confirmed the destination item yet.</summary>
     SyncPending = 5,
+
+    /// <summary>An approved manual rollback is in progress; files are being verified and moved back.</summary>
+    RollingBack = 6,
 }
