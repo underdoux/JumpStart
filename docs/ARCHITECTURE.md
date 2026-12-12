@@ -67,6 +67,7 @@ Organizer filesystem changes are orchestrated by `SafeFileOperationService`, wit
 | `MediaClassifier` | Movie / episode / special / extra / trailer / anime | Parser results, folder context, provider type |
 | `NamingTemplateEngine` | Parse, validate and render templates; sanitize | `FilenameSanitizer` |
 | `OrganizationPlanner` | Build `OrganizationPlan` (ordered steps, collisions) | Template engine, `CollisionDetector`, `SidecarManagementService` |
+| `OrganizationController` | Admin API: read-only planning and approved execution of plan items | `OrganizationPlanner`, `SafeFileOperationService`, `PlanRegistry` |
 | `SidecarManagementService` | Associate and rename sidecars with the video | Sidecar rules |
 | `SafeFileOperationService` | Execute explicitly approved plan items, verify, roll back completed steps, and roll back whole finished operations on explicit request | `IOperationJournal`, `IFileOperationGateway` |
 | `RecoveryService` | On startup, reconcile non-terminal journal entries | Journal, gateway |

@@ -19,7 +19,7 @@ using JumpStart.MediaOrganizer.Scanner;
 namespace JumpStart.MediaOrganizer.Planning;
 
 /// <summary>Builds a read-only organization plan from scanned files and verified metadata.</summary>
-internal sealed class OrganizationPlanner
+public class OrganizationPlanner
 {
     private readonly IMetadataEnricher _enricher;
     private readonly IPluginConfigurationAccessor _configuration;
@@ -27,6 +27,8 @@ internal sealed class OrganizationPlanner
     private readonly MediaNameParser _parser = new();
 
     /// <summary>Initializes a new instance of the <see cref="OrganizationPlanner"/> class.</summary>
+    /// <param name="enricher">The metadata enrichment engine.</param>
+    /// <param name="configuration">The current plugin settings.</param>
     public OrganizationPlanner(IMetadataEnricher enricher, IPluginConfigurationAccessor configuration)
     {
         _enricher = enricher ?? throw new ArgumentNullException(nameof(enricher));
@@ -34,8 +36,43 @@ internal sealed class OrganizationPlanner
         _scanner = new MediaScanner(_parser.Options);
     }
 
+    /// <summary>Plans a configured root using the saved naming templates and confidence threshold. Never touches files.</summary>
+    /// <param name="rootKind">The configured root to scan.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The read-only plan.</returns>
+    public virtual Task<OrganizationPlan> PlanConfiguredRootAsync(OrganizerRootKind rootKind, CancellationToken cancellationToken)
+    {
+        var configuration = _configuration.Current;
+        if (!configuration.EnableManualOrganization)
+        {
+            throw new InvalidOperationException("Manual organization is disabled in the plugin configuration.");
+        }
+
+        var root = rootKind switch
+        {
+            OrganizerRootKind.Movies => configuration.MoviesRootPath,
+            OrganizerRootKind.Tv => configuration.TvRootPath,
+            OrganizerRootKind.Anime => configuration.AnimeRootPath,
+            OrganizerRootKind.Inbox => configuration.InboxRootPath,
+            _ => throw new ArgumentOutOfRangeException(nameof(rootKind)),
+        };
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            throw new InvalidOperationException("The selected organizer root has not been configured.");
+        }
+
+        return PlanAsync(root, rootKind, configuration.MaxScanFiles, configuration.MinimumConfidence, configuration.GetNamingTemplateSet(), cancellationToken);
+    }
+
     /// <summary>Scans and plans a root. This method never creates, renames, moves, or deletes files.</summary>
-    public async Task<OrganizationPlan> PlanAsync(
+    /// <param name="root">The root to scan.</param>
+    /// <param name="rootKind">The root's configured kind.</param>
+    /// <param name="maxFiles">The scan limit.</param>
+    /// <param name="minimumConfidence">The identification threshold.</param>
+    /// <param name="templates">The naming templates.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The read-only plan.</returns>
+    internal async Task<OrganizationPlan> PlanAsync(
         string root,
         OrganizerRootKind rootKind,
         int maxFiles,
@@ -86,31 +123,6 @@ internal sealed class OrganizationPlanner
             Skipped = scan.Skipped,
             Truncated = scan.Truncated,
         };
-    }
-
-    /// <summary>Plans a configured root using the saved naming templates and confidence threshold.</summary>
-    public Task<OrganizationPlan> PlanConfiguredRootAsync(OrganizerRootKind rootKind, CancellationToken cancellationToken)
-    {
-        var configuration = _configuration.Current;
-        if (!configuration.EnableManualOrganization)
-        {
-            throw new InvalidOperationException("Manual organization is disabled in the plugin configuration.");
-        }
-
-        var root = rootKind switch
-        {
-            OrganizerRootKind.Movies => configuration.MoviesRootPath,
-            OrganizerRootKind.Tv => configuration.TvRootPath,
-            OrganizerRootKind.Anime => configuration.AnimeRootPath,
-            OrganizerRootKind.Inbox => configuration.InboxRootPath,
-            _ => throw new ArgumentOutOfRangeException(nameof(rootKind)),
-        };
-        if (string.IsNullOrWhiteSpace(root))
-        {
-            throw new InvalidOperationException("The selected organizer root has not been configured.");
-        }
-
-        return PlanAsync(root, rootKind, configuration.MaxScanFiles, configuration.MinimumConfidence, configuration.GetNamingTemplateSet(), cancellationToken);
     }
 
     private static PlanItem Basic(ScannedVideo video, MediaClass mediaClass, bool anime, PlanItemStatus status, string reason, int? confidence = null)

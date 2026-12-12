@@ -28,6 +28,7 @@ All notable changes to Jump Start are documented here. The format follows [Keep 
 - Operation history API: `GET /JumpStart/Operations` (recent operations, newest first) and `GET /JumpStart/Operations/{id}` (detail with ordered steps), administrator-only.
 - Manual rollback of a finished operation: `POST /JumpStart/Operations/{id}/Rollback?approved=true` moves verified files back to their original paths, removes folders it created, and never overwrites an occupied original path.
 - Crash-safe rollbacks: the rollback intent (`RollingBack` state) and each step's start are journaled before any file moves, startup recovery reconciles an interrupted rollback from fingerprints without touching ambiguous files, and a repeated approved call finishes the restore.
+- Organization API: `POST /JumpStart/Organization/{rootKind}/Plan` generates a read-only plan for a configured root, and `POST /JumpStart/Organization/Execute?planId=&sourcePath=&approved=true` executes one approved item through the journaled executor.
 
 ### Notes
 
