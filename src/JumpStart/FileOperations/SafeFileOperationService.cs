@@ -24,6 +24,7 @@ public sealed class SafeFileOperationService : IDisposable
     private readonly IPluginConfigurationAccessor _configuration;
     private readonly IFileOperationGateway _fileOperations;
     private readonly IFileLibrarySynchronizer _librarySynchronizer;
+    private readonly PlanRegistry _planRegistry;
     private readonly SemaphoreSlim _singleWriter = new(1, 1);
 
     /// <summary>Initializes a new instance of the <see cref="SafeFileOperationService"/> class.</summary>
@@ -36,16 +37,27 @@ public sealed class SafeFileOperationService : IDisposable
     }
 
     internal SafeFileOperationService(IOperationJournal journal, IPluginConfigurationAccessor configuration, IFileOperationGateway fileOperations)
-        : this(journal, configuration, fileOperations, new NoOpFileLibrarySynchronizer())
+        : this(journal, configuration, fileOperations, new NoOpFileLibrarySynchronizer(), new PlanRegistry())
+    {
+    }
+
+    internal SafeFileOperationService(IOperationJournal journal, IPluginConfigurationAccessor configuration, IFileOperationGateway fileOperations, PlanRegistry planRegistry)
+        : this(journal, configuration, fileOperations, new NoOpFileLibrarySynchronizer(), planRegistry)
     {
     }
 
     internal SafeFileOperationService(IOperationJournal journal, IPluginConfigurationAccessor configuration, IFileOperationGateway fileOperations, IFileLibrarySynchronizer librarySynchronizer)
+        : this(journal, configuration, fileOperations, librarySynchronizer, new PlanRegistry())
+    {
+    }
+
+    internal SafeFileOperationService(IOperationJournal journal, IPluginConfigurationAccessor configuration, IFileOperationGateway fileOperations, IFileLibrarySynchronizer librarySynchronizer, PlanRegistry planRegistry)
     {
         _journal = journal ?? throw new ArgumentNullException(nameof(journal));
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
         _fileOperations = fileOperations ?? throw new ArgumentNullException(nameof(fileOperations));
         _librarySynchronizer = librarySynchronizer ?? throw new ArgumentNullException(nameof(librarySynchronizer));
+        _planRegistry = planRegistry ?? throw new ArgumentNullException(nameof(planRegistry));
     }
 
     /// <inheritdoc />
@@ -100,6 +112,27 @@ public sealed class SafeFileOperationService : IDisposable
         {
             _singleWriter.Release();
         }
+    }
+
+    /// <summary>
+    /// Executes the item of a stored plan looked up by plan id and source path, after the same safety checks as
+    /// <see cref="ExecuteAsync"/>: explicit approval, manual organization enabled, dry run off, and a plan item
+    /// that is actionable. The plan itself is revalidated against the current configuration and filesystem.
+    /// </summary>
+    /// <param name="planId">The identifier of a recently generated plan.</param>
+    /// <param name="sourcePath">The item's source path inside that plan.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The operation result.</returns>
+    /// <exception cref="KeyNotFoundException">The plan or item is unknown (evicted or after a restart).</exception>
+    /// <exception cref="InvalidOperationException">Approval or safety conditions are not satisfied.</exception>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA3003:Review code for file path injection vulnerabilities", Justification = "The plan comes from the in-memory read-only registry; every path is re-validated against the configured root before any filesystem access.")]
+    public async Task<OperationExecutionResult> ExecutePlannedItemAsync(Guid planId, string sourcePath, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourcePath);
+        var plan = _planRegistry.Get(planId) ?? throw new KeyNotFoundException("The plan has expired; generate a new plan.");
+        var item = plan.Items.FirstOrDefault(candidate => string.Equals(candidate.SourcePath, sourcePath, StringComparison.Ordinal))
+            ?? throw new KeyNotFoundException("The item is not part of the stored plan.");
+        return await ExecuteAsync(plan, item, approved: true, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -593,6 +626,7 @@ public sealed class SafeFileOperationService : IDisposable
         return success;
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA3003:Review code for file path injection vulnerabilities", Justification = "Every plan path is re-validated against the configured root by ValidateSteps and PathValidator before any filesystem access.")]
     private async Task<OperationExecutionResult> ExecuteCoreAsync(OrganizationPlan plan, PlanItem item, PluginConfiguration settings, CancellationToken cancellationToken)
     {
         var root = ConfiguredRoot(settings, plan.RootKind);

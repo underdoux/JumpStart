@@ -1,0 +1,167 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net.Mime;
+using System.Threading;
+using System.Threading.Tasks;
+using JumpStart.Configuration;
+using JumpStart.Core.Enums;
+using JumpStart.Core.Interfaces;
+using JumpStart.Core.Models;
+using JumpStart.FileOperations;
+using JumpStart.MediaOrganizer.Planning;
+using MediaBrowser.Common.Api;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+
+namespace JumpStart.Api;
+
+/// <summary>
+/// Administrator-only API for planning and executing media organization.
+/// </summary>
+[ApiController]
+[Route("JumpStart")]
+[Authorize(Policy = Policies.RequiresElevation)]
+[Produces(MediaTypeNames.Application.Json)]
+public class OrganizationController : ControllerBase
+{
+    private readonly OrganizationPlanner _planner;
+    private readonly SafeFileOperationService _operations;
+    private readonly IPluginConfigurationAccessor _configuration;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="OrganizationController"/> class.
+    /// </summary>
+    /// <param name="planner">The read-only planner.</param>
+    /// <param name="operations">The safe file operation service.</param>
+    /// <param name="configuration">Configuration accessor.</param>
+    public OrganizationController(OrganizationPlanner planner, SafeFileOperationService operations, IPluginConfigurationAccessor configuration)
+    {
+        _planner = planner;
+        _operations = operations;
+        _configuration = configuration;
+    }
+
+    /// <summary>
+    /// Generates a read-only organization plan for a configured root. Never touches files.
+    /// </summary>
+    /// <param name="rootKind">The configured root to scan: Movies, Tv, Anime, or Inbox.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The plan, or a refusal reason.</returns>
+    [HttpPost("Organization/{rootKind}/Plan")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<OrganizationPlanResponse>> PlanRoot([FromRoute] string rootKind, CancellationToken cancellationToken)
+    {
+        if (!Enum.GetNames<OrganizerRootKind>().Contains(rootKind, StringComparer.OrdinalIgnoreCase)
+            || !Enum.TryParse(rootKind, ignoreCase: true, out OrganizerRootKind kind))
+        {
+            return BadRequest(new ProblemDetails { Title = "Unknown organizer root.", Detail = "Use Movies, Tv, Anime, or Inbox." });
+        }
+
+        try
+        {
+            var plan = await _planner.PlanConfiguredRootAsync(kind, cancellationToken).ConfigureAwait(false);
+            return ToResponse(plan);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new ProblemDetails { Title = "The plan cannot be generated.", Detail = ex.Message });
+        }
+        catch (DirectoryNotFoundException ex)
+        {
+            return BadRequest(new ProblemDetails { Title = "The configured root is not accessible.", Detail = ex.Message });
+        }
+    }
+
+    /// <summary>
+    /// Executes one approved plan item: creates folders, moves and renames the video and its sidecars,
+    /// journals every step, and synchronizes Jellyfin. Refuses when approval, manual organization,
+    /// dry run, or safety conditions are not satisfied.
+    /// </summary>
+    /// <param name="planId">The plan identifier the item belongs to.</param>
+    /// <param name="sourcePath">The item's source path inside that plan.</param>
+    /// <param name="approved">Must be true; execution never runs implicitly.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The operation result, or a refusal reason.</returns>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA3003:Review code for file path injection vulnerabilities", Justification = "The plan identifier selects an in-memory read-only plan; every path is re-validated against the configured root inside SafeFileOperationService.")]
+    [HttpPost("Organization/Execute")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<OperationExecutionResult>> ExecuteItem(
+        [FromQuery] Guid planId,
+        [FromQuery] string sourcePath,
+        [FromQuery] bool approved,
+        CancellationToken cancellationToken)
+    {
+        if (!approved)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Execution requires explicit approval.",
+                Detail = "Pass approved=true to confirm the move after reviewing the plan.",
+            });
+        }
+
+        try
+        {
+            var result = await _operations.ExecutePlannedItemAsync(planId, sourcePath, cancellationToken).ConfigureAwait(false);
+            return result;
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound();
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new ProblemDetails { Title = "The item cannot be executed.", Detail = ex.Message });
+        }
+        catch (IOException ex)
+        {
+            return Conflict(new ProblemDetails { Title = "The filesystem changed after the plan was generated.", Detail = ex.Message });
+        }
+    }
+
+    private static OrganizationPlanResponse ToResponse(OrganizationPlan plan)
+        => new()
+        {
+            Id = plan.Id,
+            RootKind = plan.RootKind,
+            RootPath = plan.RootPath,
+            CreatedAt = plan.CreatedAt,
+            Items = plan.Items.Select(item => new PlanItemResponse
+            {
+                SourcePath = item.SourcePath,
+                DestinationPath = item.DestinationPath,
+                Class = item.Class,
+                IsAnime = item.IsAnime,
+                Confidence = item.Confidence,
+                Match = item.Match,
+                Status = item.Status,
+                Reasons = item.Reasons,
+                Steps = item.Steps.Select(step => new PlanStepResponse
+                {
+                    Kind = step.Kind,
+                    SourcePath = step.SourcePath,
+                    DestinationPath = step.DestinationPath,
+                }).ToList(),
+                Collisions = item.Collisions.Select(collision => new PlanCollisionResponse
+                {
+                    Kind = collision.Kind,
+                    Path = collision.Path,
+                    Message = collision.Message,
+                    SuggestedPath = collision.SuggestedPath,
+                }).ToList(),
+            }).ToList(),
+            OrphanSidecars = plan.OrphanSidecars,
+            Skipped = plan.Skipped.Select(skip => new ScanSkipResponse
+            {
+                Path = skip.Path,
+                Reason = skip.Reason,
+            }).ToList(),
+            Truncated = plan.Truncated,
+        };
+}

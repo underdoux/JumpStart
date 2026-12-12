@@ -1,6 +1,7 @@
 using System;
 using System.Net.Http.Headers;
 using JumpStart.Aggregation;
+using JumpStart.Api;
 using JumpStart.BackgroundJobs;
 using JumpStart.Configuration;
 using JumpStart.Core.Enums;
@@ -57,10 +58,12 @@ public class ServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<IEnrichmentSettingsSource, EnrichmentSettingsSource>();
         serviceCollection.AddSingleton<IMetadataEnricher, MetadataAggregationEngine>();
         serviceCollection.AddSingleton<OrganizationPlanner>();
+        serviceCollection.AddSingleton<PlanRegistry>();
         serviceCollection.AddSingleton<IOperationJournal, SqliteOperationJournal>();
         serviceCollection.AddSingleton<IFileOperationGateway, PhysicalFileOperationGateway>();
         serviceCollection.AddSingleton<IFileLibrarySynchronizer, JellyfinFileLibrarySynchronizer>();
         serviceCollection.AddSingleton<SafeFileOperationService>();
+        serviceCollection.AddSingleton<OrganizationController>();
     }
 
     private static void AddHttpClients(IServiceCollection services)
