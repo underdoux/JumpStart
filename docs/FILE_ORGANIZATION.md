@@ -186,6 +186,8 @@ A sidecar belongs to a video when its name starts with the video's **stem** foll
 | `movie.srt` with two videos `movie.mkv` and `movie.2160p.mkv` | Ambiguous → left untouched, flagged for review |
 | Folder-level artwork (`poster.jpg`, `fanart.jpg`) in a single-movie folder | High (moves with the folder) |
 
+> Implemented state (Phase 7): folder-level artwork attaches to the folder's single video and keeps its own name at the destination; ambiguous sidecars are planned and move only when the approved review item executes; `<stem>.trickplay/` folders are skipped with reason `TrickplayFolder` (directory trees are not moved yet).
+
 Low-confidence sidecars are never moved automatically.
 
 ### Renaming

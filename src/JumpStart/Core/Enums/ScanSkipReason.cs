@@ -19,4 +19,7 @@ public enum ScanSkipReason
 
     /// <summary>The folder is nested deeper than the scanner descends.</summary>
     TooDeep = 4,
+
+    /// <summary>A per-video trickplay preview folder; directory trees are not moved yet.</summary>
+    TrickplayFolder = 5,
 }

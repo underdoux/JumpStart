@@ -91,6 +91,13 @@ internal sealed class MediaScanner
                 }
                 else if (entry is DirectoryInfo directory)
                 {
+                    if (directory.Name.EndsWith(".trickplay", StringComparison.OrdinalIgnoreCase))
+                    {
+                        // Trickplay folders belong to one video but are directory trees; skipping avoids partial moves.
+                        skipped.Add(new ScanSkip(directory.FullName, ScanSkipReason.TrickplayFolder));
+                        continue;
+                    }
+
                     VisitFolder(directory, depth, pending, skipped);
                 }
                 else if (entry is FileInfo file)
@@ -176,6 +183,15 @@ internal sealed class MediaScanner
         {
             // The most specific video wins: "movie.2160p.en.srt" belongs to "movie.2160p", not to "movie".
             var owner = folderVideos.Where(v => StartsWithStem(file.Name, v.Stem)).MaxBy(v => v.Stem.Length);
+
+            // Folder-level artwork (poster.jpg, fanart.jpg, folder.jpg, backdrop*.jpg) in a single-video folder
+            // belongs to that video even though its name carries no stem.
+            if (owner is null && file.Kind == MediaFileKind.Artwork && IsFolderLevelArtwork(file.Name) && folderVideos.Count == 1)
+            {
+                sidecars[folderVideos[0]].Add(file);
+                continue;
+            }
+
             if (owner is null)
             {
                 // Chapter-like text files that match no video are ordinary files, not orphans.
@@ -221,6 +237,27 @@ internal sealed class MediaScanner
         => name.Length > stem.Length
            && name.StartsWith(stem, StringComparison.OrdinalIgnoreCase)
            && name[stem.Length] is '.' or '-';
+
+    /// <summary>Jellyfin folder-artwork names that move with the folder's single video.</summary>
+    private static bool IsFolderLevelArtwork(string name)
+    {
+        if (name.StartsWith("backdrop", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        var stem = Path.GetFileNameWithoutExtension(name);
+        return stem.Equals("poster", StringComparison.OrdinalIgnoreCase)
+               || stem.Equals("fanart", StringComparison.OrdinalIgnoreCase)
+               || stem.Equals("folder", StringComparison.OrdinalIgnoreCase)
+               || stem.Equals("banner", StringComparison.OrdinalIgnoreCase)
+               || stem.Equals("logo", StringComparison.OrdinalIgnoreCase)
+               || stem.Equals("clearart", StringComparison.OrdinalIgnoreCase)
+               || stem.Equals("clearlogo", StringComparison.OrdinalIgnoreCase)
+               || stem.Equals("landscape", StringComparison.OrdinalIgnoreCase)
+               || stem.Equals("thumb", StringComparison.OrdinalIgnoreCase)
+               || stem.Equals("disc", StringComparison.OrdinalIgnoreCase);
+    }
 
     private MediaFileKind KindOf(string extension)
     {

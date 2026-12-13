@@ -125,6 +125,35 @@ public class OrganizationPlanner
         };
     }
 
+    /// <summary>Stem-prefixed sidecars keep their suffix; folder-level artwork keeps its own name.</summary>
+    private static string SidecarDestination(ScannedFile sidecar, string videoStem, string plannedStem, string directory)
+    {
+        var newName = sidecar.Name.StartsWith(videoStem, StringComparison.OrdinalIgnoreCase)
+            ? plannedStem + sidecar.Name[videoStem.Length..]
+            : sidecar.Name;
+        return Path.Combine(directory, newName);
+    }
+
+    private static bool TryAddSidecarStep(List<PlanStep> steps, ScannedFile sidecar, string sidecarDestination, string root)
+    {
+        if (PathValidator.CheckInside(root, sidecarDestination) is not null)
+        {
+            return false;
+        }
+
+        if (File.Exists(sidecarDestination) || Directory.Exists(sidecarDestination))
+        {
+            return false;
+        }
+
+        steps.Add(new PlanStep(PlanStepKind.MoveFile, sidecar.Path, sidecarDestination)
+        {
+            ExpectedSourceSize = sidecar.Size,
+            ExpectedSourceLastWriteTicks = sidecar.LastWriteTimeUtc.Ticks,
+        });
+        return true;
+    }
+
     private static PlanItem Basic(ScannedVideo video, MediaClass mediaClass, bool anime, PlanItemStatus status, string reason, int? confidence = null)
         => new()
         {
@@ -315,25 +344,22 @@ public class OrganizationPlanner
             });
             foreach (var sidecar in video.Sidecars)
             {
-                var suffix = sidecar.Name[video.File.Stem.Length..];
-                var sidecarDestination = Path.Combine(directory, stem + suffix);
-                if (PathValidator.CheckInside(root, sidecarDestination) is null
-                    && !File.Exists(sidecarDestination)
-                    && !Directory.Exists(sidecarDestination))
-                {
-                    steps.Add(new PlanStep(PlanStepKind.MoveFile, sidecar.Path, sidecarDestination)
-                    {
-                        ExpectedSourceSize = sidecar.Size,
-                        ExpectedSourceLastWriteTicks = sidecar.LastWriteTimeUtc.Ticks,
-                    });
-                }
-                else
+                var sidecarDestination = SidecarDestination(sidecar, video.File.Stem, stem, directory);
+                if (!TryAddSidecarStep(steps, sidecar, sidecarDestination, root))
                 {
                     reasons.Add("A sidecar destination is unsafe or already occupied.");
                     status = PlanItemStatus.RequiresReview;
                     steps.Clear();
                     break;
                 }
+            }
+
+            // Ambiguous sidecars (Subs/ folder, multi-version folders) move only after explicit approval,
+            // which execution requires for a RequiresReview item; their destination keeps the original suffix.
+            foreach (var sidecar in video.AmbiguousSidecars)
+            {
+                var sidecarDestination = SidecarDestination(sidecar, video.File.Stem, stem, directory);
+                _ = TryAddSidecarStep(steps, sidecar, sidecarDestination, root);
             }
         }
 

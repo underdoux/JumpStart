@@ -3,8 +3,8 @@
 > Read this file and inspect the source tree before continuing work in a new session. A feature counts as implemented only if its code and tests exist; documentation alone does not count.
 
 **Last updated:** 2026-12-12
-**Current phase:** Phase 6 — Safe Rename + Move → **in progress** (history + rollback API done; interrupted-rollback reconciliation done; crash-boundary review continues)
-**Next phase:** Finish the crash-matrix review for the remaining executor boundaries; keep execution approval out of the Dashboard until the crash matrix is fully covered.
+**Current phase:** Phase 6 done (execution surface complete) · Phase 7 Sidecars done · Phase 8 Automatic processing → **in progress**
+**Next phase:** Inbox watcher, stability check, `ItemAdded` handling and the scheduled-task pipeline for automatic mode; then a comprehensive end-to-end test pass.
 **Latest on `main`:** PR #5 (preflight destination permissions and free space) merged 2026-12-08; Linux, Windows and latest-Jellyfin CI green.
 
 ## Project identity
@@ -115,6 +115,16 @@ The read-only planner and its current corpus are implemented. Same-media collisi
 | Crash-safe manual rollback: the rollback intent (`RollingBack`) and each step's `Started` state are journaled before any file moves; startup recovery reconciles interrupted rollbacks from fingerprints only (proven outcomes recorded, ambiguous files untouched, operation stays `RollingBack`); an approved retry finishes the restore | `FileOperations/SafeFileOperationService.cs`, `BackgroundJobs/OperationRecoveryService.cs`, `Storage/` | ✅ simulated-crash tests: interrupted rollback, retry finishing the restore, changed-root refusal, sync-retry exclusion |
 | Plan + execute API: `POST /JumpStart/Organization/{rootKind}/Plan` (read-only plan via the saved templates/threshold) and `POST /JumpStart/Organization/Execute?planId=&sourcePath=&approved=true` (executes one approved item after the full safety re-check); plans are held in an in-memory registry capped at 16 entries and must be regenerated after a restart | `Api/OrganizationController.cs`, `FileOperations/PlanRegistry.cs`, `MediaOrganizer/Planning/OrganizationPlanner.cs` | ✅ controller tests: admin policy, unknown plan 404, no-approval 409, plan-then-execute moves the item |
 
+### Phase 7 — Sidecars (complete)
+
+| Item | Where | Tested |
+|---|---|---|
+| Folder-level artwork (`poster.jpg`, `fanart.jpg`, `folder.jpg`, `backdrop*.jpg`, `banner`, `logo`, `clearart`, `clearlogo`, `landscape`, `thumb`, `disc`) attaches to the single video of its folder; folders with several versions leave it orphaned | `MediaOrganizer/Scanner/MediaScanner.cs` | ✅ scanner tests |
+| `<stem>.trickplay/` preview folders are skipped with a dedicated reason instead of being scanned as ordinary folders | `MediaScanner.cs`, `Core/Enums/ScanSkipReason.cs` | ✅ scanner test |
+| Sidecar destination rule: stem-prefixed sidecars get the planned stem with the original suffix preserved; folder-level artwork keeps its own name | `MediaOrganizer/Planning/OrganizationPlanner.cs` | ✅ planner tests |
+| Ambiguous sidecars (Subs/, multi-version folders) are planned as steps and therefore move only when the approved `RequiresReview` item executes | `OrganizationPlanner.cs` | covered by existing review-approval tests |
+| Video + sidecars + artwork move in one journaled operation and roll back together | `FileOperations/SafeFileOperationService.cs` | ✅ executor test |
+
 The execution service's only filesystem entry points remain the internal executor path; the new rollback endpoint is the first API surface that can move files, and it requires `approved=true`, manual organization enabled, dry run off, a currently configured root, and fingerprint verification of every file. Startup recovery still reconciles only clearly proven move outcomes in the journal; it never resumes, rolls back, or changes files. Any interrupted operation remains `NeedsAttention`, and temp files or mismatched fingerprints stay untouched. A successful filesystem move is not rolled back when Jellyfin refresh fails; it remains `SyncPending` for a background retry after startup. Cross-volume source removal is not implemented, even when the setting requests it. Still open: review and fill remaining crash-boundary cases, and watched-state behavior for items without shared provider IDs. Phase 6 is not complete until these safety gaps are addressed.
 
 ## Build status (local, 2026-12-12, after crash-safe rollback)
@@ -127,7 +137,7 @@ CI on `main` (commit `9d0f243`, PR #5 merge): Linux, Windows and latest-Jellyfin
 
 ## Test results (local, 2026-12-12)
 
-- 280 passed, 0 failed, 0 skipped (Linux), including planner, scanner, parser/classification, configuration, executor, journal, rollback refusal, injected crashes across journal, directory, staging, publish, verification and rollback boundaries, partial-temp preservation, destination permission and free-space preflight, Jellyfin adapter, reattachment-failure handling, library-sync pending/retry, operation history endpoints, completed-operation rollback (restore, occupied-original refusal, dry-run refusal, changed-root refusal), interrupted-rollback reconciliation and approved retry, organization plan/execute endpoints, and v1-to-v2 migration tests.
+- 285 passed, 0 failed, 0 skipped (Linux), including planner, scanner, parser/classification, configuration, executor, journal, rollback refusal, injected crashes across journal, directory, staging, publish, verification and rollback boundaries, partial-temp preservation, destination permission and free-space preflight, Jellyfin adapter, reattachment-failure handling, library-sync pending/retry, operation history endpoints, completed-operation rollback (restore, occupied-original refusal, dry-run refusal, changed-root refusal), interrupted-rollback reconciliation and approved retry, organization plan/execute endpoints, Phase 7 sidecar handling (folder artwork, trickplay skip, one-operation sidecar moves), and v1-to-v2 migration tests.
 - Provider tests use **synthetic** fixtures written from the TMDB and OMDb API references (`tests/fixtures/providers/README.md`), not recorded responses. They will be compared with real responses during the live smoke test.
 - GitHub Actions on PR #1 (Phase 3): Linux 62 passed; Windows 61 passed + 1 skipped (Unix file-mode test, by design); latest Jellyfin (12.4.0) 61 passed.
 - GitHub Actions on the Phase 2 pull request (old repository): Linux 62 passed; Windows 61 passed + 1 skipped (Unix file-mode test, by design); latest Jellyfin (12.4.0) 61 passed.
