@@ -29,6 +29,7 @@ All notable changes to Jump Start are documented here. The format follows [Keep 
 - Manual rollback of a finished operation: `POST /JumpStart/Operations/{id}/Rollback?approved=true` moves verified files back to their original paths, removes folders it created, and never overwrites an occupied original path.
 - Crash-safe rollbacks: the rollback intent (`RollingBack` state) and each step's start are journaled before any file moves, startup recovery reconciles an interrupted rollback from fingerprints without touching ambiguous files, and a repeated approved call finishes the restore.
 - Organization API: `POST /JumpStart/Organization/{rootKind}/Plan` generates a read-only plan for a configured root, and `POST /JumpStart/Organization/Execute?planId=&sourcePath=&approved=true` executes one approved item through the journaled executor.
+- Sidecars (Phase 7): folder-level artwork attaches to the folder's single video and keeps its own name at the destination, `<stem>.trickplay/` folders are skipped with a clear reason, and videos, subtitles, NFO files and artwork all move in one journaled, rollback-safe operation.
 
 ### Notes
 
