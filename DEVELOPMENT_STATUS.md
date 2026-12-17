@@ -4,9 +4,9 @@
 
 **Last updated:** 2026-12-18
 **Current phase:** Phase 8 (automatic processing), in progress. Phase 9 (dashboard) started at the owner's request on 2026-12-18. Phases 1–5 and 7 are done; Phase 6 is done except for the live checks listed under Known issues.
-**Being merged:** branch `claude/jumpstart-phase6-skpccx`: scheduled task "Plan the inbox" (plan only).
-**Next task:** the soak test with simulated slow downloads (Phase 8). See [Next actions](#next-actions).
-**Latest on `main`:** PR #15 (optional import of IMDb's official ratings file).
+**Being merged:** branch `claude/jumpstart-phase6-skpccx`: soak test with simulated slow downloads.
+**Next task:** close Phase 8 (restart test; `ItemAdded` is deferred), then the rest of Phase 9. See [Next actions](#next-actions).
+**Latest on `main`:** PR #16 (scheduled task "Plan the inbox").
 
 ## Project identity
 
@@ -144,6 +144,7 @@ Media files move only through the executor. Two API endpoints reach it, execute 
 | Inbox watcher and queue: runs only while `EnableAutomaticOrganization` is on and an inbox is set. `FileSystemWatcher` plus a full scan every 10 minutes and after lost events; a bounded channel (1,000) that drops a path already queued or in progress; one worker re-checks each file with the stability monitor at the time it names. A stable file is only logged, never planned or moved | `MediaOrganizer/Automation/InboxWatcherService.cs`, `InboxPipeline.cs`, `InboxWorkChannel.cs` | ✅ `InboxPipelineTests`, `InboxWatcherServiceTests` (real folder); live on Jellyfin 12.4: a file with a `.part` sibling was held back and reported once the marker went |
 | Approval gate (owner decision: automatic mode only plans). `InboxReviewService` collects finished downloads, prepares one inbox plan once the inbox has been quiet for 30 s, keeps it for the Organize tab, skips a file that is unchanged since its last plan, and retries a failed plan after 10 minutes. `GET Organization/Inbox/Review` and `GET Organization/Plans/{id}`; the Organize tab shows the prepared plan | `MediaOrganizer/Automation/InboxReviewService.cs`, `Api/OrganizationController.cs`, `configPage.html` | ✅ 8 unit tests; ✅ live on Jellyfin 12.4: three inbox files were planned about a minute after they were found, the plan opened with 200, the files were unchanged (SHA-256) |
 | Scheduled task "Plan the inbox" (plan only, no default schedule). It prepares an inbox plan on demand or on a schedule the administrator adds, and shows a failed plan as a failed run | `BackgroundJobs/InboxPlanTask.cs`, `InboxReviewService.PrepareNowAsync` | ✅ 2 unit tests; ✅ live on Jellyfin 12.4: listed under Jump Start with no trigger, a manual run completed, prepared a plan for the three inbox files, and left them unchanged (SHA-256) |
+| Soak test (the phase's exit criterion): 24 simulated downloads over 10 hours with stalls of up to 45 minutes, repeated change events and the 10-minute rescan, through the real queue, stability monitor, pipeline and approval service. No download reaches the approval service before it has finished, and each is planned once. Three random seeds | `tests/.../Automation/InboxSoakTests.cs` | ✅ passes; checked that it fails when a download without a marker or open handle pauses longer than the settle delay |
 | `ItemAdded` handling for files already inside a library | — | ❌ deferred by the owner to a later PR, off by default |
 
 An inbox item moves only when an administrator approves it on the dashboard's Organize tab (or through the API). With automatic organization on, Jump Start prepares the plan by itself; it never moves a file on its own.
@@ -160,7 +161,7 @@ An inbox item moves only when an administrator approves it on the dashboard's Or
 
 - `dotnet build JumpStart.slnx -c Release --no-restore`: succeeded, 0 warnings, 0 errors (Jellyfin 12.0.0).
 - `dotnet format JumpStart.slnx --verify-no-changes --no-restore`: clean.
-- `dotnet test JumpStart.slnx -c Release --no-build`: 394 passed, 0 failed, 0 skipped (Linux).
+- `dotnet test JumpStart.slnx -c Release --no-build`: 397 passed, 0 failed, 0 skipped (Linux).
 - Provider tests use **synthetic** fixtures written from the TMDB and OMDb API references (`tests/fixtures/providers/README.md`), not recorded responses. They will be compared with real responses during the live smoke test.
 - Live check on Jellyfin 12.4.0 built from the `v12.4` source tag (2026-12-18, no web client): the plugin loads, migrations 1–4 apply, `Health`, `Secrets`, `Providers` and the configuration page answer; without a token the API returns 401; a saved key shows only as set and appears in no log or configuration file; `Providers/{source}/Test` returns a plain message without a key and on a connection failure. TMDB and OMDb were not reachable from the build environment, so no live provider call and no live move were made. This check found the plan failure fixed under Fixed in the changelog, and that approving an item of a plan just made returned 404 because the plan was never stored (also fixed).
 - Live spikes on Jellyfin 12.4.0: S1–S6 passed for items with a shared provider ID. See [JELLYFIN_INTEGRATION.md §7](docs/JELLYFIN_INTEGRATION.md#7-phase-2-spike-verify-before-building-on-it). Inbox moves have not been tried on a live server.
@@ -180,8 +181,9 @@ Phase 2 correction: Dependabot ignores `Jellyfin.*` and `Microsoft.Data.Sqlite` 
 - **Settings without effect.** These are stored and shown on the dashboard, but no code acts on them: `EnableAutomaticRenameMove` and `RequireApproval` (automatic mode never moves, ADR-015), `MaxConcurrentFileOperations`, `MaxConcurrentProviderRequests`, `PreserveExistingMetadata`. `CrossVolumeSourcePolicy = RemoveSourceAfterVerification` makes a cross-volume move fail instead of removing the source.
 - **Inbox on another volume.** The verified copy leaves the original in the inbox (`KeepSource`), so the next plan lists it again as a collision. Harmless for manual use; automatic mode must handle it (see Next actions).
 - **Anime in the inbox** goes to the TV or Movies root. The inbox never targets the Anime root.
+- **A download that pauses with no sign of activity can look finished.** If a download client keeps no partial-download marker (`.part` and similar) and does not hold the file open, a pause longer than the stability checks plus the settle delay (about a minute with the default settings) makes the file look finished. Automatic mode then only plans it; nothing moves without approval, and the executor checks the file's fingerprint before a move. The soak test shows this case.
 - **Preview before the first run.** FILE_OPERATION_SAFETY §3 requires a reviewed preview for a root before dry run can be turned off. No code enforces this.
-- **One unexplained test failure.** `RecoveryService_CrashAfterRollbackStepJournalCommitFinishesTheProvenRestore` failed once on 2026-12-18 in a full run and then passed in 29 further full runs. The error message was not captured, so the cause is unknown. If it fails again, save the output first. One thing to check: `TempDirectory.Dispose` calls `SqliteConnection.ClearAllPools()`, which affects every test running in parallel.
+- **One unexplained test failure.** `RecoveryService_CrashAfterRollbackStepJournalCommitFinishesTheProvenRestore` failed once on 2026-12-18 in a full run and then passed in 29 further full runs. The error message was not captured, so the cause is unknown. If it fails again, save the output first. One thing to check: `TempDirectory.Dispose` calls `SqliteConnection.ClearAllPools()`, which affects every test running in parallel. On 2026-12-18 another full run (397 tests, while adding `InboxSoakTests`) had one failure whose name was not captured; the next 29 full runs passed. Save the whole test output of every run.
 - Credentials are stored unencrypted (file mode 0600 on Unix). Encryption with ASP.NET Core Data Protection is not implemented; it depends on whether the server registers it.
 - A rejected credential returns a message ending in `(Parameter 'value')`; cosmetic.
 - **Live smoke test with real TMDB and OMDb keys not done** (Phase 4 exit criterion). Needs the owner to enter their own keys on the dashboard; keys are never shared in chat.
@@ -227,7 +229,7 @@ Goal: a finished download in the inbox is planned and moved without a person, bu
 4. ~~**Approval gate.**~~ Done as the owner decided (ADR-015): automatic mode prepares a plan with `InboxReviewService`, and a person approves every move on the Organize tab.
 5. ~~**Execution.**~~ Not needed: automatic mode never executes.
 6. ~~**Scheduled task.**~~ Done as "Plan the inbox": it prepares an inbox plan for approval and never moves a file. It has no default schedule.
-7. **Tests:** every gate refuses on its own; a file that is still growing is not moved; duplicate events cause one move; restart with queued work; a soak test with simulated slow downloads (the phase's exit criterion).
+7. **Tests:** ~~soak test with simulated slow downloads~~ done (`InboxSoakTests`); it also covers growing files and duplicate events. Still open: restart with queued work (a restart forgets the queue and the prepared plan; the startup scan finds the files again).
 
 A retained source (inbox on another volume) stays in the inbox and is planned again after a change or a restart. `InboxReviewService` skips a file that is unchanged since its last plan, which covers the scan every 10 minutes.
 
