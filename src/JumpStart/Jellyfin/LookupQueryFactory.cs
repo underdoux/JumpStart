@@ -46,9 +46,34 @@ internal static class LookupQueryFactory
                 SeriesIds = Ids(episode.SeriesProviderIds),
                 SeasonNumber = info.ParentIndexNumber,
                 EpisodeNumber = info.IndexNumber,
+                AirDate = info.IndexNumber is null ? AirDate(info.PremiereDate, TimeZoneInfo.Local) : null,
             },
             _ => query,
         };
+    }
+
+    /// <summary>
+    /// Gets the air date of an episode that Jellyfin named by date. For such a file Jellyfin stores the date as
+    /// local midnight converted to UTC, so that value is turned back into the local day. A date that a metadata
+    /// provider stored is UTC midnight and is kept as it is.
+    /// </summary>
+    /// <param name="premiereDate">The stored premiere date.</param>
+    /// <param name="serverZone">The time zone of the server, which Jellyfin used for the conversion.</param>
+    /// <returns>The air date, or <c>null</c> when none is stored.</returns>
+    internal static DateOnly? AirDate(DateTime? premiereDate, TimeZoneInfo serverZone)
+    {
+        if (premiereDate is not DateTime date)
+        {
+            return null;
+        }
+
+        if (date.TimeOfDay == TimeSpan.Zero || date.Kind == DateTimeKind.Local)
+        {
+            return DateOnly.FromDateTime(date);
+        }
+
+        // The database can hand the stored UTC value back without its kind.
+        return DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(date, DateTimeKind.Utc), serverZone));
     }
 
     private static ExternalIds Ids(IHasProviderIds item) => new()

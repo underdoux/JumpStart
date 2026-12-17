@@ -244,6 +244,15 @@ internal sealed class TmdbSeries
     public TmdbKeywords? Keywords { get; set; }
 
     public TmdbExternalIds? ExternalIds { get; set; }
+
+    public List<TmdbSeasonSummary> Seasons { get; set; } = [];
+}
+
+internal sealed class TmdbSeasonSummary
+{
+    public string? AirDate { get; set; }
+
+    public int SeasonNumber { get; set; }
 }
 
 internal sealed class TmdbSeason
@@ -263,6 +272,8 @@ internal sealed class TmdbSeason
     public TmdbImages? Images { get; set; }
 
     public TmdbExternalIds? ExternalIds { get; set; }
+
+    public List<TmdbEpisode> Episodes { get; set; } = [];
 }
 
 internal sealed class TmdbEpisode

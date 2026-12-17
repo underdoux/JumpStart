@@ -177,6 +177,58 @@ public class MetadataAggregationEngineTests
         Assert.Equal(100, result.Confidence.Value);
     }
 
+    [Fact]
+    public async Task Enrich_EpisodeNamedByDate_IsLookedUpByItsAirDate()
+    {
+        _tmdb.AiredOn["1399:2021-01-04"] = new EpisodeAddress(2, 1);
+        _tmdb.Episodes["1399:2:1"] = new ProviderRecord { Source = MetadataSource.Tmdb, Kind = MediaKind.Episode, Title = "January 4, 2021" };
+        var query = new MediaQuery { Kind = MediaKind.Episode, SeriesIds = new ExternalIds { Tmdb = "1399" }, AirDate = new DateOnly(2021, 1, 4) };
+
+        var result = await Engine().EnrichAsync(query, CancellationToken.None);
+
+        Assert.Equal("episode:tmdb:1399:2:1", result!.SubjectKey);
+        Assert.Equal(new EpisodeAddress(2, 1), result.EpisodeFoundByDate);
+        Assert.Equal("January 4, 2021", result.Metadata.Values.Title);
+    }
+
+    [Fact]
+    public async Task Enrich_EpisodeNamedByDate_WithoutOneEpisodeThatDay_ReturnsNothing()
+    {
+        _tmdb.Episodes["1399:2:1"] = new ProviderRecord { Source = MetadataSource.Tmdb, Kind = MediaKind.Episode, Title = "January 4, 2021" };
+        var query = new MediaQuery { Kind = MediaKind.Episode, SeriesIds = new ExternalIds { Tmdb = "1399" }, AirDate = new DateOnly(2021, 1, 5) };
+
+        Assert.Null(await Engine().EnrichAsync(query, CancellationToken.None));
+        Assert.Empty(_tmdb.DetailCalls);
+    }
+
+    [Fact]
+    public async Task Enrich_NumberedEpisode_IgnoresTheAirDate()
+    {
+        _tmdb.AiredOn["1399:2021-01-04"] = new EpisodeAddress(2, 1);
+        _tmdb.Details["1399"] = new ProviderRecord { Source = MetadataSource.Tmdb, Kind = MediaKind.Episode, Title = "Winter Is Coming" };
+        var query = new MediaQuery { Kind = MediaKind.Episode, SeriesIds = new ExternalIds { Tmdb = "1399" }, SeasonNumber = 1, EpisodeNumber = 1, AirDate = new DateOnly(2021, 1, 4) };
+
+        var result = await Engine().EnrichAsync(query, CancellationToken.None);
+
+        Assert.Equal("episode:tmdb:1399:1:1", result!.SubjectKey);
+        Assert.Null(result.EpisodeFoundByDate);
+    }
+
+    [Fact]
+    public async Task Enrich_SeriesForAnEpisodeNamedByDate_PicksTheSeriesWithAnEpisodeThatDay()
+    {
+        UseTwoSeriesNamedTheOffice();
+        _tmdb.AiredOn["2996:2005-03-24"] = new EpisodeAddress(1, 1);
+        var query = OfficeEpisodeFile() with { SeasonNumber = null, EpisodeNumber = null, AirDate = new DateOnly(2005, 3, 24) };
+
+        var result = await Engine(EnrichmentSettings.Default with { MinimumConfidence = 60 }).EnrichAsync(query, CancellationToken.None);
+
+        Assert.Equal("series:tmdb:2996", result!.SubjectKey);
+        Assert.Equal(65, result.Confidence.Value);
+        var chosen = _store.Identifications.Single().Candidates[0];
+        Assert.Contains("episode aired 2005-03-24 exists +10", chosen.Signals);
+    }
+
     [Theory]
     [InlineData(null, 1)]
     [InlineData(1, null)]
@@ -362,8 +414,10 @@ public class MetadataAggregationEngineTests
             => Task.FromResult<IReadOnlyList<ProviderRating>>(ratings);
     }
 
-    private sealed class FakeAdapter(MetadataSource source) : IMetadataSourceAdapter, IRatingSourceAdapter
+    private sealed class FakeAdapter(MetadataSource source) : IMetadataSourceAdapter, IRatingSourceAdapter, IEpisodeDateLookup
     {
+        public Dictionary<string, EpisodeAddress> AiredOn { get; } = [];
+
         public Dictionary<string, ProviderRecord> Details { get; } = [];
 
         public Dictionary<string, string> Find { get; } = [];
@@ -414,6 +468,9 @@ public class MetadataAggregationEngineTests
                 ? Task.FromResult(query.Kind == MediaKind.Episode && Episodes.Count > 0 ? Episodes.GetValueOrDefault(episodeKey) : Details.GetValueOrDefault(providerItemId))
                 : Task.FromException<ProviderRecord?>(Failure);
         }
+
+        public Task<EpisodeAddress?> FindEpisodeByAirDateAsync(string seriesId, DateOnly airDate, MediaQuery query, CancellationToken cancellationToken)
+            => Task.FromResult(AiredOn.GetValueOrDefault(FormattableString.Invariant($"{seriesId}:{airDate:yyyy-MM-dd}")));
 
         public Task<ConnectionTestResult> TestConnectionAsync(CancellationToken cancellationToken) => Task.FromResult(new ConnectionTestResult(true, "ok"));
 

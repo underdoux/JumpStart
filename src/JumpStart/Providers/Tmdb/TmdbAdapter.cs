@@ -16,9 +16,10 @@ using JumpStart.Providers.Http;
 namespace JumpStart.Providers.Tmdb;
 
 /// <summary>
-/// TMDB v3 adapter: search, external-ID lookup and details for movies, series, seasons and episodes.
+/// TMDB v3 adapter: search, external-ID lookup and details for movies, series, seasons and episodes,
+/// and lookup of an episode by its air date.
 /// </summary>
-internal sealed class TmdbAdapter : IMetadataSourceAdapter
+internal sealed class TmdbAdapter : IMetadataSourceAdapter, IEpisodeDateLookup
 {
     /// <summary>The API base address.</summary>
     public static readonly Uri BaseAddress = new("https://api.themoviedb.org/3/");
@@ -134,7 +135,7 @@ internal sealed class TmdbAdapter : IMetadataSourceAdapter
 
             case MediaKind.Season when query.SeasonNumber is int seasonNumber and >= 0:
                 var season = await GetAsync<TmdbSeason>(
-                    string.Create(CultureInfo.InvariantCulture, $"tv/{id}/season/{seasonNumber}?language={language}&append_to_response=images,external_ids&include_image_language={imageLanguages}"),
+                    SeasonPath(id, seasonNumber, language, imageLanguages),
                     await EpisodeCacheDurationAsync(id, language, imageLanguages, cancellationToken).ConfigureAwait(false),
                     query.RefreshCache,
                     cancellationToken).ConfigureAwait(false);
@@ -151,6 +152,52 @@ internal sealed class TmdbAdapter : IMetadataSourceAdapter
             default:
                 return null;
         }
+    }
+
+    public async Task<EpisodeAddress?> FindEpisodeByAirDateAsync(string seriesId, DateOnly airDate, MediaQuery query, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        if (!int.TryParse(seriesId, NumberStyles.None, CultureInfo.InvariantCulture, out var id) || id <= 0)
+        {
+            return null;
+        }
+
+        var language = Uri.EscapeDataString(query.LanguageTag);
+        var imageLanguages = Uri.EscapeDataString($"{query.Language},null,en");
+        var series = await GetAsync<TmdbSeries>(SeriesPath(id, language, imageLanguages), _detailsCache, refreshCache: false, cancellationToken).ConfigureAwait(false);
+        if (series is null)
+        {
+            return null;
+        }
+
+        // A season's air date is the day its first episode aired, so the episode is in the last season that started
+        // on or before that day. TMDB's season dates are sometimes a little off, so the season before is checked too.
+        // Specials are left out: their dates spread over the whole run of the series.
+        var seasons = series.Seasons
+            .Select(s => (s.SeasonNumber, Start: TmdbMapper.ParseDate(s.AirDate)))
+            .Where(s => s.SeasonNumber > 0 && s.Start is DateOnly start && start <= airDate)
+            .OrderByDescending(s => s.Start)
+            .ThenByDescending(s => s.SeasonNumber)
+            .Take(2)
+            .ToList();
+        var cacheDuration = TmdbMapper.HasEnded(series) ? _endedEpisodeCache : _episodeCache;
+        foreach (var (seasonNumber, _) in seasons)
+        {
+            var season = await GetAsync<TmdbSeason>(SeasonPath(id, seasonNumber, language, imageLanguages), cacheDuration, query.RefreshCache, cancellationToken).ConfigureAwait(false);
+            var aired = season?.Episodes.Where(e => TmdbMapper.ParseDate(e.AirDate) == airDate).ToList() ?? [];
+            if (aired.Count > 1)
+            {
+                // Two episodes on one day: the date alone does not say which one the file is.
+                return null;
+            }
+
+            if (aired.Count == 1)
+            {
+                return new EpisodeAddress(seasonNumber, aired[0].EpisodeNumber);
+            }
+        }
+
+        return null;
     }
 
     public async Task<ConnectionTestResult> TestConnectionAsync(CancellationToken cancellationToken)
@@ -178,6 +225,9 @@ internal sealed class TmdbAdapter : IMetadataSourceAdapter
 
     private static string SeriesPath(int id, string language, string imageLanguages)
         => $"tv/{id}?language={language}&append_to_response=credits,content_ratings,images,keywords,external_ids&include_image_language={imageLanguages}";
+
+    private static string SeasonPath(int id, int seasonNumber, string language, string imageLanguages)
+        => string.Create(CultureInfo.InvariantCulture, $"tv/{id}/season/{seasonNumber}?language={language}&append_to_response=images,external_ids&include_image_language={imageLanguages}");
 
     /// <summary>
     /// Season and episode details of an ended series no longer change, so they are kept longer.

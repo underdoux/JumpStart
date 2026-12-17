@@ -18,6 +18,12 @@ public sealed record EnrichmentResult
     /// <summary>Gets a value indicating whether the identity came from an external ID rather than a title search.</summary>
     public required bool IdentifiedById { get; init; }
 
+    /// <summary>
+    /// Gets the season and episode found from the air date, when an episode named by date was looked up.
+    /// <c>null</c> otherwise.
+    /// </summary>
+    public EpisodeAddress? EpisodeFoundByDate { get; init; }
+
     /// <summary>Gets the merged metadata and its provenance.</summary>
     public required MergedMetadata Metadata { get; init; }
 

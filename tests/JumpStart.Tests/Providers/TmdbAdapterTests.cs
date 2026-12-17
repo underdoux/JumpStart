@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Linq;
 using System.Net;
 using System.Threading;
@@ -324,6 +325,69 @@ public sealed class TmdbAdapterTests : IDisposable
         _host.Configuration.Current.EnableTmdb = false;
         Assert.False(_host.Tmdb.IsConfigured);
     }
+
+    [Theory]
+    [InlineData("2021-01-04", 2, 1)] // first day of season 2
+    [InlineData("2020-12-31", 1, 2)] // before season 2 started
+    [InlineData("2021-12-28", 2, 4)] // TMDB dates season 3 too early; the season before has the episode
+    public async Task EpisodeByAirDate_IsFoundInTheSeasonThatAiredThen(string day, int season, int episode)
+    {
+        DailyShowRoutes();
+
+        var found = await _host.Tmdb.FindEpisodeByAirDateAsync("500", DateOnly.Parse(day, CultureInfo.InvariantCulture), new MediaQuery { Kind = MediaKind.Episode }, CancellationToken.None);
+
+        Assert.Equal(new EpisodeAddress(season, episode), found);
+        Assert.DoesNotContain(_host.Handler.RequestUris, u => u.Contains("/season/0?", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("2021-01-05")] // two episodes that day
+    [InlineData("2021-01-06")] // none that day
+    [InlineData("2019-06-01")] // before the series began
+    public async Task EpisodeByAirDate_WithoutExactlyOneEpisodeThatDay_IsNotFound(string day)
+    {
+        DailyShowRoutes();
+
+        var found = await _host.Tmdb.FindEpisodeByAirDateAsync("500", DateOnly.Parse(day, CultureInfo.InvariantCulture), new MediaQuery { Kind = MediaKind.Episode }, CancellationToken.None);
+
+        Assert.Null(found);
+    }
+
+    [Fact]
+    public async Task EpisodeByAirDate_ChecksAtMostTwoSeasons()
+    {
+        DailyShowRoutes();
+
+        await _host.Tmdb.FindEpisodeByAirDateAsync("500", new DateOnly(2022, 6, 1), new MediaQuery { Kind = MediaKind.Episode }, CancellationToken.None);
+
+        Assert.Equal(2, _host.Handler.RequestUris.Count(u => u.Contains("/season/", StringComparison.Ordinal)));
+    }
+
+    private void DailyShowRoutes()
+        => _host.Handler
+            .On("/3/tv/500/season/1?", HttpStatusCode.OK, """
+                {"id": 51, "season_number": 1, "air_date": "2020-01-06", "episodes": [
+                  {"id": 5101, "season_number": 1, "episode_number": 1, "air_date": "2020-01-06"},
+                  {"id": 5102, "season_number": 1, "episode_number": 2, "air_date": "2020-12-31"}]}
+                """)
+            .On("/3/tv/500/season/2?", HttpStatusCode.OK, """
+                {"id": 52, "season_number": 2, "air_date": "2021-01-04", "episodes": [
+                  {"id": 5201, "season_number": 2, "episode_number": 1, "air_date": "2021-01-04"},
+                  {"id": 5202, "season_number": 2, "episode_number": 2, "air_date": "2021-01-05"},
+                  {"id": 5203, "season_number": 2, "episode_number": 3, "air_date": "2021-01-05"},
+                  {"id": 5204, "season_number": 2, "episode_number": 4, "air_date": "2021-12-28"}]}
+                """)
+            .On("/3/tv/500/season/3?", HttpStatusCode.OK, """
+                {"id": 53, "season_number": 3, "air_date": "2021-12-20", "episodes": [
+                  {"id": 5301, "season_number": 3, "episode_number": 1, "air_date": "2022-01-03"}]}
+                """)
+            .On("/3/tv/500?", HttpStatusCode.OK, """
+                {"id": 500, "name": "A Daily Show", "status": "Returning Series", "seasons": [
+                  {"season_number": 0, "air_date": "2019-01-01"},
+                  {"season_number": 1, "air_date": "2020-01-06"},
+                  {"season_number": 2, "air_date": "2021-01-04"},
+                  {"season_number": 3, "air_date": "2021-12-20"}]}
+                """);
 
     private void SeasonAndEpisodeRoutes(string series)
         => _host.Handler

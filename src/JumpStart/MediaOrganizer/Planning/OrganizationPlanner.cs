@@ -294,6 +294,7 @@ public class OrganizationPlanner
             SeriesIds = kind == MediaKind.Episode ? parsed.Ids : ExternalIds.Empty,
             SeasonNumber = parsed.SeasonNumber ?? (classification.Class == MediaClass.Special ? 0 : null),
             EpisodeNumber = parsed.EpisodeNumber ?? parsed.AbsoluteNumber,
+            AirDate = kind == MediaKind.Episode ? parsed.AirDate : null,
             Language = "en",
 
             // One part of a split movie plays shorter than the movie, so its length says nothing.
@@ -336,6 +337,12 @@ public class OrganizationPlanner
             return Basic(video, classification.Class, classification.IsAnime, PlanItemStatus.RequiresReview, "No metadata match met the configured confidence threshold.");
         }
 
+        if (enriched.EpisodeFoundByDate is EpisodeAddress byDate)
+        {
+            // An episode named by date gets its season and episode number from the provider's episode list.
+            query = query with { SeasonNumber = byDate.SeasonNumber, EpisodeNumber = byDate.EpisodeNumber };
+        }
+
         var record = enriched.Metadata.Values;
         var confidence = seriesEnrichment is null
             ? enriched.Confidence.Value
@@ -355,7 +362,7 @@ public class OrganizationPlanner
             Year = isEpisode ? parsed.Year : record.Year ?? parsed.Year,
             SeriesTitle = seriesTitle,
             SeasonNumber = query.SeasonNumber,
-            EpisodeNumber = parsed.EpisodeNumber ?? parsed.AbsoluteNumber,
+            EpisodeNumber = parsed.EpisodeNumber ?? parsed.AbsoluteNumber ?? enriched.EpisodeFoundByDate?.EpisodeNumber,
             EpisodeNumberEnd = parsed.EpisodeNumberEnd,
             AbsoluteNumber = parsed.AbsoluteNumber,
             EpisodeTitle = isEpisode ? title : null,
