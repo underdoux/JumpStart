@@ -54,12 +54,28 @@ public sealed class InMemoryProviderCache : IProviderCache
 {
     public ConcurrentDictionary<string, string> Entries { get; } = new();
 
+    public ConcurrentDictionary<string, TimeSpan> TimesToLive { get; } = new();
+
     public Task<string?> GetAsync(MetadataSource source, string key, CancellationToken cancellationToken)
         => Task.FromResult(Entries.TryGetValue(source + "|" + key, out var v) ? v : null);
 
     public Task SetAsync(MetadataSource source, string key, string value, TimeSpan timeToLive, CancellationToken cancellationToken)
     {
         Entries[source + "|" + key] = value;
+        TimesToLive[source + "|" + key] = timeToLive;
+        return Task.CompletedTask;
+    }
+
+    public Task RemoveProviderAsync(MetadataSource source, CancellationToken cancellationToken)
+    {
+        foreach (var key in Entries.Keys)
+        {
+            if (key.StartsWith(source + "|", StringComparison.Ordinal))
+            {
+                Entries.TryRemove(key, out _);
+            }
+        }
+
         return Task.CompletedTask;
     }
 }

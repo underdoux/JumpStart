@@ -47,6 +47,7 @@ public class ServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<IEnrichmentStore, SqliteEnrichmentStore>();
         serviceCollection.AddHostedService<StartupService>();
         serviceCollection.AddHostedService<LibrarySynchronizationRecoveryService>();
+        serviceCollection.AddHostedService<ProviderCachePurgeService>();
 
         AddHttpClients(serviceCollection);
         serviceCollection.AddSingleton<ProviderHttpClient>();

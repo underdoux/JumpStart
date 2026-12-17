@@ -102,6 +102,23 @@ public sealed class ProviderHttpClientTests : IDisposable
     }
 
     [Fact]
+    public async Task RefreshCache_SkipsTheCachedResponse_AndStoresTheNewOne()
+    {
+        var calls = 0;
+        _host.Handler.On(_ => true, _ => FakeHttpHandler.Json(HttpStatusCode.OK, "{\"call\":" + Interlocked.Increment(ref calls) + "}"));
+
+        await _host.Http.GetAsync(Request(), CancellationToken.None);
+        var refreshed = await _host.Http.GetAsync(Request() with { RefreshCache = true }, CancellationToken.None);
+        var cached = await _host.Http.GetAsync(Request(), CancellationToken.None);
+
+        Assert.False(refreshed.FromCache);
+        Assert.Equal("{\"call\":2}", refreshed.Body);
+        Assert.True(cached.FromCache);
+        Assert.Equal("{\"call\":2}", cached.Body);
+        Assert.Equal(2, _host.Handler.Requests.Count);
+    }
+
+    [Fact]
     public async Task Cancellation_IsNotSwallowed()
     {
         _host.Handler.On(_ => true, _ => FakeHttpHandler.Json(HttpStatusCode.OK, "{}"));

@@ -33,6 +33,9 @@ internal static class LookupQueryFactory
             Ids = Ids(info),
             Language = language,
             Country = country,
+
+            // Jellyfin marks only a refresh started from the dashboard as not automated.
+            RefreshCache = !info.IsAutomated,
         };
 
         return info switch

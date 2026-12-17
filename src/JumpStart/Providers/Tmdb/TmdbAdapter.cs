@@ -26,6 +26,7 @@ internal sealed class TmdbAdapter : IMetadataSourceAdapter
     private static readonly TimeSpan _searchCache = TimeSpan.FromHours(24);
     private static readonly TimeSpan _detailsCache = TimeSpan.FromDays(7);
     private static readonly TimeSpan _episodeCache = TimeSpan.FromDays(3);
+    private static readonly TimeSpan _endedEpisodeCache = TimeSpan.FromDays(30);
 
     private static readonly JsonSerializerOptions _json = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
 
@@ -61,12 +62,12 @@ internal sealed class TmdbAdapter : IMetadataSourceAdapter
         if (query.Year is int year)
         {
             page = await GetAsync<TmdbPage<TmdbSearchItem>>(
-                basePath + string.Create(CultureInfo.InvariantCulture, $"&{yearParameter}={year}"), _searchCache, cancellationToken).ConfigureAwait(false);
+                basePath + string.Create(CultureInfo.InvariantCulture, $"&{yearParameter}={year}"), _searchCache, query.RefreshCache, cancellationToken).ConfigureAwait(false);
         }
 
         if (page is null || page.Results.Count == 0)
         {
-            page = await GetAsync<TmdbPage<TmdbSearchItem>>(basePath, _searchCache, cancellationToken).ConfigureAwait(false);
+            page = await GetAsync<TmdbPage<TmdbSearchItem>>(basePath, _searchCache, query.RefreshCache, cancellationToken).ConfigureAwait(false);
         }
 
         return (page?.Results ?? []).Where(r => r.Id > 0).Take(20).Select(r => TmdbMapper.ToCandidate(r, query.Kind)).ToList();
@@ -92,7 +93,7 @@ internal sealed class TmdbAdapter : IMetadataSourceAdapter
                 continue;
             }
 
-            var found = await GetAsync<TmdbFindResponse>($"find/{value}?external_source={source}", _detailsCache, cancellationToken).ConfigureAwait(false);
+            var found = await GetAsync<TmdbFindResponse>($"find/{value}?external_source={source}", _detailsCache, refreshCache: false, cancellationToken).ConfigureAwait(false);
             var match = (kind == MediaKind.Movie ? found?.MovieResults : found?.TvResults)?.FirstOrDefault(r => r.Id > 0);
             if (match is not null)
             {
@@ -119,27 +120,31 @@ internal sealed class TmdbAdapter : IMetadataSourceAdapter
                 var movie = await GetAsync<TmdbMovie>(
                     $"movie/{id}?language={language}&append_to_response=credits,release_dates,images,keywords,external_ids&include_image_language={imageLanguages}",
                     _detailsCache,
+                    query.RefreshCache,
                     cancellationToken).ConfigureAwait(false);
                 return movie is null ? null : TmdbMapper.FromMovie(movie, query);
 
             case MediaKind.Series:
                 var series = await GetAsync<TmdbSeries>(
-                    $"tv/{id}?language={language}&append_to_response=credits,content_ratings,images,keywords,external_ids&include_image_language={imageLanguages}",
+                    SeriesPath(id, language, imageLanguages),
                     _detailsCache,
+                    query.RefreshCache,
                     cancellationToken).ConfigureAwait(false);
                 return series is null ? null : TmdbMapper.FromSeries(series, query);
 
             case MediaKind.Season when query.SeasonNumber is int seasonNumber and >= 0:
                 var season = await GetAsync<TmdbSeason>(
                     string.Create(CultureInfo.InvariantCulture, $"tv/{id}/season/{seasonNumber}?language={language}&append_to_response=images,external_ids&include_image_language={imageLanguages}"),
-                    _episodeCache,
+                    await EpisodeCacheDurationAsync(id, language, imageLanguages, cancellationToken).ConfigureAwait(false),
+                    query.RefreshCache,
                     cancellationToken).ConfigureAwait(false);
                 return season is null ? null : TmdbMapper.FromSeason(season, providerItemId, query);
 
             case MediaKind.Episode when query.SeasonNumber is int s and >= 0 && query.EpisodeNumber is int e and >= 0:
                 var episode = await GetAsync<TmdbEpisode>(
                     string.Create(CultureInfo.InvariantCulture, $"tv/{id}/season/{s}/episode/{e}?language={language}&append_to_response=credits,images,external_ids&include_image_language={imageLanguages}"),
-                    _episodeCache,
+                    await EpisodeCacheDurationAsync(id, language, imageLanguages, cancellationToken).ConfigureAwait(false),
+                    query.RefreshCache,
                     cancellationToken).ConfigureAwait(false);
                 return episode is null ? null : TmdbMapper.FromEpisode(episode, providerItemId, query);
 
@@ -157,7 +162,7 @@ internal sealed class TmdbAdapter : IMetadataSourceAdapter
 
         try
         {
-            var response = await _http.GetAsync(Request("configuration", TimeSpan.Zero), cancellationToken).ConfigureAwait(false);
+            var response = await _http.GetAsync(Request("configuration", TimeSpan.Zero, refreshCache: false), cancellationToken).ConfigureAwait(false);
             return response.StatusCode switch
             {
                 200 => new ConnectionTestResult(true, "TMDB accepted the credentials."),
@@ -171,10 +176,24 @@ internal sealed class TmdbAdapter : IMetadataSourceAdapter
         }
     }
 
-    private async Task<T?> GetAsync<T>(string pathAndQuery, TimeSpan cacheDuration, CancellationToken cancellationToken)
+    private static string SeriesPath(int id, string language, string imageLanguages)
+        => $"tv/{id}?language={language}&append_to_response=credits,content_ratings,images,keywords,external_ids&include_image_language={imageLanguages}";
+
+    /// <summary>
+    /// Season and episode details of an ended series no longer change, so they are kept longer.
+    /// The series status comes from the cached series details, even on a dashboard refresh,
+    /// so refreshing a whole series does not fetch the series once per episode.
+    /// </summary>
+    private async Task<TimeSpan> EpisodeCacheDurationAsync(int seriesId, string language, string imageLanguages, CancellationToken cancellationToken)
+    {
+        var series = await GetAsync<TmdbSeries>(SeriesPath(seriesId, language, imageLanguages), _detailsCache, refreshCache: false, cancellationToken).ConfigureAwait(false);
+        return series is not null && TmdbMapper.HasEnded(series) ? _endedEpisodeCache : _episodeCache;
+    }
+
+    private async Task<T?> GetAsync<T>(string pathAndQuery, TimeSpan cacheDuration, bool refreshCache, CancellationToken cancellationToken)
         where T : class
     {
-        var response = await _http.GetAsync(Request(pathAndQuery, cacheDuration), cancellationToken).ConfigureAwait(false);
+        var response = await _http.GetAsync(Request(pathAndQuery, cacheDuration, refreshCache), cancellationToken).ConfigureAwait(false);
         switch (response.StatusCode)
         {
             case 200:
@@ -196,8 +215,8 @@ internal sealed class TmdbAdapter : IMetadataSourceAdapter
         }
     }
 
-    private ProviderRequest Request(string pathAndQuery, TimeSpan cacheDuration)
-        => new(MetadataSource.Tmdb, pathAndQuery, cacheDuration) { Authorize = Authorize };
+    private ProviderRequest Request(string pathAndQuery, TimeSpan cacheDuration, bool refreshCache)
+        => new(MetadataSource.Tmdb, pathAndQuery, cacheDuration) { Authorize = Authorize, RefreshCache = refreshCache };
 
     private void Authorize(HttpRequestMessage message)
     {

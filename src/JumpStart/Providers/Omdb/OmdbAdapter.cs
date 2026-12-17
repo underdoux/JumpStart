@@ -65,7 +65,7 @@ internal sealed class OmdbAdapter : IMetadataSourceAdapter, IRatingSourceAdapter
             return null;
         }
 
-        var title = await GetTitleAsync(providerItemId, cancellationToken).ConfigureAwait(false);
+        var title = await GetTitleAsync(providerItemId, cancellationToken, refreshCache: query.RefreshCache).ConfigureAwait(false);
         return title is null ? null : ToRecord(title, query.Kind, providerItemId);
     }
 
@@ -178,12 +178,13 @@ internal sealed class OmdbAdapter : IMetadataSourceAdapter, IRatingSourceAdapter
         }
     }
 
-    private async Task<OmdbTitle?> GetTitleAsync(string imdbId, CancellationToken cancellationToken, bool useCache = true)
+    private async Task<OmdbTitle?> GetTitleAsync(string imdbId, CancellationToken cancellationToken, bool useCache = true, bool refreshCache = false)
     {
         var request = new ProviderRequest(MetadataSource.Omdb, "?i=" + imdbId + "&plot=full", useCache ? _cacheDuration : TimeSpan.Zero)
         {
             Authorize = Authorize,
             IsCacheable = IsFound,
+            RefreshCache = refreshCache,
         };
 
         var response = await _http.GetAsync(request, cancellationToken).ConfigureAwait(false);

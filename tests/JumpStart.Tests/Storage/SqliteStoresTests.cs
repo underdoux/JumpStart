@@ -75,6 +75,20 @@ public sealed class SqliteStoresTests : IDisposable
     }
 
     [Fact]
+    public async Task Cache_RemovesOneProviderOnly()
+    {
+        await _database.InitializeAsync(CancellationToken.None);
+        var cache = Cache();
+        await cache.SetAsync(MetadataSource.Tmdb, "movie/603", "tmdb", TimeSpan.FromHours(1), CancellationToken.None);
+        await cache.SetAsync(MetadataSource.Omdb, "?i=tt0133093", "omdb", TimeSpan.FromHours(1), CancellationToken.None);
+
+        await cache.RemoveProviderAsync(MetadataSource.Tmdb, CancellationToken.None);
+
+        Assert.Null(await cache.GetAsync(MetadataSource.Tmdb, "movie/603", CancellationToken.None));
+        Assert.Equal("omdb", await cache.GetAsync(MetadataSource.Omdb, "?i=tt0133093", CancellationToken.None));
+    }
+
+    [Fact]
     public async Task Stores_BeforeInitialization_AreHarmlessMisses()
     {
         var cache = Cache();
@@ -82,6 +96,7 @@ public sealed class SqliteStoresTests : IDisposable
 
         await cache.SetAsync(MetadataSource.Tmdb, "k", "v", TimeSpan.FromHours(1), CancellationToken.None);
         Assert.Null(await cache.GetAsync(MetadataSource.Tmdb, "k", CancellationToken.None));
+        await cache.RemoveProviderAsync(MetadataSource.Tmdb, CancellationToken.None);
         await store.SaveEnrichmentAsync("movie:tmdb:1", [], [], CancellationToken.None);
         Assert.Null(await store.GetEnrichmentAsync("movie:tmdb:1", CancellationToken.None));
     }

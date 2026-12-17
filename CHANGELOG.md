@@ -6,6 +6,7 @@ All notable changes to Jump Start are documented here. The format follows [Keep 
 
 ### Added
 
+- Refreshing an item from the dashboard now fetches fresh data from TMDB and OMDb instead of the stored copy. Seasons and episodes of a series that has ended are kept 30 days instead of 3, and the stored data of a provider you turn off is deleted.
 - Watched status now survives a crash during a move or an undo: after Jellyfin restarts and finds the file, each user's watch history is restored where the video now is. This includes what was watched after the move and before an undo.
 - The setting "Maximum concurrent provider requests" now works: Jump Start keeps at most that many requests to TMDB, OMDb and other providers in flight at once (default 4). A change takes effect without a restart.
 - New setting "Plan new library items" (off by default): when Jellyfin adds a film or episode to the Movies, TV or Anime folder, Jump Start prepares a plan for it and shows it on the Organize tab with a button to open it. Nothing moves until you approve it there. New API: `GET /JumpStart/Organization/Library/Review`.

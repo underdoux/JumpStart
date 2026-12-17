@@ -147,6 +147,8 @@ internal static class TmdbMapper
                 string.Create(CultureInfo.InvariantCulture, $"tv/{seriesId}/season/{episode.SeasonNumber}/episode/{episode.EpisodeNumber}")),
         };
 
+    public static bool HasEnded(TmdbSeries series) => SeriesState(series.Status) == Core.Enums.SeriesState.Ended;
+
     public static DateOnly? ParseDate(string? value)
         => DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : null;
 

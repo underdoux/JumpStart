@@ -84,7 +84,7 @@ internal sealed partial class ProviderHttpClient : IDisposable
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        if (request.CacheDuration > TimeSpan.Zero)
+        if (request.CacheDuration > TimeSpan.Zero && !request.RefreshCache)
         {
             var cached = await _cache.GetAsync(request.Source, request.PathAndQuery, cancellationToken).ConfigureAwait(false);
             if (cached is not null)

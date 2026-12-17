@@ -118,8 +118,8 @@ Unified = Σ (w_i · adj_i) / Σ w_i      over providers that HAVE a rating
 
 | Data | Default TTL | Notes |
 |---|---|---|
-| Movie/series details | 7 days | Invalidated by manual refresh |
-| Episode details | 3 days for airing seasons, 30 days for ended series | |
+| Movie/series details | 7 days | Fetched again on a refresh started from the dashboard |
+| Season and episode details | 3 days; 30 days when the series has ended or was canceled | Fetched again on a refresh started from the dashboard |
 | Ratings | 24 hours | |
 | Search results | 24 hours | Keyed by normalized query |
 | Artwork URLs | 30 days | Images themselves are saved by Jellyfin, not cached by Jump Start |
@@ -127,7 +127,11 @@ Unified = Σ (w_i · adj_i) / Σ w_i      over providers that HAVE a rating
 
 Cache entries are deleted when a provider is disabled. Size cap (default 200 MB) with least-recently-used eviction.
 
-**Implemented in Phase 4:** search 24 h, movie/series details 7 days, season and episode details 3 days, OMDb responses (ratings included) 24 h; size cap with least-recently-used eviction. **Not yet:** the 30-day TTL for ended series, deleting a disabled provider's entries, and bypassing the cache on a manual "Replace all metadata" refresh. Artwork URLs are part of the cached details response.
+**Implemented:** search 24 h, movie/series details 7 days, season and episode details 3 days or 30 days for an ended series, OMDb responses (ratings included) 24 h; size cap with least-recently-used eviction. Artwork URLs are part of the cached details response. Further details (2026-12-18):
+
+- **Ended series.** Whether a series has ended comes from its TMDB details (status `Ended` or `Canceled`), read through the same cache entry as the series itself. If TMDB has no series details, the short lifetime applies.
+- **Refresh from the dashboard.** Jellyfin marks a refresh that a person starts from the dashboard as not automated (`ItemLookupInfo.IsAutomated = false`), in every refresh mode. A provider cannot see which mode was chosen, so Jump Start skips the cached search, details and OMDb responses for any such refresh, and stores the fresh responses for later lookups. The ID lookup (`find`) and the series status used for the cache lifetime still come from the cache, so refreshing a series does not fetch the series once per episode. Refreshing a whole library this way can use up OMDb's daily quota; OMDb is then paused until the quota resets, as for any quota error.
+- **Disabled provider.** When the server starts and each time the settings are saved, the cached responses of TMDB or OMDb are deleted if that provider is turned off (`ProviderCachePurgeService`). The IMDb ratings file is not part of this cache.
 
 ## 7. Sources
 

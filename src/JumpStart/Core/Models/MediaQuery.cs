@@ -38,6 +38,12 @@ public sealed record MediaQuery
     /// <summary>Gets the preferred metadata country as an ISO 3166-1 code, such as <c>US</c>.</summary>
     public string? Country { get; init; }
 
+    /// <summary>
+    /// Gets a value indicating whether cached provider responses are skipped and fetched again.
+    /// Set for a refresh that a person started from the dashboard; the fresh responses refill the cache.
+    /// </summary>
+    public bool RefreshCache { get; init; }
+
     /// <summary>Gets the language tag for providers that accept one, such as <c>en-US</c>.</summary>
     public string LanguageTag => string.IsNullOrEmpty(Country) ? Language : Language + "-" + Country;
 
