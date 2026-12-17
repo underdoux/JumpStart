@@ -135,7 +135,7 @@ Publishing a public release always requires the owner's explicit go-ahead.
 | **6. Safe Rename + Move** ✅ (live repeat of the watched-state check pending) | `SafeFileOperationService`, journal, rollback, recovery, cross-volume protocol, library sync | Full fault-injection suite green |
 | **7. Sidecars** ✅ | Detection, association, renaming, NFO/artwork/chapter handling | Sidecar matrix tests |
 | **8. Automatic processing** 🟡 (inbox-to-library moves built; automatic pipeline next) | Inbox watcher, stability monitor, `ItemAdded`, queues, scheduled tasks | Soak test with simulated slow downloads |
-| **9. Dashboard** | All sections from the brief, admin API, confirmation flows, accessibility pass | Manual walkthrough + keyboard-only check |
+| **9. Dashboard** 🟡 (Organize and History tabs built; accessibility pass and live walkthrough open) | All sections from the brief, admin API, confirmation flows, accessibility pass | Manual walkthrough + keyboard-only check |
 | **10. Advanced** | TVDB, Trakt, AniList, Fanart.tv, IMDb dataset import (deferred from Phase 4), quality score, duplicates, artwork management (the Unified Score calculator was built early, in Phase 4) | Per-feature tests |
 | **11. GitHub automation** | Remaining workflows, Dependabot, templates, community docs, Pages manifest | Workflows validated by `actionlint` and a dry-run tag on a fork or test tag |
 | **12. QA & release** | Integration tests on Jellyfin 12 (sync, duplicates, watched state), security and performance review, docs review | All §48 acceptance criteria evaluated; owner approves `v1.0.0` |

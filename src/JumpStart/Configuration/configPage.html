@@ -13,9 +13,35 @@
                     <span>Jump Start</span>
                 </h2>
                 <p class="fieldDescription">
-                    Development build. Metadata enrichment is available. Organizer paths and naming rules can be
-                    configured below; file planning and organization controls are still in development.
+                    Development build. Settings holds every option. Organize shows a plan before anything moves and
+                    moves only what you confirm. History lists every move and can put the files back.
                 </p>
+
+                <style>
+                    #JumpStartConfigPage .jsTabs { display: flex; flex-wrap: wrap; gap: 0.5em; margin: 1em 0 1.5em; }
+                    #JumpStartConfigPage .jsTab { border-bottom: 3px solid transparent; }
+                    #JumpStartConfigPage .jsTab[aria-selected="true"] { border-bottom-color: #1E6BFF; font-weight: bold; }
+                    #JumpStartConfigPage .jsTableWrap { overflow-x: auto; margin: 1em 0; }
+                    #JumpStartConfigPage .jsTable { width: 100%; border-collapse: collapse; }
+                    #JumpStartConfigPage .jsTable th, #JumpStartConfigPage .jsTable td { text-align: left; vertical-align: top; padding: 0.45em 0.6em; border-bottom: 1px solid rgba(128, 128, 128, 0.3); }
+                    #JumpStartConfigPage .jsPath { font-family: monospace; font-size: 0.9em; word-break: break-all; }
+                    #JumpStartConfigPage .jsBadge { display: inline-block; padding: 0.1em 0.6em; border: 1px solid currentColor; border-radius: 1em; font-size: 0.85em; white-space: nowrap; }
+                    #JumpStartConfigPage .jsNotice { margin: 0.75em 0; padding: 0.6em 0.9em; border-left: 4px solid #E0A100; }
+                    #JumpStartConfigPage .jsRowResult { display: block; margin-top: 0.3em; font-size: 0.9em; }
+                    #JumpStartConfigPage .jsButtonRow { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5em; margin: 1em 0; }
+                    #JumpStartConfigPage dialog.jsDialog { width: calc(100% - 2em); max-width: 40em; padding: 1.5em; border: 1px solid rgba(128, 128, 128, 0.5); border-radius: 0.5em; }
+                    #JumpStartConfigPage dialog.jsDialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+                    #JumpStartConfigPage .jsDialogBody { max-height: 60vh; overflow-y: auto; }
+                    #JumpStartConfigPage .jsDialogButtons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5em; margin-top: 1.25em; }
+                </style>
+
+                <div class="jsTabs" role="tablist" aria-label="Jump Start sections">
+                    <button is="emby-button" type="button" role="tab" id="jsTabSettingsButton" class="emby-button jsTab" aria-controls="jsTabSettings" aria-selected="true">Settings</button>
+                    <button is="emby-button" type="button" role="tab" id="jsTabOrganizeButton" class="emby-button jsTab" aria-controls="jsTabOrganize" aria-selected="false" tabindex="-1">Organize</button>
+                    <button is="emby-button" type="button" role="tab" id="jsTabHistoryButton" class="emby-button jsTab" aria-controls="jsTabHistory" aria-selected="false" tabindex="-1">History</button>
+                </div>
+
+                <div id="jsTabSettings" role="tabpanel" aria-labelledby="jsTabSettingsButton">
 
                 <section class="verticalSection" aria-labelledby="jsStatusTitle">
                     <h3 id="jsStatusTitle" class="sectionTitle">Status</h3>
@@ -237,6 +263,104 @@
                     </p>
                     <div id="jsCredentials"></div>
                 </section>
+                </div>
+
+                <div id="jsTabOrganize" role="tabpanel" aria-labelledby="jsTabOrganizeButton" hidden>
+                    <p class="fieldDescription">
+                        Making a plan only reads your folders. Files move only after you select them and confirm.
+                        Every move is recorded, and you can undo it from History.
+                    </p>
+                    <div id="jsOrganizeNotice" class="jsNotice" role="status" hidden></div>
+                    <div class="selectContainer">
+                        <label class="selectLabel" for="jsPlanRoot">Folder to organize</label>
+                        <select is="emby-select" id="jsPlanRoot" class="emby-select-withcolor emby-select"></select>
+                    </div>
+                    <div class="jsButtonRow">
+                        <button is="emby-button" type="button" id="jsGeneratePlan" class="raised emby-button"><span>Make a plan</span></button>
+                    </div>
+                    <div id="jsPlanStatus" class="fieldDescription" role="status" aria-live="polite"></div>
+
+                    <div id="jsPlanResult" hidden>
+                        <p id="jsPlanSummary"></p>
+                        <div class="selectContainer">
+                            <label class="selectLabel" for="jsPlanFilter">Show</label>
+                            <select is="emby-select" id="jsPlanFilter" class="emby-select-withcolor emby-select"></select>
+                        </div>
+                        <div class="jsTableWrap">
+                            <table class="jsTable">
+                                <caption class="fieldDescription" style="text-align: left;">Planned changes, one row per video</caption>
+                                <thead>
+                                    <tr>
+                                        <th scope="col"><input type="checkbox" id="jsPlanSelectAll" aria-label="Select every row shown that can be moved" /></th>
+                                        <th scope="col">Current file</th>
+                                        <th scope="col">New name</th>
+                                        <th scope="col">Type</th>
+                                        <th scope="col">Confidence</th>
+                                        <th scope="col">Status</th>
+                                        <th scope="col"><span style="position: absolute; left: -10000px;">Details</span></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="jsPlanRows"></tbody>
+                            </table>
+                        </div>
+                        <div class="jsButtonRow">
+                            <button is="emby-button" type="button" id="jsPlanMore" class="emby-button" hidden><span>Show more</span></button>
+                        </div>
+                        <div id="jsPlanExtras"></div>
+                        <div class="jsButtonRow">
+                            <button is="emby-button" type="button" id="jsApplySelected" class="raised button-submit emby-button" disabled><span>Move selected</span></button>
+                            <span id="jsApplyHint" class="fieldDescription"></span>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="jsTabHistory" role="tabpanel" aria-labelledby="jsTabHistoryButton" hidden>
+                    <p class="fieldDescription">Every move Jump Start made, newest first.</p>
+                    <div class="jsButtonRow">
+                        <button is="emby-button" type="button" id="jsHistoryRefresh" class="emby-button"><span>Refresh</span></button>
+                    </div>
+                    <div id="jsHistoryStatus" class="fieldDescription" role="status" aria-live="polite"></div>
+                    <div class="jsTableWrap">
+                        <table class="jsTable">
+                            <caption class="fieldDescription" style="text-align: left;">Moves, newest first</caption>
+                            <thead>
+                                <tr>
+                                    <th scope="col">Started</th>
+                                    <th scope="col">Item</th>
+                                    <th scope="col">State</th>
+                                    <th scope="col">Steps done</th>
+                                    <th scope="col"><span style="position: absolute; left: -10000px;">Details</span></th>
+                                </tr>
+                            </thead>
+                            <tbody id="jsHistoryRows"></tbody>
+                        </table>
+                    </div>
+                    <div class="jsButtonRow">
+                        <button is="emby-button" type="button" id="jsHistoryNewer" class="emby-button" disabled><span>Newer</span></button>
+                        <button is="emby-button" type="button" id="jsHistoryOlder" class="emby-button" disabled><span>Older</span></button>
+                    </div>
+
+                    <section id="jsOperationDetail" class="verticalSection" aria-labelledby="jsOperationTitle" hidden>
+                        <h3 id="jsOperationTitle" class="sectionTitle" tabindex="-1">Move details</h3>
+                        <dl id="jsOperationFacts"></dl>
+                        <p id="jsOperationGuidance" class="jsNotice" hidden></p>
+                        <h4>Steps</h4>
+                        <ol id="jsOperationSteps"></ol>
+                        <div class="jsButtonRow">
+                            <button is="emby-button" type="button" id="jsRollback" class="raised emby-button" hidden><span>Undo this move</span></button>
+                            <span id="jsRollbackStatus" class="fieldDescription" role="status" aria-live="polite"></span>
+                        </div>
+                    </section>
+                </div>
+
+                <dialog id="jsConfirmDialog" class="jsDialog" aria-labelledby="jsConfirmTitle">
+                    <h3 id="jsConfirmTitle" class="sectionTitle"></h3>
+                    <div id="jsConfirmBody" class="jsDialogBody"></div>
+                    <div class="jsDialogButtons">
+                        <button is="emby-button" type="button" id="jsConfirmCancel" class="emby-button"><span>Cancel</span></button>
+                        <button is="emby-button" type="button" id="jsConfirmOk" class="raised button-submit emby-button"><span></span></button>
+                    </div>
+                </dialog>
             </div>
         </div>
         <script type="text/javascript">
@@ -263,7 +387,7 @@
 
                 function el(id) { return page.querySelector('#' + id); }
 
-                function apiUrl(path) { return ApiClient.getUrl('JumpStart/' + path); }
+                function apiUrl(path, params) { return ApiClient.getUrl('JumpStart/' + path, params); }
 
                 function showError(message) {
                     Dashboard.hideLoadingMsg();
@@ -408,10 +532,838 @@
                         .then(function () { Dashboard.hideLoadingMsg(); }, function () { showError('The credential could not be removed.'); });
                 }
 
+                // ---- Organize and History ------------------------------------------------------
+
+                var rootFields = { Movies: 'MoviesRootPath', Tv: 'TvRootPath', Anime: 'AnimeRootPath', Inbox: 'InboxRootPath' };
+                var rootLabels = { Movies: 'Movies', Tv: 'TV shows', Anime: 'Anime', Inbox: 'Inbox' };
+                var statusLabels = { Ready: 'Ready', RequiresReview: 'Needs review', AlreadyOrganized: 'Already organized', Blocked: 'Blocked', Skipped: 'Skipped' };
+                var classLabels = { Unknown: 'Unknown', Movie: 'Movie', MultiPartMovie: 'Movie (multi-part)', Episode: 'Episode', Special: 'Special', Extra: 'Extra' };
+                var skipLabels = { SymbolicLink: 'link', IncompleteDownload: 'download not finished', Inaccessible: 'cannot be read', TooDeep: 'too many folder levels', TrickplayFolder: 'trickplay folder' };
+                var stateLabels = { Executing: 'In progress', Completed: 'Completed', SyncPending: 'Waiting for Jellyfin', RolledBack: 'Undone', RollingBack: 'Undo interrupted', NeedsAttention: 'Needs attention' };
+                var stepStateLabels = { Pending: 'not started', Started: 'started', Done: 'done', Failed: 'failed', Reverted: 'undone' };
+                var rowPageSize = 200;
+                var historyPageSize = 25;
+
+                var savedConfig = null;
+                var plan = null;
+                var planRowsShown = rowPageSize;
+                var planSelected = {};
+                var planResults = {};
+                var planExpanded = {};
+                var planRowRefs = {};
+                var applying = false;
+                var historyOffset = 0;
+                var currentOperationId = null;
+
+                function make(tag, text, className) {
+                    var node = document.createElement(tag);
+                    if (text !== undefined && text !== null) {
+                        node.textContent = text;
+                    }
+                    if (className) {
+                        node.className = className;
+                    }
+                    return node;
+                }
+
+                function makeButton(label, className) {
+                    var button = make('button', label, className || 'emby-button');
+                    button.type = 'button';
+                    button.setAttribute('is', 'emby-button');
+                    return button;
+                }
+
+                function baseName(path) {
+                    if (!path) {
+                        return '';
+                    }
+                    var parts = String(path).split(/[\\/]/);
+                    return parts[parts.length - 1] || String(path);
+                }
+
+                function plural(count, one, many) {
+                    return count + ' ' + (count === 1 ? one : many);
+                }
+
+                function formatTime(value) {
+                    var date = new Date(value);
+                    return isNaN(date.getTime()) ? '' : date.toLocaleString();
+                }
+
+                // ApiClient rejects with the HTTP response; read the server's user-safe message from it.
+                function readError(error, fallback) {
+                    var status = error && typeof error.status === 'number' ? error.status : 0;
+                    if (!error || typeof error.json !== 'function') {
+                        return Promise.resolve({ status: status, message: fallback });
+                    }
+                    return error.json().then(function (body) {
+                        var detail = body && (body.detail || body.Detail || body.title || body.Title);
+                        return { status: status, message: detail || fallback };
+                    }, function () {
+                        return { status: status, message: fallback };
+                    });
+                }
+
+                function themeColors() {
+                    var style = window.getComputedStyle(document.body);
+                    var background = style.backgroundColor;
+                    if (!background || background === 'transparent' || background === 'rgba(0, 0, 0, 0)') {
+                        background = '#202020';
+                    }
+                    return { background: background, color: style.color || '#ffffff' };
+                }
+
+                // Asks in a modal dialog. Resolves true only when the confirm button is pressed.
+                function confirmDialog(title, content, confirmLabel) {
+                    var dialog = el('jsConfirmDialog');
+                    if (!dialog || typeof dialog.showModal !== 'function') {
+                        var text = [title].concat(content.map(function (node) { return typeof node === 'string' ? node : node.textContent; })).join('\n\n');
+                        return Promise.resolve(window.confirm(text));
+                    }
+
+                    var returnFocus = document.activeElement;
+                    var body = el('jsConfirmBody');
+                    var ok = el('jsConfirmOk');
+                    var cancel = el('jsConfirmCancel');
+                    var colors = themeColors();
+                    dialog.style.backgroundColor = colors.background;
+                    dialog.style.color = colors.color;
+                    el('jsConfirmTitle').textContent = title;
+                    body.textContent = '';
+                    content.forEach(function (node) {
+                        body.appendChild(typeof node === 'string' ? make('p', node) : node);
+                    });
+                    ok.textContent = confirmLabel;
+
+                    return new Promise(function (resolve) {
+                        var finished = false;
+                        function finish(value) {
+                            if (finished) {
+                                return;
+                            }
+                            finished = true;
+                            ok.removeEventListener('click', onOk);
+                            cancel.removeEventListener('click', onCancel);
+                            dialog.removeEventListener('close', onCancel);
+                            if (dialog.open) {
+                                dialog.close();
+                            }
+                            if (returnFocus && typeof returnFocus.focus === 'function') {
+                                returnFocus.focus();
+                            }
+                            resolve(value);
+                        }
+                        function onOk() { finish(true); }
+                        function onCancel() { finish(false); }
+                        ok.addEventListener('click', onOk);
+                        cancel.addEventListener('click', onCancel);
+                        dialog.addEventListener('close', onCancel);
+                        dialog.showModal();
+                        cancel.focus();
+                    });
+                }
+
+                function loadSavedConfig() {
+                    return ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                        savedConfig = config;
+                        return config;
+                    });
+                }
+
+                function configuredRoots() {
+                    if (!savedConfig) {
+                        return [];
+                    }
+                    return Object.keys(rootFields).filter(function (kind) {
+                        return (savedConfig[rootFields[kind]] || '').trim() !== '';
+                    });
+                }
+
+                function moveBlocker() {
+                    if (!savedConfig) {
+                        return 'Settings are still loading.';
+                    }
+                    if (savedConfig.DryRun) {
+                        return 'Dry run is on, so you can review plans but nothing will move. Turn off Dry run under Settings and save to move files.';
+                    }
+                    if (!savedConfig.EnableManualOrganization) {
+                        return 'Manual organization is off, so you can review plans but nothing will move. Turn it on under Settings and save to move files.';
+                    }
+                    return null;
+                }
+
+                // ---- Tabs ----
+
+                var tabs = ['Settings', 'Organize', 'History'];
+
+                function showTab(name, focus) {
+                    tabs.forEach(function (tab) {
+                        var selected = tab === name;
+                        var button = el('jsTab' + tab + 'Button');
+                        button.setAttribute('aria-selected', selected ? 'true' : 'false');
+                        button.tabIndex = selected ? 0 : -1;
+                        el('jsTab' + tab).hidden = !selected;
+                        if (selected && focus) {
+                            button.focus();
+                        }
+                    });
+                    if (name === 'Organize') {
+                        openOrganize();
+                    } else if (name === 'History') {
+                        loadHistory(historyOffset);
+                    }
+                }
+
+                tabs.forEach(function (tab, index) {
+                    var button = el('jsTab' + tab + 'Button');
+                    button.addEventListener('click', function () { showTab(tab, false); });
+                    button.addEventListener('keydown', function (e) {
+                        var next = null;
+                        if (e.key === 'ArrowRight') {
+                            next = tabs[(index + 1) % tabs.length];
+                        } else if (e.key === 'ArrowLeft') {
+                            next = tabs[(index + tabs.length - 1) % tabs.length];
+                        } else if (e.key === 'Home') {
+                            next = tabs[0];
+                        } else if (e.key === 'End') {
+                            next = tabs[tabs.length - 1];
+                        }
+                        if (next) {
+                            e.preventDefault();
+                            showTab(next, true);
+                        }
+                    });
+                });
+
+                // ---- Organize ----
+
+                function updateOrganizeControls() {
+                    var roots = configuredRoots();
+                    var blocker = moveBlocker();
+                    var notice = el('jsOrganizeNotice');
+                    if (savedConfig && roots.length === 0) {
+                        notice.textContent = 'No folder is set yet. Add a Movies, TV shows, Anime or Inbox root under Settings and save.';
+                        notice.hidden = false;
+                    } else if (blocker && savedConfig) {
+                        notice.textContent = blocker;
+                        notice.hidden = false;
+                    } else {
+                        notice.hidden = true;
+                    }
+                    el('jsGeneratePlan').disabled = applying || roots.length === 0;
+                    el('jsPlanRoot').disabled = applying || roots.length === 0;
+                    updateApplyButton();
+                }
+
+                function openOrganize() {
+                    loadSavedConfig().then(function () {
+                        var select = el('jsPlanRoot');
+                        var previous = select.value;
+                        select.textContent = '';
+                        configuredRoots().forEach(function (kind) {
+                            var option = make('option', rootLabels[kind] + ' (' + savedConfig[rootFields[kind]] + ')');
+                            option.value = kind;
+                            select.appendChild(option);
+                        });
+                        if (previous && configuredRoots().indexOf(previous) >= 0) {
+                            select.value = previous;
+                        }
+                        updateOrganizeControls();
+                    }, function () {
+                        el('jsPlanStatus').textContent = 'Jump Start settings could not be loaded.';
+                    });
+                }
+
+                function isSelectable(item) {
+                    var result = planResults[item.SourcePath];
+                    return (item.Status === 'Ready' || item.Status === 'RequiresReview')
+                        && item.Steps && item.Steps.length > 0
+                        && !(result && result.done);
+                }
+
+                function filteredItems() {
+                    var filter = el('jsPlanFilter').value;
+                    return plan.Items.filter(function (item) {
+                        return !filter || filter === 'All' || item.Status === filter;
+                    });
+                }
+
+                function selectedItems() {
+                    if (!plan) {
+                        return [];
+                    }
+                    return plan.Items.filter(function (item) {
+                        return planSelected[item.SourcePath] && isSelectable(item);
+                    });
+                }
+
+                function updateApplyButton() {
+                    var button = el('jsApplySelected');
+                    var hint = el('jsApplyHint');
+                    var count = selectedItems().length;
+                    var blocker = moveBlocker();
+                    button.textContent = count > 0 ? 'Move ' + plural(count, 'selected item', 'selected items') : 'Move selected';
+                    button.disabled = applying || count === 0 || blocker !== null;
+                    if (applying) {
+                        hint.textContent = 'Moving files one at a time…';
+                    } else if (blocker && plan) {
+                        hint.textContent = blocker;
+                    } else if (count === 0 && plan) {
+                        hint.textContent = 'Select the rows you want to move.';
+                    } else {
+                        hint.textContent = '';
+                    }
+                    var visible = plan ? filteredItems().slice(0, planRowsShown).filter(isSelectable) : [];
+                    var selectAll = el('jsPlanSelectAll');
+                    selectAll.disabled = applying || visible.length === 0;
+                    selectAll.checked = visible.length > 0 && visible.every(function (item) { return planSelected[item.SourcePath]; });
+                }
+
+                function statusCounts() {
+                    var counts = {};
+                    plan.Items.forEach(function (item) {
+                        counts[item.Status] = (counts[item.Status] || 0) + 1;
+                    });
+                    return counts;
+                }
+
+                function renderSummary() {
+                    var counts = statusCounts();
+                    var parts = Object.keys(statusLabels).filter(function (status) { return counts[status]; })
+                        .map(function (status) { return counts[status] + ' ' + statusLabels[status].toLowerCase(); });
+                    var text = plan.Items.length === 0
+                        ? 'No videos were found in ' + rootLabels[plan.RootKind] + '.'
+                        : plural(plan.Items.length, 'video', 'videos') + ' found: ' + parts.join(', ') + '.';
+                    if (plan.Truncated) {
+                        text += ' The scan stopped at the file limit, so more files may follow in the next plan.';
+                    }
+                    el('jsPlanSummary').textContent = text;
+
+                    var filter = el('jsPlanFilter');
+                    var previous = filter.value || 'All';
+                    filter.textContent = '';
+                    var all = make('option', 'All (' + plan.Items.length + ')');
+                    all.value = 'All';
+                    filter.appendChild(all);
+                    Object.keys(statusLabels).forEach(function (status) {
+                        if (counts[status]) {
+                            var option = make('option', statusLabels[status] + ' (' + counts[status] + ')');
+                            option.value = status;
+                            filter.appendChild(option);
+                        }
+                    });
+                    filter.value = counts[previous] ? previous : 'All';
+
+                    var extras = el('jsPlanExtras');
+                    extras.textContent = '';
+                    var skipped = plan.Skipped || [];
+                    if (skipped.length > 0) {
+                        var skippedDetails = make('details');
+                        skippedDetails.appendChild(make('summary', plural(skipped.length, 'path was', 'paths were') + ' skipped'));
+                        var skippedList = make('ul');
+                        skipped.forEach(function (skip) {
+                            var li = make('li');
+                            li.appendChild(make('span', skip.Path, 'jsPath'));
+                            li.appendChild(document.createTextNode(' (' + (skipLabels[skip.Reason] || skip.Reason) + ')'));
+                            skippedList.appendChild(li);
+                        });
+                        skippedDetails.appendChild(skippedList);
+                        extras.appendChild(skippedDetails);
+                    }
+                    var orphans = plan.OrphanSidecars || [];
+                    if (orphans.length > 0) {
+                        var orphanDetails = make('details');
+                        orphanDetails.appendChild(make('summary', plural(orphans.length, 'subtitle or artwork file has', 'subtitle or artwork files have') + ' no matching video and will stay where they are'));
+                        var orphanList = make('ul');
+                        orphans.forEach(function (path) {
+                            var li = make('li');
+                            li.appendChild(make('span', path, 'jsPath'));
+                            orphanList.appendChild(li);
+                        });
+                        orphanDetails.appendChild(orphanList);
+                        extras.appendChild(orphanDetails);
+                    }
+                }
+
+                function stepDescription(step) {
+                    var li = make('li');
+                    if (step.Kind === 'CreateDirectory') {
+                        li.appendChild(document.createTextNode('Create folder '));
+                        li.appendChild(make('span', step.DestinationPath, 'jsPath'));
+                    } else {
+                        li.appendChild(document.createTextNode('Move '));
+                        li.appendChild(make('span', step.SourcePath, 'jsPath'));
+                        li.appendChild(document.createTextNode(' to '));
+                        li.appendChild(make('span', step.DestinationPath, 'jsPath'));
+                    }
+                    return li;
+                }
+
+                function planDetailRow(item) {
+                    var row = make('tr');
+                    var cell = make('td');
+                    cell.colSpan = 7;
+                    cell.appendChild(make('div', 'From: ' + item.SourcePath, 'jsPath'));
+                    if (item.DestinationPath) {
+                        cell.appendChild(make('div', 'To: ' + item.DestinationPath, 'jsPath'));
+                    }
+                    if (item.Match) {
+                        cell.appendChild(make('p', 'Matched as: ' + item.Match));
+                    }
+                    if (item.Reasons && item.Reasons.length > 0) {
+                        cell.appendChild(make('p', 'Why it has this status:'));
+                        var reasons = make('ul');
+                        item.Reasons.forEach(function (reason) { reasons.appendChild(make('li', reason)); });
+                        cell.appendChild(reasons);
+                    }
+                    if (item.Collisions && item.Collisions.length > 0) {
+                        cell.appendChild(make('p', 'Something is already in the way:'));
+                        var collisions = make('ul');
+                        item.Collisions.forEach(function (collision) {
+                            var li = make('li', collision.Message + ' ');
+                            li.appendChild(make('span', collision.Path, 'jsPath'));
+                            if (collision.SuggestedPath) {
+                                li.appendChild(document.createTextNode(' Suggested instead: '));
+                                li.appendChild(make('span', collision.SuggestedPath, 'jsPath'));
+                            }
+                            collisions.appendChild(li);
+                        });
+                        cell.appendChild(collisions);
+                    }
+                    if (item.Steps && item.Steps.length > 0) {
+                        cell.appendChild(make('p', 'Steps:'));
+                        var steps = make('ol');
+                        item.Steps.forEach(function (step) { steps.appendChild(stepDescription(step)); });
+                        cell.appendChild(steps);
+                    }
+                    row.appendChild(cell);
+                    return row;
+                }
+
+                function setRowResult(item, text, done) {
+                    planResults[item.SourcePath] = { text: text, done: done === true };
+                    var refs = planRowRefs[item.SourcePath];
+                    if (refs) {
+                        refs.result.textContent = text;
+                        refs.checkbox.disabled = applying || !isSelectable(item);
+                        if (done) {
+                            refs.checkbox.checked = false;
+                        }
+                    }
+                }
+
+                function renderPlanRows() {
+                    var body = el('jsPlanRows');
+                    body.textContent = '';
+                    planRowRefs = {};
+                    var items = filteredItems();
+                    items.slice(0, planRowsShown).forEach(function (item) {
+                        var row = make('tr');
+                        var name = baseName(item.SourcePath);
+
+                        var selectCell = make('td');
+                        var checkbox = document.createElement('input');
+                        checkbox.type = 'checkbox';
+                        checkbox.setAttribute('aria-label', 'Select ' + name);
+                        checkbox.checked = planSelected[item.SourcePath] === true && isSelectable(item);
+                        checkbox.disabled = applying || !isSelectable(item);
+                        checkbox.addEventListener('change', function () {
+                            planSelected[item.SourcePath] = checkbox.checked;
+                            updateApplyButton();
+                        });
+                        selectCell.appendChild(checkbox);
+                        row.appendChild(selectCell);
+
+                        var current = make('td', name);
+                        current.title = item.SourcePath;
+                        row.appendChild(current);
+
+                        var planned = make('td', item.DestinationPath ? baseName(item.DestinationPath) : '—');
+                        if (item.DestinationPath) {
+                            planned.title = item.DestinationPath;
+                        }
+                        if (item.DestinationRootKind && item.DestinationRootKind !== plan.RootKind) {
+                            planned.appendChild(make('span', 'into ' + (rootLabels[item.DestinationRootKind] || item.DestinationRootKind), 'jsRowResult fieldDescription'));
+                        }
+                        row.appendChild(planned);
+
+                        row.appendChild(make('td', (classLabels[item.Class] || item.Class) + (item.IsAnime ? ', anime' : '')));
+                        row.appendChild(make('td', item.Confidence === null || item.Confidence === undefined ? '—' : item.Confidence + '%'));
+
+                        var statusCell = make('td');
+                        statusCell.appendChild(make('span', statusLabels[item.Status] || item.Status, 'jsBadge'));
+                        var result = make('span', planResults[item.SourcePath] ? planResults[item.SourcePath].text : '', 'jsRowResult');
+                        statusCell.appendChild(result);
+                        row.appendChild(statusCell);
+
+                        var detailCell = make('td');
+                        var toggle = makeButton('Details');
+                        toggle.setAttribute('aria-expanded', planExpanded[item.SourcePath] ? 'true' : 'false');
+                        toggle.setAttribute('aria-label', 'Details for ' + name);
+                        var detailRow = null;
+                        function showDetail(open) {
+                            planExpanded[item.SourcePath] = open;
+                            toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+                            if (open && !detailRow) {
+                                detailRow = planDetailRow(item);
+                                row.parentNode.insertBefore(detailRow, row.nextSibling);
+                            } else if (!open && detailRow) {
+                                detailRow.parentNode.removeChild(detailRow);
+                                detailRow = null;
+                            }
+                        }
+                        toggle.addEventListener('click', function () { showDetail(!planExpanded[item.SourcePath]); });
+                        detailCell.appendChild(toggle);
+                        row.appendChild(detailCell);
+
+                        body.appendChild(row);
+                        if (planExpanded[item.SourcePath]) {
+                            showDetail(true);
+                        }
+                        planRowRefs[item.SourcePath] = { checkbox: checkbox, result: result };
+                    });
+                    el('jsPlanMore').hidden = items.length <= planRowsShown;
+                    updateApplyButton();
+                }
+
+                function generatePlan() {
+                    var kind = el('jsPlanRoot').value;
+                    if (!kind || applying) {
+                        return;
+                    }
+                    var button = el('jsGeneratePlan');
+                    button.disabled = true;
+                    el('jsPlanStatus').textContent = 'Reading ' + rootLabels[kind] + '… nothing is moved.';
+                    loadSavedConfig().then(function () {
+                        return ApiClient.ajax({ type: 'POST', url: apiUrl('Organization/' + encodeURIComponent(kind) + '/Plan'), dataType: 'json' });
+                    }).then(function (result) {
+                        plan = result;
+                        planRowsShown = rowPageSize;
+                        planSelected = {};
+                        planResults = {};
+                        planExpanded = {};
+                        el('jsPlanFilter').value = 'All';
+                        el('jsPlanStatus').textContent = 'Plan made ' + formatTime(plan.CreatedAt) + '. Nothing has moved yet.';
+                        el('jsPlanResult').hidden = false;
+                        renderSummary();
+                        renderPlanRows();
+                        updateOrganizeControls();
+                    }, function (error) {
+                        return readError(error, 'The plan could not be made.').then(function (problem) {
+                            el('jsPlanStatus').textContent = problem.message;
+                            updateOrganizeControls();
+                        });
+                    });
+                }
+
+                function outcomeText(result) {
+                    var message = result.ErrorMessage ? ' ' + result.ErrorMessage : '';
+                    switch (result.State) {
+                        case 'Completed':
+                            return 'Moved.';
+                        case 'SyncPending':
+                            return 'Moved. Jellyfin has not picked up the change yet; Jump Start will keep trying.';
+                        case 'RolledBack':
+                            return 'Not moved, and nothing was changed.' + message;
+                        case 'NeedsAttention':
+                            return 'Stopped and needs attention.' + message + ' See History before trying again.';
+                        default:
+                            return (stateLabels[result.State] || result.State) + '.' + message;
+                    }
+                }
+
+                function finishApply(moved, notMoved, expired) {
+                    applying = false;
+                    var text = 'Done: ' + moved + ' moved, ' + notMoved + ' not moved.';
+                    if (expired) {
+                        text = 'This plan has expired, for example because Jellyfin restarted or newer plans replaced it. '
+                            + moved + ' moved before that. Make a new plan to continue.';
+                    }
+                    el('jsPlanStatus').textContent = text;
+                    renderPlanRows();
+                    updateOrganizeControls();
+                }
+
+                function runItems(items, index, moved, notMoved) {
+                    if (index >= items.length) {
+                        finishApply(moved, notMoved, false);
+                        return Promise.resolve();
+                    }
+                    var item = items[index];
+                    setRowResult(item, 'Moving…', false);
+                    el('jsPlanStatus').textContent = 'Moving ' + (index + 1) + ' of ' + items.length + ': ' + baseName(item.SourcePath);
+                    return ApiClient.ajax({
+                        type: 'POST',
+                        url: apiUrl('Organization/Execute', { planId: plan.Id, sourcePath: item.SourcePath, approved: true }),
+                        dataType: 'json'
+                    }).then(function (result) {
+                        var ok = result.State === 'Completed' || result.State === 'SyncPending';
+                        setRowResult(item, outcomeText(result), ok || result.State === 'NeedsAttention');
+                        return runItems(items, index + 1, moved + (ok ? 1 : 0), notMoved + (ok ? 0 : 1));
+                    }, function (error) {
+                        return readError(error, 'The file was not moved.').then(function (problem) {
+                            if (problem.status === 404) {
+                                items.slice(index).forEach(function (rest) { setRowResult(rest, 'Not moved: the plan expired.', false); });
+                                finishApply(moved, notMoved + items.length - index, true);
+                                return null;
+                            }
+                            setRowResult(item, 'Not moved: ' + problem.message, false);
+                            return runItems(items, index + 1, moved, notMoved + 1);
+                        });
+                    });
+                }
+
+                function applySelected() {
+                    var items = selectedItems();
+                    if (items.length === 0 || applying || moveBlocker()) {
+                        return;
+                    }
+                    var roots = [];
+                    items.forEach(function (item) {
+                        var kind = item.DestinationRootKind || plan.RootKind;
+                        if (roots.indexOf(kind) < 0) {
+                            roots.push(kind);
+                        }
+                    });
+                    var rootText = roots.map(function (kind) {
+                        var path = savedConfig && savedConfig[rootFields[kind]];
+                        return rootLabels[kind] + (path ? ' (' + path + ')' : '');
+                    }).join(' and ');
+
+                    var content = [
+                        'Jump Start will rename and move ' + plural(items.length, 'video', 'videos') + ' into ' + rootText + ', together with their subtitles and artwork.',
+                        'Nothing is overwritten: if a destination is taken when the move starts, that item stops and nothing of it moves. Every step is recorded, and you can undo each move from History.'
+                    ];
+                    var review = items.filter(function (item) { return item.Status === 'RequiresReview'; });
+                    if (review.length > 0) {
+                        content.push(plural(review.length, 'selected item needs', 'selected items need') + ' your review. Check why before you confirm:');
+                        var list = make('ul');
+                        review.forEach(function (item) {
+                            var li = make('li');
+                            li.appendChild(make('strong', baseName(item.SourcePath)));
+                            li.appendChild(document.createTextNode(' to ' + (baseName(item.DestinationPath) || '—') + ': ' + ((item.Reasons || []).join(' ') || 'no reason given')));
+                            list.appendChild(li);
+                        });
+                        content.push(list);
+                    }
+
+                    confirmDialog('Move ' + plural(items.length, 'video', 'videos') + '?', content, 'Move ' + plural(items.length, 'video', 'videos')).then(function (confirmed) {
+                        if (!confirmed) {
+                            return null;
+                        }
+                        applying = true;
+                        renderPlanRows();
+                        updateOrganizeControls();
+                        return runItems(items, 0, 0, 0);
+                    });
+                }
+
+                el('jsGeneratePlan').addEventListener('click', generatePlan);
+                el('jsApplySelected').addEventListener('click', applySelected);
+                el('jsPlanFilter').addEventListener('change', function () {
+                    planRowsShown = rowPageSize;
+                    renderPlanRows();
+                });
+                el('jsPlanMore').addEventListener('click', function () {
+                    planRowsShown += rowPageSize;
+                    renderPlanRows();
+                });
+                el('jsPlanSelectAll').addEventListener('change', function () {
+                    var checked = el('jsPlanSelectAll').checked;
+                    filteredItems().slice(0, planRowsShown).filter(isSelectable).forEach(function (item) {
+                        planSelected[item.SourcePath] = checked;
+                    });
+                    renderPlanRows();
+                });
+
+                // ---- History ----
+
+                function canRollBack(state) {
+                    return state === 'Completed' || state === 'SyncPending' || state === 'RollingBack';
+                }
+
+                function loadHistory(offset) {
+                    el('jsHistoryStatus').textContent = 'Loading…';
+                    return ApiClient.getJSON(apiUrl('Operations', { limit: historyPageSize + 1, offset: offset })).then(function (entries) {
+                        historyOffset = offset;
+                        var body = el('jsHistoryRows');
+                        body.textContent = '';
+                        entries.slice(0, historyPageSize).forEach(function (entry) {
+                            var row = make('tr');
+                            row.appendChild(make('td', formatTime(entry.CreatedAt)));
+                            var item = make('td', entry.PrimaryDestinationPath ? baseName(entry.PrimaryDestinationPath) : 'Folders only');
+                            if (entry.PrimaryDestinationPath) {
+                                item.title = entry.PrimaryDestinationPath;
+                            }
+                            row.appendChild(item);
+                            var state = make('td');
+                            state.appendChild(make('span', stateLabels[entry.State] || entry.State, 'jsBadge'));
+                            if (entry.ErrorMessage) {
+                                state.appendChild(make('span', entry.ErrorMessage, 'jsRowResult fieldDescription'));
+                            }
+                            row.appendChild(state);
+                            row.appendChild(make('td', entry.FinishedStepCount + ' of ' + entry.StepCount));
+                            var actions = make('td');
+                            var details = makeButton('Details');
+                            details.setAttribute('aria-label', 'Details for ' + (entry.PrimaryDestinationPath ? baseName(entry.PrimaryDestinationPath) : 'this move'));
+                            details.addEventListener('click', function () { loadOperation(entry.Id, true); });
+                            actions.appendChild(details);
+                            row.appendChild(actions);
+                            body.appendChild(row);
+                        });
+                        el('jsHistoryStatus').textContent = entries.length === 0 && offset === 0 ? 'Nothing has been moved yet.' : '';
+                        el('jsHistoryNewer').disabled = offset === 0;
+                        el('jsHistoryOlder').disabled = entries.length <= historyPageSize;
+                    }, function (error) {
+                        return readError(error, 'The history could not be loaded.').then(function (problem) {
+                            el('jsHistoryStatus').textContent = problem.message;
+                        });
+                    });
+                }
+
+                function addFact(list, term, value, isPath) {
+                    if (!value) {
+                        return;
+                    }
+                    list.appendChild(make('dt', term));
+                    list.appendChild(make('dd', value, isPath ? 'jsPath' : null));
+                }
+
+                function renderOperation(operation) {
+                    currentOperationId = operation.Id;
+                    var facts = el('jsOperationFacts');
+                    facts.textContent = '';
+                    addFact(facts, 'State', stateLabels[operation.State] || operation.State);
+                    addFact(facts, 'Started', formatTime(operation.CreatedAt));
+                    addFact(facts, 'Last change', formatTime(operation.UpdatedAt));
+                    addFact(facts, 'Folder', operation.RootPath, true);
+                    addFact(facts, 'Moved into', operation.DestinationRootPath, true);
+                    addFact(facts, 'Message', operation.ErrorMessage);
+
+                    var guidance = el('jsOperationGuidance');
+                    if (operation.State === 'NeedsAttention') {
+                        guidance.textContent = 'Jump Start stopped because it could not prove what happened to a file. Check the files listed below before moving anything by hand. Jump Start never guesses how to repair them.';
+                        guidance.hidden = false;
+                    } else if (operation.State === 'RollingBack') {
+                        guidance.textContent = 'Undoing this move was interrupted. Use Finish undo to try again; files that are already back stay where they are.';
+                        guidance.hidden = false;
+                    } else {
+                        guidance.hidden = true;
+                    }
+
+                    var steps = el('jsOperationSteps');
+                    steps.textContent = '';
+                    (operation.Steps || []).forEach(function (step) {
+                        var li = stepDescription(step);
+                        var notes = [stepStateLabels[step.State] || step.State];
+                        if (step.SourceRetained) {
+                            notes.push('original kept');
+                        }
+                        if (step.DirectoryCreated) {
+                            notes.push('folder made by Jump Start');
+                        }
+                        li.appendChild(document.createTextNode(' (' + notes.join(', ') + ')'));
+                        steps.appendChild(li);
+                    });
+
+                    var rollback = el('jsRollback');
+                    rollback.hidden = !canRollBack(operation.State);
+                    rollback.disabled = false;
+                    rollback.textContent = operation.State === 'RollingBack' ? 'Finish undo' : 'Undo this move';
+                    el('jsOperationDetail').hidden = false;
+                }
+
+                function loadOperation(id, focus) {
+                    el('jsRollbackStatus').textContent = '';
+                    return ApiClient.getJSON(apiUrl('Operations/' + encodeURIComponent(id))).then(function (operation) {
+                        renderOperation(operation);
+                        if (focus) {
+                            el('jsOperationTitle').focus();
+                        }
+                        return operation;
+                    }, function (error) {
+                        return readError(error, 'The move could not be loaded.').then(function (problem) {
+                            el('jsHistoryStatus').textContent = problem.status === 404 ? 'That move is no longer in the history.' : problem.message;
+                        });
+                    });
+                }
+
+                function rollBack() {
+                    var id = currentOperationId;
+                    if (!id) {
+                        return;
+                    }
+                    var button = el('jsRollback');
+                    button.disabled = true;
+                    ApiClient.getJSON(apiUrl('Operations/' + encodeURIComponent(id))).then(function (operation) {
+                        renderOperation(operation);
+                        if (!canRollBack(operation.State)) {
+                            el('jsRollbackStatus').textContent = 'This move can no longer be undone.';
+                            return null;
+                        }
+                        var finishing = operation.State === 'RollingBack';
+                        var moves = (operation.Steps || []).filter(function (step) {
+                            return step.Kind === 'MoveFile' && step.State === 'Done';
+                        });
+                        var list = make('ul');
+                        moves.forEach(function (step) {
+                            var li = make('li');
+                            li.appendChild(make('span', step.DestinationPath, 'jsPath'));
+                            li.appendChild(document.createTextNode(' back to '));
+                            li.appendChild(make('span', step.SourcePath, 'jsPath'));
+                            list.appendChild(li);
+                        });
+                        var content = [
+                            finishing
+                                ? 'Jump Start will move the files that are not back yet to where they were:'
+                                : 'Jump Start will move ' + plural(moves.length, 'file', 'files') + ' back to where they were:',
+                            list,
+                            'Nothing is overwritten. If something now sits at an original location, the undo stops there and you can check it. Folders that Jump Start made are removed only when they are empty.'
+                        ];
+                        var title = finishing ? 'Finish undoing this move?' : 'Undo this move?';
+                        return confirmDialog(title, content, finishing ? 'Finish undo' : 'Undo move').then(function (confirmed) {
+                            if (!confirmed) {
+                                return null;
+                            }
+                            el('jsRollbackStatus').textContent = 'Moving files back…';
+                            return ApiClient.ajax({
+                                type: 'POST',
+                                url: apiUrl('Operations/' + encodeURIComponent(id) + '/Rollback', { approved: true }),
+                                dataType: 'json'
+                            }).then(function (result) {
+                                el('jsRollbackStatus').textContent = result.State === 'RolledBack'
+                                    ? 'Undone. The files are back where they were.'
+                                    : (stateLabels[result.State] || result.State) + '.' + (result.ErrorMessage ? ' ' + result.ErrorMessage : '');
+                            }, function (error) {
+                                return readError(error, 'The move was not undone.').then(function (problem) {
+                                    el('jsRollbackStatus').textContent = 'Not undone: ' + problem.message;
+                                });
+                            }).then(function () {
+                                var status = el('jsRollbackStatus').textContent;
+                                return Promise.all([loadOperation(id, false), loadHistory(historyOffset)]).then(function () {
+                                    el('jsRollbackStatus').textContent = status;
+                                });
+                            });
+                        });
+                    }, function (error) {
+                        return readError(error, 'The move could not be loaded.').then(function (problem) {
+                            el('jsRollbackStatus').textContent = problem.message;
+                        });
+                    }).then(function () {
+                        button.disabled = false;
+                    });
+                }
+
+                el('jsRollback').addEventListener('click', rollBack);
+                el('jsHistoryRefresh').addEventListener('click', function () { loadHistory(historyOffset); });
+                el('jsHistoryNewer').addEventListener('click', function () { loadHistory(Math.max(0, historyOffset - historyPageSize)); });
+                el('jsHistoryOlder').addEventListener('click', function () { loadHistory(historyOffset + historyPageSize); });
+
                 page.addEventListener('pageshow', function () {
                     Dashboard.showLoadingMsg();
                     Promise.all([
                         ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                            savedConfig = config;
                             booleanFields.forEach(function (name) { el(name).checked = config[name] === true; });
                             numberFields.forEach(function (name) { el(name).value = config[name]; });
                             textFields.forEach(function (name) { el(name).value = config[name] || ''; });
@@ -443,6 +1395,7 @@
                         selectFields.forEach(function (name) { config[name] = el(name).value; });
                         return ApiClient.updatePluginConfiguration(pluginId, config).then(function (result) {
                             Dashboard.processPluginConfigurationUpdateResult(result);
+                            savedConfig = null;
                             return Promise.all([loadStatus(), loadProviders()]);
                         });
                     }).catch(function () {

@@ -3,10 +3,10 @@
 > Read this file and inspect the source tree before continuing work in a new session. A feature counts as implemented only if its code and tests exist; documentation alone does not count. The rules for working in this repository are in [AGENTS.md](AGENTS.md).
 
 **Last updated:** 2026-12-18
-**Current phase:** Phase 8 (automatic processing), in progress. Phases 1–5 and 7 are done; Phase 6 is done except for the live checks listed under Known issues.
-**Being merged:** branch `feature/inbox-to-library-execution`: inbox items move into the Movies and TV roots.
+**Current phase:** Phase 8 (automatic processing), in progress. Phase 9 (dashboard) started at the owner's request on 2026-12-18. Phases 1–5 and 7 are done; Phase 6 is done except for the live checks listed under Known issues.
+**Being merged:** branch `claude/jumpstart-phase6-skpccx`: dashboard Organize and History tabs.
 **Next task:** the automatic inbox pipeline. See [Next actions](#next-actions).
-**Latest on `main`:** PR #11 (Phase 6 crash matrix, watched-state snapshot and restore), merged 2026-12-17; Linux, Windows and latest-Jellyfin CI passed.
+**Latest on `main`:** PR #12 (inbox items move into the Movies and TV roots).
 
 ## Project identity
 
@@ -34,7 +34,7 @@
 | Build setup: `global.json`, `JumpStart.slnx`, central package versions, lock files, analyzers (warnings as errors), `.editorconfig`, `build.yaml` | repo root | build + architecture tests |
 | `Plugin` (GUID, dashboard page in main menu, config normalization on save) | `src/JumpStart/Plugin.cs` | GUID/version/resource tests |
 | `PluginConfiguration` with safe defaults and range clamping | `Configuration/` | ✅ |
-| Dashboard page (status, safety settings, write-only credentials) | `Configuration/configPage.html` | served by Jellyfin 12.4 (S1); **JavaScript not yet exercised in a browser** |
+| Dashboard page (status, safety settings, write-only credentials) | `Configuration/configPage.html` | served by Jellyfin 12.4 (S1); JavaScript checked in jsdom against a mocked API (2026-12-18), not yet in a real browser |
 | DI registration, startup hosted service | `ServiceRegistrator.cs`, `BackgroundJobs/StartupService.cs` | ✅ live server (S3) |
 | SQLite database: integrity check, quarantine, backup, migrations | `Storage/JumpStartDatabase.cs` | ✅ 10 tests |
 | Credential store (separate from config, 0600, no logging of values) | `Storage/FileSecretStore.cs` | ✅ 15 tests |
@@ -74,7 +74,7 @@
 | Jellyfin providers: Movie, Series, Season, Episode, Image (`Jump Start`) | `Jellyfin/` | ✅ mapping tests; ✅ listed and enabled on live Jellyfin 12.4 |
 | Admin API: `GET /JumpStart/Providers`, `POST /JumpStart/Providers/{source}/Test`, `GET /JumpStart/Items/{itemId}/Ratings` | `Api/MetadataController.cs` | ✅ controller tests; ✅ live |
 | Settings: provider switches, minimum confidence (80), rating sources, Unified Score weights, cast limit, cache size, field priorities | `Configuration/` | ✅; ✅ live save with normalization |
-| Dashboard: Metadata section and Providers section with connection test buttons | `Configuration/configPage.html` | served by Jellyfin 12.4; **JavaScript not yet exercised in a browser** |
+| Dashboard: Metadata section and Providers section with connection test buttons | `Configuration/configPage.html` | served by Jellyfin 12.4; JavaScript checked in jsdom against a mocked API (2026-12-18), not yet in a real browser |
 | Architecture tests: domain layers (Core, Matching, Aggregation, Ratings) free of Jellyfin/IO; secrets read only by `Providers/` and `Storage/` | `tests/.../Architecture` | ✅ verified to fail on injected violations |
 
 Live checks on Jellyfin 12.4 (2026-12-07): migration 1 applied (schema version 1); Jump Start listed among Movie, Series, Season, Episode and image fetchers; `Providers` and `Test` endpoints answer; a deliberately invalid TMDB key in a test library ("JS Test Movies", one generated 1-second video) produced TMDB's real 401, handled as a warning, with the key absent from logs and databases (only in `secrets.json`, mode 0600). The invalid key was removed afterwards.
@@ -142,9 +142,17 @@ Media files move only through the executor. Two API endpoints reach it, execute 
 | File stability monitor, inbox watcher, queue, automatic approval gate, scheduled task | — | ❌ not started |
 | `ItemAdded` handling for files already inside a library | — | ❌ deferred by the owner to a later PR, off by default |
 
-Today an inbox item moves only when an administrator plans the `Inbox` root and executes the item through the API. Nothing runs automatically.
+Today an inbox item moves only when an administrator plans the `Inbox` root and moves the item from the dashboard's Organize tab (or the API). Nothing runs automatically.
 
-## Build status and test results (local, 2026-12-18, branch `feature/inbox-to-library-execution`)
+### Phase 9 — Dashboard (started)
+
+| Item | Where | Tested |
+|---|---|---|
+| Settings, Organize and History tabs. Organize: plan for a saved root, review table with filter, details, selection, confirmation dialog, one-at-a-time moves with per-row results, expired-plan handling, dry-run and manual-organization blocks. History: paged list, operation details, undo and finish-undo with confirmation. See [DASHBOARD_ORGANIZER_PLAN.md §6](docs/DASHBOARD_ORGANIZER_PLAN.md#6-as-implemented) | `Configuration/configPage.html` | scripted jsdom test against a mocked API (not in the repository); not yet in a real browser |
+| `PrimaryDestinationPath` in history entries, so each row names its item | `Storage/SqliteOperationJournal.cs`, `Api/` | ✅ `InboxToLibraryExecutionTests` |
+| Accessibility pass (keyboard-only walkthrough, contrast in light and dark) | — | ❌ open |
+
+## Build status and test results (local, 2026-12-18, branch `claude/jumpstart-phase6-skpccx`)
 
 - `dotnet build JumpStart.slnx -c Release --no-restore`: succeeded, 0 warnings, 0 errors (Jellyfin 12.0.0).
 - `dotnet format JumpStart.slnx --verify-no-changes --no-restore`: clean.
@@ -161,7 +169,7 @@ Phase 2 correction: Dependabot ignores `Jellyfin.*` and `Microsoft.Data.Sqlite` 
 ## Known issues / open verifications
 
 - **S5/S6 limitation:** a generated movie with a shared TMDb ID was rediscovered at its new path and retained `Played=true`/`PlayCount=1` after the move. A control item without a provider ID became unwatched; Jellyfin has no shared user-data key for `ReattachUserDataAsync` in that case. Jump Start now snapshots and restores watch data itself for that case (2026-12-17); this has unit coverage and still needs a live repeat of S5/S6. See [JELLYFIN_INTEGRATION.md §5](docs/JELLYFIN_INTEGRATION.md#5-library-synchronization-after-rename--move).
-- Dashboard JavaScript has not been exercised in a browser yet (the page is served correctly).
+- Dashboard JavaScript has been checked only in jsdom against a mocked `ApiClient` (2026-12-18). It has not run in a real browser on a Jellyfin server, so Jellyfin's own `ApiClient`, styles and dialogs are unverified.
 - **Settings without effect.** These are stored and shown on the dashboard, but no code acts on them: `EnableAutomaticOrganization` (only reported by `GET /JumpStart/Health`), `EnableAutomaticRenameMove`, `RequireApproval`, `FileStabilityChecks`, `FileStabilityIntervalSeconds`, `FileSettleDelaySeconds`, `MinimumVideoSizeMegabytes`, `MaxConcurrentFileOperations`, `MaxConcurrentProviderRequests`, `PreserveExistingMetadata`. `CrossVolumeSourcePolicy = RemoveSourceAfterVerification` makes a cross-volume move fail instead of removing the source.
 - **Inbox on another volume.** The verified copy leaves the original in the inbox (`KeepSource`), so the next plan lists it again as a collision. Harmless for manual use; automatic mode must handle it (see Next actions).
 - **Anime in the inbox** goes to the TV or Movies root. The inbox never targets the Anime root.
@@ -224,15 +232,17 @@ Can run at any time. Use a throwaway library with generated files.
 
 - Inbox move and rollback between two folders, with Jellyfin watching the library.
 - Repeat S5/S6 with the item that has no provider ID, to confirm that watched status is restored.
+- Walk through the dashboard's Organize and History tabs in a real browser: plan, move, undo, the dry-run block, and keyboard only.
 
 ### 3. Owner tasks
 
 - Enter TMDB and OMDb keys on the dashboard, so the live smoke test (movie, series, season, episode) can run.
 - Upload the social preview by hand.
+- Open the Organize and History tabs on a Jellyfin server and say whether they read clearly.
 
 ### 4. Later
 
 - `ItemAdded` handling, off by default (end of Phase 8).
 - Restore watch data for executions and rollbacks interrupted by a crash.
-- Phase 9 dashboard, in the order of [DASHBOARD_ORGANIZER_PLAN.md](docs/DASHBOARD_ORGANIZER_PLAN.md), starting with running the existing page JavaScript in a browser. That document has open questions for the owner.
+- Phase 9 dashboard: the accessibility pass (step 5 of [DASHBOARD_ORGANIZER_PLAN.md](docs/DASHBOARD_ORGANIZER_PLAN.md)), then the remaining sections from the brief.
 - Absolute-number anime ordering, which needs an authorized provider (Phase 10).

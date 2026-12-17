@@ -33,4 +33,7 @@ public sealed record OperationHistoryEntry
 
     /// <summary>Gets the number of finished (Done or Reverted) steps.</summary>
     public required int FinishedStepCount { get; init; }
+
+    /// <summary>Gets the destination of the operation's first file move, which names the item; null when it moved no file.</summary>
+    public string? PrimaryDestinationPath { get; init; }
 }

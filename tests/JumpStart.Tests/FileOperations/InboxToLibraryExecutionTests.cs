@@ -59,6 +59,7 @@ public sealed class InboxToLibraryExecutionTests : IDisposable
         Assert.Equal(PathValidator.Canonicalize(_movies), operation.DestinationRootPath);
         var entry = Assert.Single(await journal.GetHistoryAsync(new OperationHistoryQuery(), CancellationToken.None));
         Assert.Equal(PathValidator.Canonicalize(_movies), entry.DestinationRootPath);
+        Assert.Equal(PathValidator.Canonicalize(_destination), entry.PrimaryDestinationPath);
     }
 
     [Fact]
