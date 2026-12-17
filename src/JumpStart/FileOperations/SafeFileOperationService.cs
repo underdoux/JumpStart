@@ -188,6 +188,10 @@ public sealed class SafeFileOperationService : IDisposable
                 throw new InvalidOperationException("The operation has steps that were never verified; inspect its journal and files manually.");
             }
 
+            // Read the watch data recorded since the move, so it can follow the file back to its original path.
+            var primaryMove = operation.Steps.FirstOrDefault(step => step.Kind == PlanStepKind.MoveFile);
+            var rollbackUserData = primaryMove is null ? [] : CaptureUserDataForRollback(primaryMove.DestinationPath, operation.UserData);
+
             // Persist the rollback intent before touching any file so a crash here is recoverable.
             await _journal.UpdateOperationAsync(operationId, OperationState.RollingBack, null, cancellationToken).ConfigureAwait(false);
 
@@ -230,7 +234,8 @@ public sealed class SafeFileOperationService : IDisposable
             {
                 _ = await _librarySynchronizer.ReportChangeCompleteAsync(
                     operation.Steps.Select(ToPlanStep).ToArray(),
-                    null,
+                    rolledBack ? primaryMove?.SourcePath : null,
+                    rolledBack ? rollbackUserData : [],
                     CancellationToken.None).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or OperationCanceledException)
@@ -426,7 +431,7 @@ public sealed class SafeFileOperationService : IDisposable
             await _journal.UpdateOperationAsync(operationId, OperationState.NeedsAttention, message, cancellationToken).ConfigureAwait(false);
             try
             {
-                _ = await _librarySynchronizer.ReportChangeCompleteAsync(operation.Steps.Select(ToPlanStep).ToArray(), null, CancellationToken.None).ConfigureAwait(false);
+                _ = await _librarySynchronizer.ReportChangeCompleteAsync(operation.Steps.Select(ToPlanStep).ToArray(), null, [], CancellationToken.None).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or OperationCanceledException)
             {
@@ -452,7 +457,7 @@ public sealed class SafeFileOperationService : IDisposable
 
             var steps = operation.Steps.Select(ToPlanStep).ToArray();
             var primaryDestination = steps.FirstOrDefault(step => step.Kind == PlanStepKind.MoveFile)?.DestinationPath;
-            var synced = await _librarySynchronizer.ReportChangeCompleteAsync(steps, primaryDestination, cancellationToken).ConfigureAwait(false);
+            var synced = await _librarySynchronizer.ReportChangeCompleteAsync(steps, primaryDestination, operation.UserData, cancellationToken).ConfigureAwait(false);
             if (synced)
             {
                 await _journal.UpdateOperationAsync(operationId, OperationState.Completed, null, cancellationToken).ConfigureAwait(false);
@@ -538,6 +543,7 @@ public sealed class SafeFileOperationService : IDisposable
             _ = await _librarySynchronizer.ReportChangeCompleteAsync(
                 operation.Steps.Select(ToPlanStep).ToArray(),
                 null,
+                [],
                 CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or OperationCanceledException)
@@ -659,11 +665,29 @@ public sealed class SafeFileOperationService : IDisposable
             _ = await _librarySynchronizer.ReportChangeCompleteAsync(
                 operation.Steps.Select(ToPlanStep).ToArray(),
                 null,
+                [],
                 CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or OperationCanceledException)
         {
             // The restore is already durable; Jellyfin's regular scan covers the files.
+        }
+    }
+
+    /// <summary>
+    /// Reads the watch data at the moved file's current path for a rollback. When Jellyfin cannot be read, the
+    /// snapshot journaled before the move is used instead, so a rollback is never blocked by a user-data read.
+    /// </summary>
+    private IReadOnlyList<UserDataSnapshot> CaptureUserDataForRollback(string currentPath, IReadOnlyList<UserDataSnapshot> journaled)
+    {
+        try
+        {
+            var current = _librarySynchronizer.CaptureUserData(currentPath);
+            return current.Count > 0 ? current : journaled;
+        }
+        catch (UserDataSnapshotException)
+        {
+            return journaled;
         }
     }
 
@@ -711,8 +735,13 @@ public sealed class SafeFileOperationService : IDisposable
 
         ValidateSteps(canonicalRoot, item.Steps);
         PreflightDestinationAccess(canonicalRoot, item.Steps, cancellationToken);
+
+        // Read every user's watch data before anything is journaled or moved, so it can be restored even when
+        // Jellyfin has no shared provider ID to reattach it by. A failed read stops the move here.
+        var userData = _librarySynchronizer.CaptureUserData(videoStep.SourcePath!);
         var operationId = Guid.NewGuid();
         await _journal.BeginAsync(operationId, canonicalRoot, item.Steps, cancellationToken).ConfigureAwait(false);
+        await _journal.SaveUserDataSnapshotAsync(operationId, userData, cancellationToken).ConfigureAwait(false);
         var changeBeginningReported = _librarySynchronizer.ReportChangeBeginning(item.Steps);
 
         var applied = new List<AppliedStep>();
@@ -869,6 +898,7 @@ public sealed class SafeFileOperationService : IDisposable
             synchronized = await _librarySynchronizer.ReportChangeCompleteAsync(
                 item.Steps,
                 finalState == OperationState.Completed ? item.DestinationPath : null,
+                finalState == OperationState.Completed ? userData : [],
                 CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or OperationCanceledException)

@@ -212,6 +212,9 @@ public sealed class InterruptedRollbackRecoveryTests : IDisposable
         public async Task BeginAsync(Guid operationId, string rootPath, IReadOnlyList<PlanStep> steps, CancellationToken cancellationToken)
             => await _inner.BeginAsync(operationId, rootPath, steps, cancellationToken).ConfigureAwait(false);
 
+        public Task SaveUserDataSnapshotAsync(Guid operationId, IReadOnlyList<UserDataSnapshot> userData, CancellationToken cancellationToken)
+            => _inner.SaveUserDataSnapshotAsync(operationId, userData, cancellationToken);
+
         public async Task UpdateStepAsync(Guid operationId, int sequence, OperationStepState state, long? size, long? lastWriteTicks, string? sha256, bool sourceRetained, bool directoryCreated, CancellationToken cancellationToken)
         {
             await _inner.UpdateStepAsync(operationId, sequence, state, size, lastWriteTicks, sha256, sourceRetained, directoryCreated, cancellationToken).ConfigureAwait(false);
@@ -253,6 +256,9 @@ public sealed class InterruptedRollbackRecoveryTests : IDisposable
 
         public Task BeginAsync(Guid operationId, string rootPath, IReadOnlyList<PlanStep> steps, CancellationToken cancellationToken)
             => _inner.BeginAsync(operationId, rootPath, steps, cancellationToken);
+
+        public Task SaveUserDataSnapshotAsync(Guid operationId, IReadOnlyList<UserDataSnapshot> userData, CancellationToken cancellationToken)
+            => _inner.SaveUserDataSnapshotAsync(operationId, userData, cancellationToken);
 
         public Task UpdateStepAsync(Guid operationId, int sequence, OperationStepState state, long? size, long? lastWriteTicks, string? sha256, bool sourceRetained, bool directoryCreated, CancellationToken cancellationToken)
             => _inner.UpdateStepAsync(operationId, sequence, state, size, lastWriteTicks, sha256, sourceRetained, directoryCreated, cancellationToken);

@@ -27,4 +27,7 @@ public sealed record JournaledOperation
 
     /// <summary>Gets the ordered filesystem steps.</summary>
     public required IReadOnlyList<JournaledOperationStep> Steps { get; init; }
+
+    /// <summary>Gets the per-user watch data captured before the operation moved its primary file.</summary>
+    public IReadOnlyList<UserDataSnapshot> UserData { get; init; } = [];
 }

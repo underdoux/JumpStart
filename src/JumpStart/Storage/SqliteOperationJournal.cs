@@ -162,6 +162,31 @@ public sealed class SqliteOperationJournal : IOperationJournal
             }
         }
 
+        var userData = new List<UserDataSnapshot>();
+        command = connection.CreateCommand();
+        await using (command.ConfigureAwait(false))
+        {
+            command.CommandText = "SELECT user_id, played, play_count, position_ticks, is_favorite, rating, last_played_ticks FROM operation_user_data WHERE operation_id = $id ORDER BY user_id;";
+            command.Parameters.AddWithValue("$id", operationId.ToString("N"));
+            var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            await using (reader.ConfigureAwait(false))
+            {
+                while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    userData.Add(new UserDataSnapshot
+                    {
+                        UserId = Guid.ParseExact(reader.GetString(0), "N"),
+                        Played = reader.GetInt32(1) != 0,
+                        PlayCount = reader.GetInt32(2),
+                        PlaybackPositionTicks = reader.GetInt64(3),
+                        IsFavorite = reader.GetInt32(4) != 0,
+                        Rating = await reader.IsDBNullAsync(5, cancellationToken).ConfigureAwait(false) ? null : reader.GetDouble(5),
+                        LastPlayedDate = await reader.IsDBNullAsync(6, cancellationToken).ConfigureAwait(false) ? null : new DateTime(reader.GetInt64(6), DateTimeKind.Utc),
+                    });
+                }
+            }
+        }
+
         return new JournaledOperation
         {
             Id = operationId,
@@ -171,7 +196,41 @@ public sealed class SqliteOperationJournal : IOperationJournal
             UpdatedAt = updated,
             ErrorMessage = error,
             Steps = steps,
+            UserData = userData,
         };
+    }
+
+    /// <inheritdoc />
+    public async Task SaveUserDataSnapshotAsync(Guid operationId, IReadOnlyList<UserDataSnapshot> userData, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(userData);
+        if (userData.Count == 0)
+        {
+            return;
+        }
+
+        var connection = await _database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connectionDisposal = connection.ConfigureAwait(false);
+        var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        await using var transactionDisposal = transaction.ConfigureAwait(false);
+        foreach (var snapshot in userData)
+        {
+            _ = await ExecuteAsync(
+                connection,
+                transaction,
+                "INSERT OR REPLACE INTO operation_user_data (operation_id, user_id, played, play_count, position_ticks, is_favorite, rating, last_played_ticks) VALUES ($id, $user, $played, $count, $position, $favorite, $rating, $lastPlayed);",
+                cancellationToken,
+                ("$id", operationId.ToString("N")),
+                ("$user", snapshot.UserId.ToString("N")),
+                ("$played", snapshot.Played ? 1 : 0),
+                ("$count", snapshot.PlayCount),
+                ("$position", snapshot.PlaybackPositionTicks),
+                ("$favorite", snapshot.IsFavorite ? 1 : 0),
+                ("$rating", snapshot.Rating.HasValue ? (object)snapshot.Rating.Value : DBNull.Value),
+                ("$lastPlayed", snapshot.LastPlayedDate is { } lastPlayed ? (object)lastPlayed.ToUniversalTime().Ticks : DBNull.Value)).ConfigureAwait(false);
+        }
+
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />

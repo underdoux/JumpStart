@@ -87,6 +87,21 @@ internal static class SchemaMigrations
         CREATE INDEX ix_operation_steps_state ON operation_steps(operation_id, state);
         """;
 
+    private const string OperationUserDataSql =
+        """
+        CREATE TABLE operation_user_data (
+            operation_id TEXT NOT NULL REFERENCES operations(operation_id) ON DELETE CASCADE,
+            user_id TEXT NOT NULL,
+            played INTEGER NOT NULL,
+            play_count INTEGER NOT NULL,
+            position_ticks INTEGER NOT NULL,
+            is_favorite INTEGER NOT NULL,
+            rating REAL,
+            last_played_ticks INTEGER,
+            PRIMARY KEY (operation_id, user_id)
+        );
+        """;
+
     /// <summary>Gets all migrations in version order.</summary>
     public static IReadOnlyList<SchemaMigration> All { get; } =
     [
@@ -95,5 +110,6 @@ internal static class SchemaMigrations
             "Metadata engine: provider cache, ratings, provenance, identifications",
             MetadataEngineSql),
         new SchemaMigration(2, "Media organizer: operation journal", OperationJournalSql),
+        new SchemaMigration(3, "Media organizer: watched-state snapshots", OperationUserDataSql),
     ];
 }

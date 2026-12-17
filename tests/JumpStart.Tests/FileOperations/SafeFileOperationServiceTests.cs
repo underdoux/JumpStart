@@ -142,6 +142,90 @@ public sealed class SafeFileOperationServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ExecuteAsync_JournalsWatchHistoryAndRestoresItAtTheDestination()
+    {
+        var userId = Guid.NewGuid();
+        var synchronizer = new FakeFileLibrarySynchronizer
+        {
+            UserDataToCapture = [new UserDataSnapshot { UserId = userId, Played = true, PlayCount = 1 }],
+        };
+        var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(new FakeFileOperationGateway(), librarySynchronizer: synchronizer);
+        var item = CreateItem(source, destination, includeSidecar: false);
+
+        var result = await service.ExecuteAsync(CreatePlan(root, item), item, approved: true, TestContext.Current.CancellationToken);
+
+        Assert.Equal(OperationState.Completed, result.State);
+        Assert.Equal(new[] { source }, synchronizer.CapturedPaths);
+        Assert.Equal(userId, Assert.Single(synchronizer.LastUserData).UserId);
+        var operation = await journal.GetAsync(result.OperationId, TestContext.Current.CancellationToken);
+        Assert.NotNull(operation);
+        var stored = Assert.Single(operation.UserData);
+        Assert.Equal(userId, stored.UserId);
+        Assert.True(stored.Played);
+        Assert.Equal(1, stored.PlayCount);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenWatchHistoryCannotBeRead_MovesNothingAndJournalsNothing()
+    {
+        var synchronizer = new FakeFileLibrarySynchronizer { FailCapture = true };
+        var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(new FakeFileOperationGateway(), librarySynchronizer: synchronizer);
+        var item = CreateItem(source, destination, includeSidecar: false);
+
+        await Assert.ThrowsAsync<UserDataSnapshotException>(() => service.ExecuteAsync(CreatePlan(root, item), item, approved: true, TestContext.Current.CancellationToken));
+
+        Assert.True(File.Exists(source));
+        Assert.False(File.Exists(destination));
+        Assert.Equal(0, synchronizer.BeginCalls);
+        Assert.Empty(await journal.GetHistoryAsync(new OperationHistoryQuery(), TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task SyncPendingRetry_RestoresTheJournaledWatchHistory()
+    {
+        var userId = Guid.NewGuid();
+        var synchronizer = new FakeFileLibrarySynchronizer(false, true)
+        {
+            UserDataToCapture = [new UserDataSnapshot { UserId = userId, IsFavorite = true, PlaybackPositionTicks = 42 }],
+        };
+        var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(new FakeFileOperationGateway(), librarySynchronizer: synchronizer);
+        var item = CreateItem(source, destination, includeSidecar: false);
+
+        var result = await service.ExecuteAsync(CreatePlan(root, item), item, approved: true, TestContext.Current.CancellationToken);
+        Assert.Equal(OperationState.SyncPending, result.State);
+
+        var recovery = new OperationRecoveryService(journal, service, NullLogger<OperationRecoveryService>.Instance);
+        await recovery.RetryPendingLibrarySynchronizationAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, synchronizer.CompleteCalls);
+        var restored = Assert.Single(synchronizer.LastUserData);
+        Assert.Equal(userId, restored.UserId);
+        Assert.True(restored.IsFavorite);
+        Assert.Equal(42, restored.PlaybackPositionTicks);
+    }
+
+    [Fact]
+    public async Task ManualRollback_CarriesWatchHistoryBackToTheOriginalPath()
+    {
+        var userId = Guid.NewGuid();
+        var synchronizer = new FakeFileLibrarySynchronizer
+        {
+            UserDataToCapture = [new UserDataSnapshot { UserId = userId, Played = true }],
+        };
+        var (service, root, source, destination, _) = await CreateServiceWithJournalAsync(new FakeFileOperationGateway(), librarySynchronizer: synchronizer);
+        var item = CreateItem(source, destination, includeSidecar: false);
+        var result = await service.ExecuteAsync(CreatePlan(root, item), item, approved: true, TestContext.Current.CancellationToken);
+
+        var rollback = await service.RollbackCompletedOperationAsync(result.OperationId, TestContext.Current.CancellationToken);
+
+        Assert.Equal(OperationState.RolledBack, rollback.State);
+        Assert.True(File.Exists(source));
+        Assert.Equal(new[] { source, destination }, synchronizer.CapturedPaths);
+        Assert.Equal(source, synchronizer.LastPrimaryDestination);
+        Assert.Equal(userId, Assert.Single(synchronizer.LastUserData).UserId);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_WhenDestinationExists_DoesNotOverwriteOrStartJournal()
     {
         var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(new FakeFileOperationGateway());
@@ -1227,6 +1311,9 @@ public sealed class SafeFileOperationServiceTests : IDisposable
             }
         }
 
+        public Task SaveUserDataSnapshotAsync(Guid operationId, IReadOnlyList<UserDataSnapshot> userData, CancellationToken cancellationToken)
+            => _inner.SaveUserDataSnapshotAsync(operationId, userData, cancellationToken);
+
         public async Task UpdateStepAsync(Guid operationId, int sequence, OperationStepState state, long? size, long? lastWriteTicks, string? sha256, bool sourceRetained, bool directoryCreated, CancellationToken cancellationToken)
         {
             await _inner.UpdateStepAsync(operationId, sequence, state, size, lastWriteTicks, sha256, sourceRetained, directoryCreated, cancellationToken);
@@ -1278,6 +1365,25 @@ public sealed class SafeFileOperationServiceTests : IDisposable
             _results = new Queue<bool>(results.Length == 0 ? new[] { true } : results);
         }
 
+        public IReadOnlyList<UserDataSnapshot> UserDataToCapture { get; init; } = [];
+
+        public bool FailCapture { get; init; }
+
+        public List<string> CapturedPaths { get; } = [];
+
+        public IReadOnlyList<UserDataSnapshot> LastUserData { get; private set; } = [];
+
+        public IReadOnlyList<UserDataSnapshot> CaptureUserData(string mediaPath)
+        {
+            CapturedPaths.Add(mediaPath);
+            if (FailCapture)
+            {
+                throw new UserDataSnapshotException();
+            }
+
+            return UserDataToCapture;
+        }
+
         public int BeginCalls { get; private set; }
 
         public int CompleteCalls { get; private set; }
@@ -1293,9 +1399,10 @@ public sealed class SafeFileOperationServiceTests : IDisposable
             return true;
         }
 
-        public Task<bool> ReportChangeCompleteAsync(IReadOnlyList<PlanStep> steps, string? primaryDestination, CancellationToken cancellationToken)
+        public Task<bool> ReportChangeCompleteAsync(IReadOnlyList<PlanStep> steps, string? primaryDestination, IReadOnlyList<UserDataSnapshot> userData, CancellationToken cancellationToken)
         {
             CompleteCalls++;
+            LastUserData = userData;
             LastSteps = steps;
             LastPrimaryDestination = primaryDestination;
             return Task.FromResult(_results.Count == 0 || _results.Dequeue());
