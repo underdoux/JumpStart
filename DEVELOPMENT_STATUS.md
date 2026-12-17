@@ -4,9 +4,9 @@
 
 **Last updated:** 2026-12-18
 **Current phase:** Phase 8 (automatic processing) is complete. Phase 9 (dashboard) started at the owner's request on 2026-12-18. Phases 1–5 and 7 are done; Phase 6 is done except for the live checks listed under Known issues.
-**Being merged:** branch `claude/jumpstart-phase6-skpccx`: the provider request limit (`MaxConcurrentProviderRequests`) now takes effect, and a rejected API key shows its reason without the parameter name.
+**Being merged:** branch `claude/jumpstart-phase6-skpccx`: FILE_OPERATION_SAFETY §3 now states the preview rule the executor enforces (every move needs a stored plan and an explicit approval).
 **Next task:** the other unfinished items under Known issues, at the owner's request on 2026-12-18 ("nothing deferred"), then the rest of Phase 9 (dashboard). See [Next actions](#next-actions).
-**Latest on `main`:** PR #18 (plans for films and episodes Jellyfin adds to a library).
+**Latest on `main`:** PR #19 (the provider request limit takes effect; plain messages for rejected API keys).
 
 ## Project identity
 
