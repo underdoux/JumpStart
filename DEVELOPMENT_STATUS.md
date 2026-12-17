@@ -4,9 +4,9 @@
 
 **Last updated:** 2026-12-18
 **Current phase:** Phase 8 (automatic processing), in progress. Phase 9 (dashboard) started at the owner's request on 2026-12-18. Phases 1–5 and 7 are done; Phase 6 is done except for the live checks listed under Known issues.
-**Being merged:** PR #14 (branch `claude/jumpstart-phase6-skpccx`): inbox watcher and two organizer fixes.
+**Being merged:** branch `claude/jumpstart-phase6-skpccx`: optional import of IMDb's official ratings file.
 **Next task:** the scheduled "Organize library" task and the soak test (Phase 8). See [Next actions](#next-actions).
-**Latest on `main`:** PR #13 (dashboard Organize and History tabs).
+**Latest on `main`:** PR #14 (inbox watcher, approval gate, two organizer fixes).
 
 ## Project identity
 
@@ -70,6 +70,7 @@
 | TMDB adapter (movies, series, seasons, episodes; v3 key or v4 token) | `Providers/Tmdb/` | ✅ synthetic fixtures; ✅ live 401 handling |
 | OMDb adapter (details by IMDb ID; IMDb, Rotten Tomatoes, Metacritic ratings; daily quota and invalid-key handling) | `Providers/Omdb/` | ✅ synthetic fixtures |
 | `ProviderHealthMonitor` | `Health/` | ✅ |
+| Optional IMDb ratings file (M-4): `ImdbRatingsReader` (header, row and size checks), `ImdbDatasetImporter` (daily, 64 MB download cap, keeps the stored file on any failure), `ImdbDatasetRatingAdapter` (preferred over OMDb's IMDb rating), migration 5 with two table slots, scheduled task "Update IMDb ratings", `GET /JumpStart/ImdbDataset`, `POST /JumpStart/ImdbDataset/Import`, dashboard switch and **Download IMDb ratings now** (built 2026-12-18, ahead of Phase 10, at the owner's request) | `Providers/ImdbDataset/`, `Storage/SqliteImdbRatingStore.cs`, `BackgroundJobs/ImdbDatasetTask.cs`, `Api/ImdbDatasetController.cs` | ✅ 28 tests; ✅ live on Jellyfin 12.4: migration 5 applied, task listed with a daily trigger, 401 without a token, 409 while off, plain failure message when IMDb is unreachable. A real download was not possible from the build environment |
 | SQLite migration 1: `provider_cache`, `ratings`, `provenance`, `identifications`; cache with LRU size cap; enrichment store | `Storage/` | ✅; ✅ migration applied on live server |
 | Jellyfin providers: Movie, Series, Season, Episode, Image (`Jump Start`) | `Jellyfin/` | ✅ mapping tests; ✅ listed and enabled on live Jellyfin 12.4 |
 | Admin API: `GET /JumpStart/Providers`, `POST /JumpStart/Providers/{source}/Test`, `GET /JumpStart/Items/{itemId}/Ratings` | `Api/MetadataController.cs` | ✅ controller tests; ✅ live |
@@ -159,7 +160,7 @@ An inbox item moves only when an administrator approves it on the dashboard's Or
 
 - `dotnet build JumpStart.slnx -c Release --no-restore`: succeeded, 0 warnings, 0 errors (Jellyfin 12.0.0).
 - `dotnet format JumpStart.slnx --verify-no-changes --no-restore`: clean.
-- `dotnet test JumpStart.slnx -c Release --no-build`: 364 passed, 0 failed, 0 skipped (Linux).
+- `dotnet test JumpStart.slnx -c Release --no-build`: 392 passed, 0 failed, 0 skipped (Linux).
 - Provider tests use **synthetic** fixtures written from the TMDB and OMDb API references (`tests/fixtures/providers/README.md`), not recorded responses. They will be compared with real responses during the live smoke test.
 - Live check on Jellyfin 12.4.0 built from the `v12.4` source tag (2026-12-18, no web client): the plugin loads, migrations 1–4 apply, `Health`, `Secrets`, `Providers` and the configuration page answer; without a token the API returns 401; a saved key shows only as set and appears in no log or configuration file; `Providers/{source}/Test` returns a plain message without a key and on a connection failure. TMDB and OMDb were not reachable from the build environment, so no live provider call and no live move were made. This check found the plan failure fixed under Fixed in the changelog, and that approving an item of a plan just made returned 404 because the plan was never stored (also fixed).
 - Live spikes on Jellyfin 12.4.0: S1–S6 passed for items with a shared provider ID. See [JELLYFIN_INTEGRATION.md §7](docs/JELLYFIN_INTEGRATION.md#7-phase-2-spike-verify-before-building-on-it). Inbox moves have not been tried on a live server.
@@ -184,7 +185,7 @@ Phase 2 correction: Dependabot ignores `Jellyfin.*` and `Microsoft.Data.Sqlite` 
 - Credentials are stored unencrypted (file mode 0600 on Unix). Encryption with ASP.NET Core Data Protection is not implemented; it depends on whether the server registers it.
 - A rejected credential returns a message ending in `(Parameter 'value')`; cosmetic.
 - **Live smoke test with real TMDB and OMDb keys not done** (Phase 4 exit criterion). Needs the owner to enter their own keys on the dashboard; keys are never shared in chat.
-- IMDb dataset import (optional, M-4, P1) is deferred to Phase 10. IMDb ratings come from OMDb meanwhile.
+- **IMDb ratings file not yet downloaded for real.** The build environment cannot reach `datasets.imdbws.com`, so the import was tested with generated files only. Importing 1.6 million generated rows took about 2.4 seconds and the database grew to about 90 MB (two slots).
 - Not implemented yet: `metadata_history` table (Phase 9), runtime / episode / air-date matching signals (Phase 5 identification work), 30-day cache for ended series, cache purge when a provider is disabled, cache bypass on "Replace all metadata".
 - Jellyfin enforces locked fields; provenance can record a value Jellyfin then kept locked (see JELLYFIN_INTEGRATION §3).
 - repo.jellyfin.org publishes no checksums; the dev-server script pins hashes recorded at first download.

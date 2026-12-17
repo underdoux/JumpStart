@@ -200,6 +200,21 @@ public class MetadataAggregationEngineTests
         Assert.Empty(_tmdb.SearchCalls);
     }
 
+    [Fact]
+    public async Task Enrich_PrefersTheImdbRatingsFileOverOmdb()
+    {
+        var file = new FixedRatings(MetadataSource.ImdbDataset, new ProviderRating(RatingSource.Imdb, MetadataSource.ImdbDataset, 8.6, 10) { Votes = 2_100_000 });
+        var engine = new MetadataAggregationEngine([_tmdb, _omdb], [_omdb, file], _store, new FixedSettings(EnrichmentSettings.Default), new CapturingLogger<MetadataAggregationEngine>());
+
+        var result = await engine.EnrichAsync(Movie(ids: new ExternalIds { Tmdb = "603" }), CancellationToken.None);
+
+        var imdb = Assert.Single(result!.Ratings, r => r.Source == RatingSource.Imdb);
+        Assert.Equal(MetadataSource.ImdbDataset, imdb.Provider);
+        Assert.Equal(2_100_000, imdb.Votes);
+        Assert.Equal(8.6f, result.CommunityRating);
+        Assert.Contains(result.Ratings, r => r.Source == RatingSource.RottenTomatoes);
+    }
+
     private static MediaQuery Movie(string? title = null, int? year = null, ExternalIds? ids = null)
         => new() { Kind = MediaKind.Movie, Title = title, Year = year, Ids = ids ?? ExternalIds.Empty };
 
@@ -209,6 +224,16 @@ public class MetadataAggregationEngineTests
     private sealed class FixedSettings(EnrichmentSettings settings) : IEnrichmentSettingsSource
     {
         public EnrichmentSettings Current => settings;
+    }
+
+    private sealed class FixedRatings(MetadataSource source, params ProviderRating[] ratings) : IRatingSourceAdapter
+    {
+        public MetadataSource Source => source;
+
+        public bool IsConfigured => true;
+
+        public Task<IReadOnlyList<ProviderRating>> GetRatingsAsync(MediaKind kind, ExternalIds ids, CancellationToken cancellationToken)
+            => Task.FromResult<IReadOnlyList<ProviderRating>>(ratings);
     }
 
     private sealed class FakeAdapter(MetadataSource source) : IMetadataSourceAdapter, IRatingSourceAdapter

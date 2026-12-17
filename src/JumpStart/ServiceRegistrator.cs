@@ -11,6 +11,7 @@ using JumpStart.Health;
 using JumpStart.MediaOrganizer.Automation;
 using JumpStart.MediaOrganizer.Planning;
 using JumpStart.Providers.Http;
+using JumpStart.Providers.ImdbDataset;
 using JumpStart.Providers.Omdb;
 using JumpStart.Providers.Tmdb;
 using JumpStart.Storage;
@@ -55,6 +56,9 @@ public class ServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<IMetadataSourceAdapter>(sp => sp.GetRequiredService<TmdbAdapter>());
         serviceCollection.AddSingleton<IMetadataSourceAdapter>(sp => sp.GetRequiredService<OmdbAdapter>());
         serviceCollection.AddSingleton<IRatingSourceAdapter>(sp => sp.GetRequiredService<OmdbAdapter>());
+        serviceCollection.AddSingleton<IImdbRatingStore, SqliteImdbRatingStore>();
+        serviceCollection.AddSingleton<IImdbDatasetImporter, ImdbDatasetImporter>();
+        serviceCollection.AddSingleton<IRatingSourceAdapter, ImdbDatasetRatingAdapter>();
 
         serviceCollection.AddSingleton<IEnrichmentSettingsSource, EnrichmentSettingsSource>();
         serviceCollection.AddSingleton<IMetadataEnricher, MetadataAggregationEngine>();
@@ -99,5 +103,13 @@ public class ServiceRegistrator : IPluginServiceRegistrator
         Configure(ProviderHttpClient.ClientName(MetadataSource.Tmdb), TmdbAdapter.BaseAddress);
         Configure(ProviderHttpClient.ClientName(MetadataSource.Omdb), OmdbAdapter.BaseAddress);
         Configure(ArtworkDownloader.ClientName, null);
+
+        services.AddHttpClient(ImdbDatasetImporter.ClientName, client =>
+        {
+            client.BaseAddress = ImdbDatasetImporter.BaseAddress;
+            client.Timeout = TimeSpan.FromMinutes(5);
+            client.DefaultRequestHeaders.UserAgent.Add(userAgent);
+            client.DefaultRequestHeaders.UserAgent.Add(comment);
+        }).RemoveAllLoggers();
     }
 }
