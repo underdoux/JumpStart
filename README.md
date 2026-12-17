@@ -22,47 +22,47 @@
 
 Jump Start is a native plugin for [Jellyfin](https://jellyfin.org) 12.x. It is planned to combine two systems:
 
-- **Universal metadata enricher.** Field-level merging of metadata from TMDB, OMDb/IMDb, TheTVDB, Trakt, AniList and Fanart.tv, with per-field provenance and transparent multi-provider ratings. *(Implemented for TMDB + OMDb; live smoke test with real keys pending.)*
-- **Intelligent media organizer.** Identifies movies, series, episodes and anime, then renames and moves files into a clean folder structure. Subtitles and sidecars move with their videos. Every operation has a dry run, needs approval, is journaled and can be rolled back. *(Plan review, moves and undo work from the dashboard's Organize and History tabs; automatic mode is still open.)*
+- **Universal metadata enricher.** Field-level merging of metadata from TMDB, OMDb/IMDb, TheTVDB, Trakt, AniList and Fanart.tv, with per-field provenance and transparent multi-provider ratings. _(Implemented for TMDB + OMDb; live smoke test with real keys pending.)_
+- **Intelligent media organizer.** Identifies movies, series, episodes and anime, then renames and moves files into a clean folder structure. Subtitles and sidecars move with their videos. Every operation has a dry run, needs approval, is journaled and can be rolled back. _(Plan review, moves and undo work from the dashboard's Organize and History tabs; automatic mode is still open.)_
 
 ## Current status
 
-| Phase | State |
-|---|---|
-| 1. Research & architecture | ✅ Done |
-| 2. Foundation | ✅ Done |
-| 3. Branding | ✅ Done |
-| 4. Metadata engine (TMDB + OMDb) | ✅ Done — live smoke test pending |
-| 5. Organizer foundation (planner) | ✅ Done |
-| 6. Safe Rename + Move | ✅ Done — some live checks pending |
-| 7. Sidecars | ✅ Done |
-| 8. Automatic processing | 🟡 In progress |
-| 9. Dashboard | 🟡 Started: Organize and History tabs |
-| 10–12 | ⏳ Planned |
+| Phase                             | State                                 |
+| --------------------------------- | ------------------------------------- |
+| 1. Research & architecture        | ✅ Done                               |
+| 2. Foundation                     | ✅ Done                               |
+| 3. Branding                       | ✅ Done                               |
+| 4. Metadata engine (TMDB + OMDb)  | ✅ Done — live smoke test pending     |
+| 5. Organizer foundation (planner) | ✅ Done                               |
+| 6. Safe Rename + Move             | ✅ Done — some live checks pending    |
+| 7. Sidecars                       | ✅ Done                               |
+| 8. Automatic processing           | 🟡 In progress                        |
+| 9. Dashboard                      | 🟡 Started: Organize and History tabs |
+| 10–12                             | ⏳ Planned                            |
 
 ## Documentation
 
-| Document | Contents |
-|---|---|
-| [Product requirements](docs/PRD.md) | Goals, requirements, safe defaults |
-| [Architecture](docs/ARCHITECTURE.md) | Components, data flow, security risks, decision records |
-| [Jellyfin integration](docs/JELLYFIN_INTEGRATION.md) | SDK compatibility report, library synchronization, distribution |
-| [Provider analysis](docs/PROVIDER_ANALYSIS.md) | Provider APIs, limits, licensing, Unified Score formula |
-| [File organization](docs/FILE_ORGANIZATION.md) | Naming templates, folder layout, sidecars |
-| [File operation safety](docs/FILE_OPERATION_SAFETY.md) | Dry run, collisions, journal, rollback, recovery |
-| [Development plan](docs/DEVELOPMENT_PLAN.md) | Roadmap, CI/CD, release process |
-| [Brand guidelines](docs/BRAND_GUIDELINES.md) | Logo files, colours, typography, usage rules |
-| [Development guide](docs/DEVELOPMENT.md) | Building, testing, local Jellyfin server |
-| [Development status](DEVELOPMENT_STATUS.md) | Phase progress, build/test results, open issues, next actions |
-| [Agent guide](AGENTS.md) | Rules and conventions for coding agents |
-| [Changelog](CHANGELOG.md) | Notable changes per release |
+| Document                                               | Contents                                                        |
+| ------------------------------------------------------ | --------------------------------------------------------------- |
+| [Product requirements](docs/PRD.md)                    | Goals, requirements, safe defaults                              |
+| [Architecture](docs/ARCHITECTURE.md)                   | Components, data flow, security risks, decision records         |
+| [Jellyfin integration](docs/JELLYFIN_INTEGRATION.md)   | SDK compatibility report, library synchronization, distribution |
+| [Provider analysis](docs/PROVIDER_ANALYSIS.md)         | Provider APIs, limits, licensing, Unified Score formula         |
+| [File organization](docs/FILE_ORGANIZATION.md)         | Naming templates, folder layout, sidecars                       |
+| [File operation safety](docs/FILE_OPERATION_SAFETY.md) | Dry run, collisions, journal, rollback, recovery                |
+| [Development plan](docs/DEVELOPMENT_PLAN.md)           | Roadmap, CI/CD, release process                                 |
+| [Brand guidelines](docs/BRAND_GUIDELINES.md)           | Logo files, colours, typography, usage rules                    |
+| [Development guide](docs/DEVELOPMENT.md)               | Building, testing, local Jellyfin server                        |
+| [Development status](DEVELOPMENT_STATUS.md)            | Phase progress, build/test results, open issues, next actions   |
+| [Agent guide](AGENTS.md)                               | Rules and conventions for coding agents                         |
+| [Changelog](CHANGELOG.md)                              | Notable changes per release                                     |
 
 ## Compatibility
 
-| Component | Version |
-|---|---|
+| Component       | Version                        |
+| --------------- | ------------------------------ |
 | Jellyfin Server | 12.x (compiled against 12.0.0) |
-| .NET | 10 |
+| .NET            | 10                             |
 
 ## Building from source
 

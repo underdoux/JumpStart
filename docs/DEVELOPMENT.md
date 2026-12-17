@@ -4,12 +4,12 @@ Setup, build and test instructions. The working rules, for agents and people, ar
 
 ## Requirements
 
-| Tool | Version | Notes |
-|---|---|---|
-| .NET SDK | 10.0.100 or newer 10.0.x feature band | Pinned by `global.json` (`rollForward: latestFeature`) |
-| Git | any recent | |
-| Bash | any | Runs `scripts/check-versions.sh` (Git Bash on Windows) |
-| Jellyfin Server | 12.x | Only for manual testing and integration tests; not needed to build or run unit tests |
+| Tool            | Version                               | Notes                                                                                |
+| --------------- | ------------------------------------- | ------------------------------------------------------------------------------------ |
+| .NET SDK        | 10.0.100 or newer 10.0.x feature band | Pinned by `global.json` (`rollForward: latestFeature`)                               |
+| Git             | any recent                            |                                                                                      |
+| Bash            | any                                   | Runs `scripts/check-versions.sh` (Git Bash on Windows)                               |
+| Jellyfin Server | 12.x                                  | Only for manual testing and integration tests; not needed to build or run unit tests |
 
 ## Build and test
 
@@ -68,7 +68,7 @@ Never add real media folders to this server. Use generated sample files only.
 
 1. Stop Jellyfin.
 2. Create `<jellyfin data>/plugins/JumpStart_<version>/` and copy **only** `JumpStart.dll` into it. Other assemblies come from the server. If you replace a DLL while the server runs, copy to a temporary name and rename; never overwrite a loaded DLL in place.
-3. Start Jellyfin. Jump Start appears under *Dashboard → Plugins* and in the sidebar. Jellyfin writes `meta.json` itself.
+3. Start Jellyfin. Jump Start appears under _Dashboard → Plugins_ and in the sidebar. Jellyfin writes `meta.json` itself.
 
 `<jellyfin data>` is `/var/lib/jellyfin` for Linux packages, `/config` in the official Docker image and `%LOCALAPPDATA%\jellyfin` on Windows. (Verified on the portable Linux build; S1 in [JELLYFIN_INTEGRATION.md §7](JELLYFIN_INTEGRATION.md#7-phase-2-spike-verify-before-building-on-it).)
 

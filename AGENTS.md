@@ -11,16 +11,16 @@ This file holds the rules that stay true between tasks. What is done and what co
 3. Read **Next actions** and **Known issues** in [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md), from the newest `main` or the open PR's branch.
 4. Read the document for the area you will change (table below), then the code. If a document and the code disagree, the code is right; fix the document in the same PR.
 
-| Working on | Read first |
-|---|---|
-| Moves, rollback, recovery, journal | [docs/FILE_OPERATION_SAFETY.md](docs/FILE_OPERATION_SAFETY.md), especially §12 (what is really implemented) |
-| Scanning, parsing, naming, inbox routing | [docs/FILE_ORGANIZATION.md](docs/FILE_ORGANIZATION.md) |
-| Automatic mode | [docs/ARCHITECTURE.md §7–8](docs/ARCHITECTURE.md#7-execution-modes-one-pipeline) |
-| Jellyfin APIs, library refresh | [docs/JELLYFIN_INTEGRATION.md](docs/JELLYFIN_INTEGRATION.md) |
-| Watched status after a move | [docs/WATCHED_STATE_CONTINUITY.md](docs/WATCHED_STATE_CONTINUITY.md) |
-| Providers, ratings | [docs/PROVIDER_ANALYSIS.md](docs/PROVIDER_ANALYSIS.md) |
-| Dashboard | [docs/DASHBOARD_ORGANIZER_PLAN.md](docs/DASHBOARD_ORGANIZER_PLAN.md), [docs/BRAND_GUIDELINES.md](docs/BRAND_GUIDELINES.md) |
-| Build, dev server, branches | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) |
+| Working on                               | Read first                                                                                                                 |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Moves, rollback, recovery, journal       | [docs/FILE_OPERATION_SAFETY.md](docs/FILE_OPERATION_SAFETY.md), especially §12 (what is really implemented)                |
+| Scanning, parsing, naming, inbox routing | [docs/FILE_ORGANIZATION.md](docs/FILE_ORGANIZATION.md)                                                                     |
+| Automatic mode                           | [docs/ARCHITECTURE.md §7–8](docs/ARCHITECTURE.md#7-execution-modes-one-pipeline)                                           |
+| Jellyfin APIs, library refresh           | [docs/JELLYFIN_INTEGRATION.md](docs/JELLYFIN_INTEGRATION.md)                                                               |
+| Watched status after a move              | [docs/WATCHED_STATE_CONTINUITY.md](docs/WATCHED_STATE_CONTINUITY.md)                                                       |
+| Providers, ratings                       | [docs/PROVIDER_ANALYSIS.md](docs/PROVIDER_ANALYSIS.md)                                                                     |
+| Dashboard                                | [docs/DASHBOARD_ORGANIZER_PLAN.md](docs/DASHBOARD_ORGANIZER_PLAN.md), [docs/BRAND_GUIDELINES.md](docs/BRAND_GUIDELINES.md) |
+| Build, dev server, branches              | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)                                                                                 |
 
 ## Safety rules
 
@@ -91,13 +91,13 @@ CI skips changes that touch only Markdown, `docs/` or `branding/`, so a document
 
 A change is finished when the checks pass and the documents match the code, in the same PR:
 
-| Changed | Update |
-|---|---|
-| Anything | `DEVELOPMENT_STATUS.md`: phase table, test results, known issues, next actions |
-| Behavior a user can see | `CHANGELOG.md` under Unreleased |
-| Move, rollback or recovery behavior | `docs/FILE_OPERATION_SAFETY.md` §12 |
-| Naming, parsing or routing | `docs/FILE_ORGANIZATION.md` |
-| Schema, components or a decision | `docs/ARCHITECTURE.md` §3, §9 or §11 |
-| Phase state | `README.md` status table and `docs/DEVELOPMENT_PLAN.md` §6 |
+| Changed                             | Update                                                                         |
+| ----------------------------------- | ------------------------------------------------------------------------------ |
+| Anything                            | `DEVELOPMENT_STATUS.md`: phase table, test results, known issues, next actions |
+| Behavior a user can see             | `CHANGELOG.md` under Unreleased                                                |
+| Move, rollback or recovery behavior | `docs/FILE_OPERATION_SAFETY.md` §12                                            |
+| Naming, parsing or routing          | `docs/FILE_ORGANIZATION.md`                                                    |
+| Schema, components or a decision    | `docs/ARCHITECTURE.md` §3, §9 or §11                                           |
+| Phase state                         | `README.md` status table and `docs/DEVELOPMENT_PLAN.md` §6                     |
 
 Write what exists as done, and what does not as planned. A feature counts as implemented only when its code and tests exist.

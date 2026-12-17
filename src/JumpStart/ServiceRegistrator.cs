@@ -8,6 +8,7 @@ using JumpStart.Core.Enums;
 using JumpStart.Core.Interfaces;
 using JumpStart.FileOperations;
 using JumpStart.Health;
+using JumpStart.MediaOrganizer.Automation;
 using JumpStart.MediaOrganizer.Planning;
 using JumpStart.Providers.Http;
 using JumpStart.Providers.Omdb;
@@ -58,6 +59,8 @@ public class ServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<IEnrichmentSettingsSource, EnrichmentSettingsSource>();
         serviceCollection.AddSingleton<IMetadataEnricher, MetadataAggregationEngine>();
         serviceCollection.AddSingleton<OrganizationPlanner>();
+        serviceCollection.AddSingleton<IFileProbe, FileSystemFileProbe>();
+        serviceCollection.AddSingleton<FileStabilityMonitor>();
         serviceCollection.AddSingleton<PlanRegistry>();
         serviceCollection.AddSingleton<IOperationJournal, SqliteOperationJournal>();
         serviceCollection.AddSingleton<IFileOperationGateway, PhysicalFileOperationGateway>();

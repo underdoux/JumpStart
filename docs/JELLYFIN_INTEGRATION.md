@@ -8,13 +8,13 @@ Every interface named in this document was confirmed by loading the published as
 
 ## 1. Target platform
 
-| Item | Value | Evidence |
-|---|---|---|
-| Jellyfin server line | **12.x** (12.0.0 released 2026-09-08; latest 12.4 released 2026-10-26) | NuGet registration dates; GitHub release `v12.4` |
-| Target framework | **net10.0** | `Jellyfin.Controller.12.4.0.nuspec` → `<group targetFramework="net10.0">` |
-| Local SDK | .NET SDK 10.0.404 | `dotnet --list-sdks` |
-| Plugin ABI | `targetAbi: 12.0.0.0` | Official 12.x plugins publish `12.0.0.0` or `12.1.0.0` in `repo.jellyfin.org/files/plugin/manifest.json` |
-| Packages referenced | `Jellyfin.Controller`, `Jellyfin.Model`, `Jellyfin.Naming` | All published at 12.0.0 … 12.4.0 |
+| Item                 | Value                                                                  | Evidence                                                                                                 |
+| -------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Jellyfin server line | **12.x** (12.0.0 released 2026-09-08; latest 12.4 released 2026-10-26) | NuGet registration dates; GitHub release `v12.4`                                                         |
+| Target framework     | **net10.0**                                                            | `Jellyfin.Controller.12.4.0.nuspec` → `<group targetFramework="net10.0">`                                |
+| Local SDK            | .NET SDK 10.0.404                                                      | `dotnet --list-sdks`                                                                                     |
+| Plugin ABI           | `targetAbi: 12.0.0.0`                                                  | Official 12.x plugins publish `12.0.0.0` or `12.1.0.0` in `repo.jellyfin.org/files/plugin/manifest.json` |
+| Packages referenced  | `Jellyfin.Controller`, `Jellyfin.Model`, `Jellyfin.Naming`             | All published at 12.0.0 … 12.4.0                                                                         |
 
 ### Compile-against version
 
@@ -32,27 +32,27 @@ Jellyfin 12.0 retargeted to .NET 10 and changed several plugin-facing interfaces
 
 ## 2. Verified extension points
 
-| Need | Interface / type (namespace) | Verified members |
-|---|---|---|
-| Plugin entry + config | `BasePlugin<TConfig>` (`MediaBrowser.Common.Plugins`) | `Configuration`, `SaveConfiguration()`, `ConfigurationChanged`, `DataFolderPath` |
-| Dashboard pages | `IHasWebPages`, `PluginPageInfo` (`MediaBrowser.Model.Plugins`) | `Name`, `DisplayName`, `EmbeddedResourcePath`, `EnableInMainMenu`, `MenuSection`, `MenuIcon` |
-| DI registration | `IPluginServiceRegistrator` (`MediaBrowser.Controller.Plugins`) | `RegisterServices(IServiceCollection, IServerApplicationHost)` |
-| Metadata providers | `IRemoteMetadataProvider<TItem, TLookup>` | `GetMetadata(TLookup, CancellationToken)`, `GetSearchResults(TLookup, CancellationToken)` |
-| Image providers | `IRemoteImageProvider` | `GetSupportedImages`, `GetImages`, `GetImageResponse`, `Supports` |
-| Post-merge hook | `ICustomMetadataProvider<TItem>` | `FetchAsync(TItem, MetadataRefreshOptions, CancellationToken)` |
-| Provider order | `IHasOrder` | `Order` |
-| External IDs | `IExternalId`, `IExternalUrlProvider` | `ProviderName`, `Key`, `Type`, `Supports`; `GetExternalUrls(BaseItem)` |
-| Lookup types | `MovieInfo`, `SeriesInfo`, `SeasonInfo`, `EpisodeInfo` (all `ItemLookupInfo`) | `Name`, `OriginalTitle`, `Path`, `Year`, `IndexNumber`, `ParentIndexNumber`, `ProviderIds`, `MetadataLanguage`, `PremiereDate` |
-| Library events | `ILibraryManager` | events `ItemAdded`, `ItemUpdated`, `ItemRemoved` (`ItemChangeEventArgs { Item, Parent, UpdateReason }`) |
-| Library queries | `ILibraryManager` | `FindByPath`, `GetItemById`, `GetItemList(InternalItemsQuery)`, `GetVirtualFolders`, `GetLibraryOptions`, `UpdateItemAsync`, `IsScanRunning` |
-| Suppress watcher during moves | `ILibraryMonitor` | `ReportFileSystemChangeBeginning(path)`, `ReportFileSystemChangeComplete(path, refreshPath)`, `ReportFileSystemChanged(path)` |
-| Targeted refresh | `IProviderManager` | `QueueRefresh(Guid, MetadataRefreshOptions, RefreshPriority)`, `RefreshSingleItem`, `SaveImage` |
-| Scheduled tasks | `IScheduledTask` (`MediaBrowser.Model.Tasks`) | `ExecuteAsync(IProgress<double>, CancellationToken)`, `GetDefaultTriggers()`, `Key`, `Category` |
-| After-scan hook | `ILibraryPostScanTask` | `Run(IProgress<double>, CancellationToken)` |
-| Admin-only API | `MediaBrowser.Common.Api.Policies` | `RequiresElevation` constant |
-| HTTP | `MediaBrowser.Common.Net.NamedClient` + `IHttpClientFactory` | `NamedClient.Default` |
-| Item fields | `BaseItem` | `Path`, `ProviderIds`, `LockedFields`, `IsLocked`, `CommunityRating`, `CriticRating`, `OfficialRating`, `Overview`, `Tagline`, `OriginalTitle`, `ProductionYear`, `PremiereDate`, `GetUserDataKeys()`, `ReattachUserDataAsync()` |
-| Filename parsing | `Emby.Naming` (`NamingOptions`, `VideoResolver`, `EpisodePathParser`, `CleanDateTimeParser`, `StackResolver`, `ExtraRuleResolver`) | Jellyfin's own parsers |
+| Need                          | Interface / type (namespace)                                                                                                       | Verified members                                                                                                                                                                                                                 |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Plugin entry + config         | `BasePlugin<TConfig>` (`MediaBrowser.Common.Plugins`)                                                                              | `Configuration`, `SaveConfiguration()`, `ConfigurationChanged`, `DataFolderPath`                                                                                                                                                 |
+| Dashboard pages               | `IHasWebPages`, `PluginPageInfo` (`MediaBrowser.Model.Plugins`)                                                                    | `Name`, `DisplayName`, `EmbeddedResourcePath`, `EnableInMainMenu`, `MenuSection`, `MenuIcon`                                                                                                                                     |
+| DI registration               | `IPluginServiceRegistrator` (`MediaBrowser.Controller.Plugins`)                                                                    | `RegisterServices(IServiceCollection, IServerApplicationHost)`                                                                                                                                                                   |
+| Metadata providers            | `IRemoteMetadataProvider<TItem, TLookup>`                                                                                          | `GetMetadata(TLookup, CancellationToken)`, `GetSearchResults(TLookup, CancellationToken)`                                                                                                                                        |
+| Image providers               | `IRemoteImageProvider`                                                                                                             | `GetSupportedImages`, `GetImages`, `GetImageResponse`, `Supports`                                                                                                                                                                |
+| Post-merge hook               | `ICustomMetadataProvider<TItem>`                                                                                                   | `FetchAsync(TItem, MetadataRefreshOptions, CancellationToken)`                                                                                                                                                                   |
+| Provider order                | `IHasOrder`                                                                                                                        | `Order`                                                                                                                                                                                                                          |
+| External IDs                  | `IExternalId`, `IExternalUrlProvider`                                                                                              | `ProviderName`, `Key`, `Type`, `Supports`; `GetExternalUrls(BaseItem)`                                                                                                                                                           |
+| Lookup types                  | `MovieInfo`, `SeriesInfo`, `SeasonInfo`, `EpisodeInfo` (all `ItemLookupInfo`)                                                      | `Name`, `OriginalTitle`, `Path`, `Year`, `IndexNumber`, `ParentIndexNumber`, `ProviderIds`, `MetadataLanguage`, `PremiereDate`                                                                                                   |
+| Library events                | `ILibraryManager`                                                                                                                  | events `ItemAdded`, `ItemUpdated`, `ItemRemoved` (`ItemChangeEventArgs { Item, Parent, UpdateReason }`)                                                                                                                          |
+| Library queries               | `ILibraryManager`                                                                                                                  | `FindByPath`, `GetItemById`, `GetItemList(InternalItemsQuery)`, `GetVirtualFolders`, `GetLibraryOptions`, `UpdateItemAsync`, `IsScanRunning`                                                                                     |
+| Suppress watcher during moves | `ILibraryMonitor`                                                                                                                  | `ReportFileSystemChangeBeginning(path)`, `ReportFileSystemChangeComplete(path, refreshPath)`, `ReportFileSystemChanged(path)`                                                                                                    |
+| Targeted refresh              | `IProviderManager`                                                                                                                 | `QueueRefresh(Guid, MetadataRefreshOptions, RefreshPriority)`, `RefreshSingleItem`, `SaveImage`                                                                                                                                  |
+| Scheduled tasks               | `IScheduledTask` (`MediaBrowser.Model.Tasks`)                                                                                      | `ExecuteAsync(IProgress<double>, CancellationToken)`, `GetDefaultTriggers()`, `Key`, `Category`                                                                                                                                  |
+| After-scan hook               | `ILibraryPostScanTask`                                                                                                             | `Run(IProgress<double>, CancellationToken)`                                                                                                                                                                                      |
+| Admin-only API                | `MediaBrowser.Common.Api.Policies`                                                                                                 | `RequiresElevation` constant                                                                                                                                                                                                     |
+| HTTP                          | `MediaBrowser.Common.Net.NamedClient` + `IHttpClientFactory`                                                                       | `NamedClient.Default`                                                                                                                                                                                                            |
+| Item fields                   | `BaseItem`                                                                                                                         | `Path`, `ProviderIds`, `LockedFields`, `IsLocked`, `CommunityRating`, `CriticRating`, `OfficialRating`, `Overview`, `Tagline`, `OriginalTitle`, `ProductionYear`, `PremiereDate`, `GetUserDataKeys()`, `ReattachUserDataAsync()` |
+| Filename parsing              | `Emby.Naming` (`NamingOptions`, `VideoResolver`, `EpisodePathParser`, `CleanDateTimeParser`, `StackResolver`, `ExtraRuleResolver`) | Jellyfin's own parsers                                                                                                                                                                                                           |
 
 Hosted services (`IHostedService`) are registered through `IPluginServiceRegistrator`. Plugin REST controllers are ASP.NET Core controllers in the plugin assembly, protected with `[Authorize(Policy = Policies.RequiresElevation)]`. Both patterns will be proven by a spike at the start of Phase 2 (see §7).
 
@@ -96,10 +96,10 @@ Jellyfin enforces `LockedFields` and `IsLocked` when it merges a provider result
 
 Jellyfin stores exactly one `CommunityRating` (float, 0–10) and one `CriticRating` (float, 0–100). This is a platform limitation.
 
-| Jellyfin field | Jump Start writes (configurable) | Default |
-|---|---|---|
-| `CommunityRating` | One provider's rating, or the Unified Score | IMDb rating; TMDB if IMDb is unavailable |
-| `CriticRating` | A critic aggregate, 0–100 | Rotten Tomatoes Tomatometer from OMDb, if available; left unchanged otherwise |
+| Jellyfin field    | Jump Start writes (configurable)            | Default                                                                       |
+| ----------------- | ------------------------------------------- | ----------------------------------------------------------------------------- |
+| `CommunityRating` | One provider's rating, or the Unified Score | IMDb rating; TMDB if IMDb is unavailable                                      |
+| `CriticRating`    | A critic aggregate, 0–100                   | Rotten Tomatoes Tomatometer from OMDb, if available; left unchanged otherwise |
 
 All provider ratings are kept in Jump Start's store and shown in the Jump Start dashboard. Writing them into tags or the overview would pollute user-visible data and is deliberately avoided.
 
@@ -136,12 +136,12 @@ A Jellyfin refresh failure **never** reverses a successful, verified move. The f
 
 ## 6. Detecting new media
 
-| Trigger | Mechanism | Verified |
-|---|---|---|
+| Trigger                                 | Mechanism                                                                                                          | Verified |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | -------- |
 | File lands in a configured inbox folder | Jump Start's own `FileSystemWatcher` plus a periodic safety scan (default every 10 minutes), with stability checks | .NET BCL |
-| Item added to a Jellyfin library | `ILibraryManager.ItemAdded` | Yes |
-| Scheduled maintenance | `IScheduledTask` ("Jump Start: Organize library", "Jump Start: Refresh ratings") | Yes |
-| After a library scan | `ILibraryPostScanTask` (queues new items; never blocks the scan) | Yes |
+| Item added to a Jellyfin library        | `ILibraryManager.ItemAdded`                                                                                        | Yes      |
+| Scheduled maintenance                   | `IScheduledTask` ("Jump Start: Organize library", "Jump Start: Refresh ratings")                                   | Yes      |
+| After a library scan                    | `ILibraryPostScanTask` (queues new items; never blocks the scan)                                                   | Yes      |
 
 None of these triggers is implemented yet; the inbox watcher comes first, and `ItemAdded` is deferred and off by default.
 
@@ -153,14 +153,14 @@ Event handlers only enqueue work. Processing happens on Jump Start's bounded bac
 
 Run on 2026-12-07 against a local **Jellyfin 12.4.0** server (portable build, `scripts/dev-server.sh`) with plugin build 0.1.0.0.
 
-| # | Spike | Result |
-|---|---|---|
-| S1 | Plugin loads; config page served from embedded resource; sidebar entry | ✅ `Loaded plugin: Jump Start 0.1.0.0`, status **Active**; `/web/ConfigurationPages?enableInMainMenu=true` lists `JumpStart` with icon `auto_fix_high`; `/web/ConfigurationPage?name=JumpStart` returns the page (HTTP 200) |
-| S2 | Controller under `/JumpStart/…` with `RequiresElevation` | ✅ no token **401**, non-admin user **403** (GET and PUT), admin **200/204** |
-| S3 | `IHostedService` registered through `IPluginServiceRegistrator` runs | ✅ `Jump Start database ready … (schema version 0)` logged on every start |
-| S4 | `Microsoft.Data.Sqlite` compiled with `ExcludeAssets=runtime` uses the server's copy | ✅ database created and reopened; no load errors |
-| S5 | `ReportFileSystemChangeComplete(file, true)` triggers a targeted refresh through `JellyfinFileLibrarySynchronizer` | ✅ Observed the affected movie/source paths refresh on Jellyfin 12.4.0; an operation that exceeded its first wait stayed `SyncPending` and the background startup retry completed its journal |
-| S6 | Moved movie keeps watched state through `ReattachUserDataAsync` | ✅ With shared TMDb ID 603, watched state remained `Played=true` and `PlayCount=1`; no-provider-ID control did not retain it |
+| #   | Spike                                                                                                              | Result                                                                                                                                                                                                                      |
+| --- | ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| S1  | Plugin loads; config page served from embedded resource; sidebar entry                                             | ✅ `Loaded plugin: Jump Start 0.1.0.0`, status **Active**; `/web/ConfigurationPages?enableInMainMenu=true` lists `JumpStart` with icon `auto_fix_high`; `/web/ConfigurationPage?name=JumpStart` returns the page (HTTP 200) |
+| S2  | Controller under `/JumpStart/…` with `RequiresElevation`                                                           | ✅ no token **401**, non-admin user **403** (GET and PUT), admin **200/204**                                                                                                                                                |
+| S3  | `IHostedService` registered through `IPluginServiceRegistrator` runs                                               | ✅ `Jump Start database ready … (schema version 0)` logged on every start                                                                                                                                                   |
+| S4  | `Microsoft.Data.Sqlite` compiled with `ExcludeAssets=runtime` uses the server's copy                               | ✅ database created and reopened; no load errors                                                                                                                                                                            |
+| S5  | `ReportFileSystemChangeComplete(file, true)` triggers a targeted refresh through `JellyfinFileLibrarySynchronizer` | ✅ Observed the affected movie/source paths refresh on Jellyfin 12.4.0; an operation that exceeded its first wait stayed `SyncPending` and the background startup retry completed its journal                               |
+| S6  | Moved movie keeps watched state through `ReattachUserDataAsync`                                                    | ✅ With shared TMDb ID 603, watched state remained `Played=true` and `PlayCount=1`; no-provider-ID control did not retain it                                                                                                |
 
 Additional findings:
 
@@ -187,7 +187,7 @@ A plugin repository is a JSON array of plugin entries. Each entry has `guid`, `n
 
 ### Strategy
 
-1. **Custom repository (1.0):** `manifest.json` published on GitHub Pages from this repository. Users add the URL under *Dashboard → Plugins → Repositories*. `sourceUrl` points to the GitHub Release ZIP. The manifest is updated by the release workflow **only after** the ZIP is uploaded and its checksum recomputed from the uploaded asset.
+1. **Custom repository (1.0):** `manifest.json` published on GitHub Pages from this repository. Users add the URL under _Dashboard → Plugins → Repositories_. `sourceUrl` points to the GitHub Release ZIP. The manifest is updated by the release workflow **only after** the ZIP is uploaded and its checksum recomputed from the uploaded asset.
 2. **Official repository (later):** inclusion in `repo.jellyfin.org` requires acceptance by the Jellyfin team and is not assumed.
 
 A GitHub Release alone does **not** make a plugin discoverable in Jellyfin; the manifest is required.

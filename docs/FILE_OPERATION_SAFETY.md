@@ -79,14 +79,14 @@ For every path, before planning **and again** immediately before execution (the 
 
 A collision exists if the destination path, or any sidecar destination, already exists, **or** if two items in the same plan target the same path. Matching is case-insensitive when the destination volume is case-insensitive (detected by probe).
 
-| Collision type | Detection | Resolution offered |
-|---|---|---|
-| Same file already there | Size equal and SHA-256 of both equal | Mark source as *duplicate of organized file*; nothing moved; user may remove the source manually |
-| Same media, different file | Both resolve to the same external ID | Treat as **version**: suggest a version suffix (`- 2160p`); requires approval |
-| Different media, same name | Different IDs / unknown | Block. Options: rename with suffix ` (2)`, skip, or manual destination |
-| Two plan items, same target | Plan-level check | Second item blocked until resolved |
+| Collision type              | Detection                            | Resolution offered                                                                               |
+| --------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| Same file already there     | Size equal and SHA-256 of both equal | Mark source as _duplicate of organized file_; nothing moved; user may remove the source manually |
+| Same media, different file  | Both resolve to the same external ID | Treat as **version**: suggest a version suffix (`- 2160p`); requires approval                    |
+| Different media, same name  | Different IDs / unknown              | Block. Options: rename with suffix ` (2)`, skip, or manual destination                           |
+| Two plan items, same target | Plan-level check                     | Second item blocked until resolved                                                               |
 
-Automatic mode **never** resolves a collision on its own; the item goes to *Requires review*.
+Automatic mode **never** resolves a collision on its own; the item goes to _Requires review_.
 
 ## 6. Execution protocol
 
@@ -130,20 +130,20 @@ The video moves first, then sidecars. If any sidecar step fails, the operation s
 
 Persisted in SQLite (`operations`, `operation_steps`), WAL mode, `synchronous=FULL`.
 
-| Field | Purpose |
-|---|---|
-| `operation_id` | GUID |
-| `plan_id`, `plan_item_id` | Link back to the approved plan |
-| `jellyfin_item_id` | If known |
-| `operation_type` | `RenameMove`, `Rollback`, `RemoveRetainedSource` |
-| `original_path`, `destination_path` | Full paths |
-| `original_filename`, `new_filename` | For history display |
-| `sidecars` | JSON list of `{from, to, kind}` |
-| `fingerprint` | Size, mtime, SHA-256 of first and last 4 MiB (full hash for cross-volume copies) |
-| `state`, `step_states` | State machine position |
-| `mode` | `Manual` / `Automatic` |
-| `created_at`, `updated_at`, `completed_at` | UTC timestamps |
-| `error_code`, `error_message` | Last error (no secrets, no stack traces in UI) |
+| Field                                      | Purpose                                                                          |
+| ------------------------------------------ | -------------------------------------------------------------------------------- |
+| `operation_id`                             | GUID                                                                             |
+| `plan_id`, `plan_item_id`                  | Link back to the approved plan                                                   |
+| `jellyfin_item_id`                         | If known                                                                         |
+| `operation_type`                           | `RenameMove`, `Rollback`, `RemoveRetainedSource`                                 |
+| `original_path`, `destination_path`        | Full paths                                                                       |
+| `original_filename`, `new_filename`        | For history display                                                              |
+| `sidecars`                                 | JSON list of `{from, to, kind}`                                                  |
+| `fingerprint`                              | Size, mtime, SHA-256 of first and last 4 MiB (full hash for cross-volume copies) |
+| `state`, `step_states`                     | State machine position                                                           |
+| `mode`                                     | `Manual` / `Automatic`                                                           |
+| `created_at`, `updated_at`, `completed_at` | UTC timestamps                                                                   |
+| `error_code`, `error_message`              | Last error (no secrets, no stack traces in UI)                                   |
 
 ## 8. Rollback
 
@@ -163,28 +163,28 @@ After a rollback, Jump Start triggers the same targeted Jellyfin refresh for bot
 
 `RecoveryService` runs once at plugin start, before any queue accepts work. For each operation not in a terminal state:
 
-| Journal says | Filesystem shows | Action |
-|---|---|---|
-| Step Started, same-volume move | src exists, dst missing | Step never happened → mark Pending; resume if the operation was approved and automatic resume is on, else `NeedsAttention` |
-| Step Started, same-volume move | src missing, dst exists with matching size | Step completed before the crash → mark Done, continue |
-| Step Started, cross-volume | tmp exists, src intact | Delete our tmp, mark Pending |
-| Step Started, cross-volume | dst exists, src intact | Re-verify hash; if equal mark Done, else `NeedsAttention` |
-| Anything | both src and dst missing | `NeedsAttention` (file moved or deleted externally); nothing touched |
-| Anything | both src and dst exist and are not our tmp | `NeedsAttention` |
-| `Synchronizing` | — | Re-run Jellyfin sync |
+| Journal says                   | Filesystem shows                           | Action                                                                                                                     |
+| ------------------------------ | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| Step Started, same-volume move | src exists, dst missing                    | Step never happened → mark Pending; resume if the operation was approved and automatic resume is on, else `NeedsAttention` |
+| Step Started, same-volume move | src missing, dst exists with matching size | Step completed before the crash → mark Done, continue                                                                      |
+| Step Started, cross-volume     | tmp exists, src intact                     | Delete our tmp, mark Pending                                                                                               |
+| Step Started, cross-volume     | dst exists, src intact                     | Re-verify hash; if equal mark Done, else `NeedsAttention`                                                                  |
+| Anything                       | both src and dst missing                   | `NeedsAttention` (file moved or deleted externally); nothing touched                                                       |
+| Anything                       | both src and dst exist and are not our tmp | `NeedsAttention`                                                                                                           |
+| `Synchronizing`                | —                                          | Re-run Jellyfin sync                                                                                                       |
 
 Recovery never deletes anything except Jump Start's own `.jumpstart-tmp-*` files whose source is verified intact, and, once an interrupted rollback is proven complete, the empty folders the operation journaled as created by Jump Start.
 
 ## 10. Error handling
 
-| Error | Behavior |
-|---|---|
-| `UnauthorizedAccessException` / `EACCES` | Step Failed; no retry; message names the folder and the Jellyfin process user |
+| Error                                                             | Behavior                                                                                                                                            |
+| ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `UnauthorizedAccessException` / `EACCES`                          | Step Failed; no retry; message names the folder and the Jellyfin process user                                                                       |
 | Insufficient free space / disk full (`ENOSPC`, `ERROR_DISK_FULL`) | Check available bytes before cross-volume staging; if capacity changes during the copy, remove our partial temp file; fail and roll back where safe |
-| Network share timeout / `EIO` | Retry up to 3 times with backoff, then Failed + rollback |
-| Path too long | Planning error (never reaches execution) |
-| File locked / in use | Retry later via queue; after limit → Requires review |
-| Destination appeared during execution | Collision → rollback of completed steps |
+| Network share timeout / `EIO`                                     | Retry up to 3 times with backoff, then Failed + rollback                                                                                            |
+| Path too long                                                     | Planning error (never reaches execution)                                                                                                            |
+| File locked / in use                                              | Retry later via queue; after limit → Requires review                                                                                                |
+| Destination appeared during execution                             | Collision → rollback of completed steps                                                                                                             |
 
 Before cross-volume staging, the executor checks available destination space for the file size plus a margin of 1% or 100 MB, whichever is larger.
 
