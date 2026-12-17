@@ -10,8 +10,14 @@ public sealed record JournaledOperation
     /// <summary>Gets the operation ID.</summary>
     public required Guid Id { get; init; }
 
-    /// <summary>Gets the configured root.</summary>
+    /// <summary>Gets the configured root the files come from.</summary>
     public required string RootPath { get; init; }
+
+    /// <summary>Gets the configured root the files go to; null when it is <see cref="RootPath"/>.</summary>
+    public string? DestinationRootPath { get; init; }
+
+    /// <summary>Gets the roots the operation is confined to.</summary>
+    public OperationRoots Roots => new(RootPath, DestinationRootPath ?? RootPath);
 
     /// <summary>Gets the operation state.</summary>
     public required OperationState State { get; init; }

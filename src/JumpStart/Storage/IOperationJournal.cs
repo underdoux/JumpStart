@@ -12,11 +12,11 @@ public interface IOperationJournal
 {
     /// <summary>Creates an operation and all pending steps atomically before filesystem mutation.</summary>
     /// <param name="operationId">The unique operation identifier.</param>
-    /// <param name="rootPath">The configured root that confines every step.</param>
+    /// <param name="roots">The configured roots: sources must lie in the source root, destinations in the destination root.</param>
     /// <param name="steps">The ordered steps to persist as pending.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A task representing the asynchronous operation.</returns>
-    Task BeginAsync(Guid operationId, string rootPath, IReadOnlyList<PlanStep> steps, CancellationToken cancellationToken);
+    Task BeginAsync(Guid operationId, OperationRoots roots, IReadOnlyList<PlanStep> steps, CancellationToken cancellationToken);
 
     /// <summary>Persists the per-user watch data captured before the operation moves any file.</summary>
     /// <param name="operationId">The operation ID.</param>

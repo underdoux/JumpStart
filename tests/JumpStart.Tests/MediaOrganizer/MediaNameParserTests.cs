@@ -25,6 +25,47 @@ public sealed class MediaNameParserTests
         Assert.Equal(MediaClass.Movie, MediaClassifier.Classify(parsed, OrganizerRootKind.Movies).Class);
     }
 
+    [Theory]
+    [InlineData("The.Matrix.1999.1080p.mkv", "The Matrix", 1999)]
+    [InlineData("The.Matrix.1999.mkv", "The Matrix", 1999)]
+    [InlineData("Blade.Runner.2049.2017.2160p.mkv", "Blade Runner 2049", 2017)]
+    public void InboxMovieYearIsNotReadAsSeasonAndEpisode(string filename, string expectedTitle, int expectedYear)
+    {
+        // Emby.Naming would read "1999" as S19E99; an inbox needs an explicit episode marker.
+        using var temp = new TempDirectory();
+        var parsed = new MediaNameParser().Parse(Path.Combine(temp.Path, filename), temp.Path, OrganizerRootKind.Inbox);
+
+        Assert.Equal(expectedTitle, parsed.Title);
+        Assert.Equal(expectedYear, parsed.Year);
+        Assert.Null(parsed.SeasonNumber);
+        Assert.Equal(MediaClass.Movie, MediaClassifier.Classify(parsed, OrganizerRootKind.Inbox).Class);
+    }
+
+    [Theory]
+    [InlineData("Breaking.Bad.S01E02.mkv", 1, 2)]
+    [InlineData("breaking_bad_s01e02.mkv", 1, 2)]
+    [InlineData("Show 1x05.mkv", 1, 5)]
+    public void InboxEpisodeWithExplicitMarkerIsAnEpisode(string filename, int season, int episode)
+    {
+        using var temp = new TempDirectory();
+        var parsed = new MediaNameParser().Parse(Path.Combine(temp.Path, filename), temp.Path, OrganizerRootKind.Inbox);
+
+        Assert.Equal(season, parsed.SeasonNumber);
+        Assert.Equal(episode, parsed.EpisodeNumber);
+        Assert.Equal(MediaClass.Episode, MediaClassifier.Classify(parsed, OrganizerRootKind.Inbox).Class);
+    }
+
+    [Fact]
+    public void InboxBareNumberIsNotAnAbsoluteEpisode()
+    {
+        using var temp = new TempDirectory();
+        var parsed = new MediaNameParser().Parse(Path.Combine(temp.Path, "One Piece - 1071.mkv"), temp.Path, OrganizerRootKind.Inbox);
+
+        Assert.Null(parsed.AbsoluteNumber);
+        Assert.Null(parsed.EpisodeNumber);
+        Assert.NotEqual(MediaClass.Episode, MediaClassifier.Classify(parsed, OrganizerRootKind.Inbox).Class);
+    }
+
     [Fact]
     public void EpisodeNameReadsSeriesSeasonAndEpisodeFromFolderAndFilename()
     {

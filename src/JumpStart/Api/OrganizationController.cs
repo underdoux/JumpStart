@@ -136,6 +136,7 @@ public class OrganizationController : ControllerBase
             {
                 SourcePath = item.SourcePath,
                 DestinationPath = item.DestinationPath,
+                DestinationRootKind = item.DestinationRootKind,
                 Class = item.Class,
                 IsAnime = item.IsAnime,
                 Confidence = item.Confidence,

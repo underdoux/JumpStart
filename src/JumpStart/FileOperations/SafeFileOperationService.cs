@@ -160,8 +160,7 @@ public sealed class SafeFileOperationService : IDisposable
                 throw new InvalidOperationException($"An operation in state {operation.State} cannot be rolled back.");
             }
 
-            var root = PathValidator.Canonicalize(operation.RootPath);
-            if (root is null || !IsConfiguredRoot(settings, root))
+            if (ConfiguredRoots(settings, operation) is not OperationRoots roots)
             {
                 throw new InvalidOperationException("The operation's root is no longer a configured root; inspect its files manually.");
             }
@@ -199,7 +198,7 @@ public sealed class SafeFileOperationService : IDisposable
             foreach (var stepRecord in operation.Steps)
             {
                 var step = ToPlanStep(stepRecord);
-                ValidateStep(root, step);
+                ValidateStep(roots, step);
                 var destinationExists = step.Kind == PlanStepKind.MoveFile
                     ? File.Exists(step.DestinationPath) || Directory.Exists(step.DestinationPath)
                     : Directory.Exists(step.DestinationPath);
@@ -223,7 +222,7 @@ public sealed class SafeFileOperationService : IDisposable
                 }
             }
 
-            var rolledBack = await RollBackAppliedAsync(operationId, root, applied).ConfigureAwait(false);
+            var rolledBack = await RollBackAppliedAsync(operationId, roots, applied).ConfigureAwait(false);
             var finalState = rolledBack ? OperationState.RolledBack : OperationState.NeedsAttention;
             var message = rolledBack
                 ? "The operation was rolled back after explicit approval; every file passed its fingerprint verification."
@@ -273,8 +272,7 @@ public sealed class SafeFileOperationService : IDisposable
                 return;
             }
 
-            var root = PathValidator.Canonicalize(operation.RootPath);
-            if (root is null || !IsConfiguredRoot(_configuration.Current, root))
+            if (ConfiguredRoots(_configuration.Current, operation) is not OperationRoots roots)
             {
                 await _journal.UpdateOperationAsync(
                     operationId,
@@ -294,7 +292,7 @@ public sealed class SafeFileOperationService : IDisposable
                     // created it) or it does not (the step never happened). Nothing on disk is changed here.
                     try
                     {
-                        ValidateStep(root, ToPlanStep(stepRecord));
+                        ValidateStep(roots, ToPlanStep(stepRecord));
                         var exists = Directory.Exists(stepRecord.DestinationPath);
                         await _journal.UpdateStepAsync(
                             operationId,
@@ -329,9 +327,9 @@ public sealed class SafeFileOperationService : IDisposable
                 var step = new PlanStep(stepRecord.Kind, stepRecord.SourcePath, stepRecord.DestinationPath);
                 try
                 {
-                    ValidateStep(root, step);
+                    ValidateStep(roots, step);
                     var temporaryPath = TemporaryPath(step.DestinationPath, operationId, stepRecord.Sequence);
-                    if (PathValidator.CheckInside(root, temporaryPath) is not null)
+                    if (PathValidator.CheckInside(roots.Destination, temporaryPath) is not null)
                     {
                         continue;
                     }
@@ -479,7 +477,8 @@ public sealed class SafeFileOperationService : IDisposable
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA3003:Review code for file path injection vulnerabilities", Justification = "Every path comes from the internal write-ahead journal, is confined to a configured root, and is re-validated by ValidateStep before any filesystem access.")]
     private async Task<OperationExecutionResult> ResumeInterruptedRollbackAsync(Guid operationId, JournaledOperation operation, PluginConfiguration settings, CancellationToken cancellationToken)
     {
-        var root = PathValidator.Canonicalize(operation.RootPath)!;
+        var roots = ConfiguredRoots(settings, operation)
+            ?? throw new InvalidOperationException("The operation's root is no longer a configured root; inspect its files manually.");
         var applied = new List<AppliedStep>();
         foreach (var stepRecord in operation.Steps)
         {
@@ -489,7 +488,7 @@ public sealed class SafeFileOperationService : IDisposable
             }
 
             var step = ToPlanStep(stepRecord);
-            ValidateStep(root, step);
+            ValidateStep(roots, step);
             if (step.Kind == PlanStepKind.CreateDirectory)
             {
                 // A folder this operation created is removed later if it is empty; a folder already removed (or
@@ -531,7 +530,7 @@ public sealed class SafeFileOperationService : IDisposable
             }
         }
 
-        var rolledBack = await RollBackAppliedAsync(operationId, root, applied).ConfigureAwait(false);
+        var rolledBack = await RollBackAppliedAsync(operationId, roots, applied).ConfigureAwait(false);
         var finalState = rolledBack ? OperationState.RolledBack : OperationState.NeedsAttention;
         var message = rolledBack
             ? "The interrupted rollback was finished after explicit approval; every file passed its fingerprint verification."
@@ -562,8 +561,7 @@ public sealed class SafeFileOperationService : IDisposable
     /// </summary>
     private async Task ReconcileInterruptedRollbackAsync(Guid operationId, JournaledOperation operation, CancellationToken cancellationToken)
     {
-        var root = PathValidator.Canonicalize(operation.RootPath);
-        if (root is null || !IsConfiguredRoot(_configuration.Current, root))
+        if (ConfiguredRoots(_configuration.Current, operation) is not OperationRoots roots)
         {
             await _journal.UpdateOperationAsync(
                 operationId,
@@ -588,7 +586,7 @@ public sealed class SafeFileOperationService : IDisposable
             var step = new PlanStep(stepRecord.Kind, stepRecord.SourcePath, stepRecord.DestinationPath);
             try
             {
-                ValidateStep(root, step);
+                ValidateStep(roots, step);
                 var destinationMatches = File.Exists(step.DestinationPath)
                     && await MatchesJournalFingerprintAsync(step.DestinationPath, stepRecord, cancellationToken).ConfigureAwait(false);
                 var sourceMatches = File.Exists(step.SourcePath)
@@ -716,13 +714,7 @@ public sealed class SafeFileOperationService : IDisposable
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA3003:Review code for file path injection vulnerabilities", Justification = "Every plan path is re-validated against the configured root by ValidateSteps and PathValidator before any filesystem access.")]
     private async Task<OperationExecutionResult> ExecuteCoreAsync(OrganizationPlan plan, PlanItem item, PluginConfiguration settings, CancellationToken cancellationToken)
     {
-        var root = ConfiguredRoot(settings, plan.RootKind);
-        var canonicalRoot = PathValidator.Canonicalize(root);
-        var planRoot = PathValidator.Canonicalize(plan.RootPath);
-        if (canonicalRoot is null || planRoot is null || !string.Equals(canonicalRoot, planRoot, PathValidator.Comparison))
-        {
-            throw new InvalidOperationException("The plan does not belong to the currently configured root.");
-        }
+        var roots = PlanRoots(settings, plan, item);
 
         var videoStep = item.Steps.FirstOrDefault(step => step.Kind == PlanStepKind.MoveFile);
         if (videoStep is null
@@ -733,14 +725,14 @@ public sealed class SafeFileOperationService : IDisposable
             throw new InvalidOperationException("The approved item does not match its first planned file move.");
         }
 
-        ValidateSteps(canonicalRoot, item.Steps);
-        PreflightDestinationAccess(canonicalRoot, item.Steps, cancellationToken);
+        ValidateSteps(roots, item.Steps);
+        PreflightDestinationAccess(roots.Destination, item.Steps, cancellationToken);
 
         // Read every user's watch data before anything is journaled or moved, so it can be restored even when
         // Jellyfin has no shared provider ID to reattach it by. A failed read stops the move here.
         var userData = _librarySynchronizer.CaptureUserData(videoStep.SourcePath!);
         var operationId = Guid.NewGuid();
-        await _journal.BeginAsync(operationId, canonicalRoot, item.Steps, cancellationToken).ConfigureAwait(false);
+        await _journal.BeginAsync(operationId, roots, item.Steps, cancellationToken).ConfigureAwait(false);
         await _journal.SaveUserDataSnapshotAsync(operationId, userData, cancellationToken).ConfigureAwait(false);
         var changeBeginningReported = _librarySynchronizer.ReportChangeBeginning(item.Steps);
 
@@ -755,10 +747,10 @@ public sealed class SafeFileOperationService : IDisposable
                 cancellationToken.ThrowIfCancellationRequested();
                 activeSequence = sequence;
                 var step = item.Steps[sequence];
-                ValidateStep(canonicalRoot, step);
+                ValidateStep(roots, step);
                 if (step.Kind == PlanStepKind.CreateDirectory)
                 {
-                    var missingDirectories = GetMissingDirectories(canonicalRoot, step.DestinationPath);
+                    var missingDirectories = GetMissingDirectories(roots.Destination, step.DestinationPath);
                     var created = missingDirectories.Count > 0;
 
                     // The Started record carries the creation intent, so recovery can tell a folder this operation
@@ -884,7 +876,7 @@ public sealed class SafeFileOperationService : IDisposable
                     CancellationToken.None).ConfigureAwait(false);
             }
 
-            var rolledBack = await RollBackAppliedAsync(operationId, canonicalRoot, applied).ConfigureAwait(false);
+            var rolledBack = await RollBackAppliedAsync(operationId, roots, applied).ConfigureAwait(false);
             finalState = rolledBack ? OperationState.RolledBack : OperationState.NeedsAttention;
             finalMessage = ex is InsufficientDestinationSpaceException
                 ? ex.Message
@@ -923,7 +915,7 @@ public sealed class SafeFileOperationService : IDisposable
         return new OperationExecutionResult { OperationId = operationId, State = finalState, ErrorMessage = finalMessage };
     }
 
-    private async Task<bool> RollBackAppliedAsync(Guid operationId, string root, List<AppliedStep> applied)
+    private async Task<bool> RollBackAppliedAsync(Guid operationId, OperationRoots roots, List<AppliedStep> applied)
     {
         var success = true;
         for (var index = applied.Count - 1; index >= 0; index--)
@@ -944,7 +936,7 @@ public sealed class SafeFileOperationService : IDisposable
 
                 var entry = await _journal.GetAsync(operationId, CancellationToken.None).ConfigureAwait(false);
                 var stepRecord = entry?.Steps[appliedStep.Sequence] ?? throw new IOException("The operation journal entry is missing.");
-                ValidateStep(root, appliedStep.Step);
+                ValidateStep(roots, appliedStep.Step);
                 if (stepRecord.SourceSize is not long expectedSize || stepRecord.Sha256 is null)
                 {
                     throw new IOException("The operation journal has no fingerprint for rollback.");
@@ -1059,7 +1051,7 @@ public sealed class SafeFileOperationService : IDisposable
         }
     }
 
-    private static void ValidateSteps(string root, IReadOnlyList<PlanStep> steps)
+    private static void ValidateSteps(OperationRoots roots, IReadOnlyList<PlanStep> steps)
     {
         if (steps.Count == 0)
         {
@@ -1071,7 +1063,7 @@ public sealed class SafeFileOperationService : IDisposable
         var plannedDirectories = new HashSet<string>(PathValidator.Comparer);
         foreach (var step in steps)
         {
-            ValidateStep(root, step);
+            ValidateStep(roots, step);
             if (!destinations.Add(step.DestinationPath))
             {
                 throw new IOException("Two approved steps target the same filesystem path.");
@@ -1120,9 +1112,9 @@ public sealed class SafeFileOperationService : IDisposable
         }
     }
 
-    private static void ValidateStep(string root, PlanStep step)
+    private static void ValidateStep(OperationRoots roots, PlanStep step)
     {
-        if (PathValidator.CheckInside(root, step.DestinationPath) is string destinationProblem)
+        if (PathValidator.CheckInside(roots.Destination, step.DestinationPath) is string destinationProblem)
         {
             throw new UnauthorizedAccessException("The destination is outside the configured root: " + destinationProblem);
         }
@@ -1144,7 +1136,7 @@ public sealed class SafeFileOperationService : IDisposable
                 throw new UnauthorizedAccessException("The plan has no source path.");
             }
 
-            var sourceProblem = PathValidator.CheckInside(root, step.SourcePath);
+            var sourceProblem = PathValidator.CheckInside(roots.Source, step.SourcePath);
             if (sourceProblem is not null)
             {
                 throw new UnauthorizedAccessException("The source is outside the configured root: " + sourceProblem);
@@ -1251,6 +1243,57 @@ public sealed class SafeFileOperationService : IDisposable
             ExpectedSourceSize = step.SourceSize,
             ExpectedSourceLastWriteTicks = step.SourceLastWriteTicks,
         };
+
+    /// <summary>
+    /// The roots a plan item may use. Files stay inside their own root, except that an inbox item moves into the
+    /// library root its plan names. Both roots must still be configured, and an inbox must not overlap that root.
+    /// </summary>
+    private static OperationRoots PlanRoots(PluginConfiguration settings, OrganizationPlan plan, PlanItem item)
+    {
+        var sourceRoot = PathValidator.Canonicalize(ConfiguredRoot(settings, plan.RootKind));
+        var planRoot = PathValidator.Canonicalize(plan.RootPath);
+        if (sourceRoot is null || planRoot is null || !string.Equals(sourceRoot, planRoot, PathValidator.Comparison))
+        {
+            throw new InvalidOperationException("The plan does not belong to the currently configured root.");
+        }
+
+        var destinationKind = item.DestinationRootKind ?? plan.RootKind;
+        if (destinationKind == plan.RootKind)
+        {
+            if (plan.RootKind == OrganizerRootKind.Inbox)
+            {
+                throw new InvalidOperationException("Inbox items move into a library root; the plan names none.");
+            }
+
+            return OperationRoots.FromString(sourceRoot);
+        }
+
+        if (plan.RootKind != OrganizerRootKind.Inbox || destinationKind == OrganizerRootKind.Inbox || !Enum.IsDefined(destinationKind))
+        {
+            throw new InvalidOperationException("Files may only move from the inbox into a library root, or stay inside their own root.");
+        }
+
+        var destinationRoot = PathValidator.Canonicalize(ConfiguredRoot(settings, destinationKind))
+            ?? throw new InvalidOperationException($"The {destinationKind} root is not configured.");
+        if (string.Equals(sourceRoot, destinationRoot, PathValidator.Comparison)
+            || PathValidator.IsBelow(sourceRoot, destinationRoot)
+            || PathValidator.IsBelow(destinationRoot, sourceRoot))
+        {
+            throw new InvalidOperationException($"The inbox and the {destinationKind} root overlap; configure separate folders.");
+        }
+
+        return new OperationRoots(sourceRoot, destinationRoot);
+    }
+
+    /// <summary>The roots a journaled operation is confined to, or null if either is no longer a configured root.</summary>
+    private static OperationRoots? ConfiguredRoots(PluginConfiguration settings, JournaledOperation operation)
+    {
+        var source = PathValidator.Canonicalize(operation.RootPath);
+        var destination = PathValidator.Canonicalize(operation.DestinationRootPath ?? operation.RootPath);
+        return source is null || destination is null || !IsConfiguredRoot(settings, source) || !IsConfiguredRoot(settings, destination)
+            ? (OperationRoots?)null
+            : new OperationRoots(source, destination);
+    }
 
     private static bool IsConfiguredRoot(PluginConfiguration settings, string canonicalRoot)
     {

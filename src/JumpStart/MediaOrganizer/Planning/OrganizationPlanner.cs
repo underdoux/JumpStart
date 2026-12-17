@@ -61,7 +61,13 @@ public class OrganizationPlanner
             throw new InvalidOperationException("The selected organizer root has not been configured.");
         }
 
-        return PlanAsync(root, rootKind, configuration.MaxScanFiles, configuration.MinimumConfidence, configuration.GetNamingTemplateSet(), cancellationToken);
+        var libraryRoots = new Dictionary<OrganizerRootKind, string>
+        {
+            [OrganizerRootKind.Movies] = configuration.MoviesRootPath,
+            [OrganizerRootKind.Tv] = configuration.TvRootPath,
+            [OrganizerRootKind.Anime] = configuration.AnimeRootPath,
+        };
+        return PlanAsync(root, rootKind, configuration.MaxScanFiles, configuration.MinimumConfidence, configuration.GetNamingTemplateSet(), cancellationToken, libraryRoots);
     }
 
     /// <summary>Scans and plans a root. This method never creates, renames, moves, or deletes files.</summary>
@@ -71,6 +77,7 @@ public class OrganizationPlanner
     /// <param name="minimumConfidence">The identification threshold.</param>
     /// <param name="templates">The naming templates.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
+    /// <param name="libraryRoots">Movies, TV and anime roots; inbox items are planned into them.</param>
     /// <returns>The read-only plan.</returns>
     internal async Task<OrganizationPlan> PlanAsync(
         string root,
@@ -78,7 +85,8 @@ public class OrganizationPlanner
         int maxFiles,
         int minimumConfidence,
         NamingTemplateSet templates,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyDictionary<OrganizerRootKind, string>? libraryRoots = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
         ArgumentNullException.ThrowIfNull(templates);
@@ -109,7 +117,7 @@ public class OrganizationPlanner
         foreach (var video in scan.Videos)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            planned.Add(await PlanVideoAsync(video, canonicalRoot, rootKind, minimumConfidence, templates, destinations, cancellationToken).ConfigureAwait(false));
+            planned.Add(await PlanVideoAsync(video, canonicalRoot, rootKind, minimumConfidence, templates, destinations, libraryRoots, cancellationToken).ConfigureAwait(false));
         }
 
         return new OrganizationPlan
@@ -157,6 +165,38 @@ public class OrganizationPlanner
         return missing;
     }
 
+    /// <summary>
+    /// Items stay inside their own root; inbox items go to the Movies or TV root. An inbox may not overlap the root it
+    /// feeds, or organized files would be scanned again as new arrivals.
+    /// </summary>
+    private static (OrganizerRootKind Kind, string? Root, string? Problem) ResolveDestinationRoot(
+        string sourceRoot,
+        OrganizerRootKind sourceKind,
+        MediaKind kind,
+        IReadOnlyDictionary<OrganizerRootKind, string>? libraryRoots)
+    {
+        if (sourceKind != OrganizerRootKind.Inbox)
+        {
+            return (sourceKind, sourceRoot, null);
+        }
+
+        var target = kind == MediaKind.Episode ? OrganizerRootKind.Tv : OrganizerRootKind.Movies;
+        var configured = libraryRoots is not null && libraryRoots.TryGetValue(target, out var path) ? PathValidator.Canonicalize(path) : null;
+        if (configured is null || !Directory.Exists(configured))
+        {
+            return (target, null, $"The {target} root is not configured or not accessible, so this inbox item cannot be placed.");
+        }
+
+        if (string.Equals(configured, sourceRoot, PathValidator.Comparison)
+            || PathValidator.IsBelow(sourceRoot, configured)
+            || PathValidator.IsBelow(configured, sourceRoot))
+        {
+            return (target, null, $"The inbox and the {target} root overlap; configure separate folders.");
+        }
+
+        return (target, configured, null);
+    }
+
     private static bool TryAddSidecarStep(List<PlanStep> steps, ScannedFile sidecar, string sidecarDestination, string root)
     {
         if (PathValidator.CheckInside(root, sidecarDestination) is not null)
@@ -198,6 +238,7 @@ public class OrganizationPlanner
         int minimumConfidence,
         NamingTemplateSet templates,
         Dictionary<string, string> plannedDestinations,
+        IReadOnlyDictionary<OrganizerRootKind, string>? libraryRoots,
         CancellationToken cancellationToken)
     {
         var parsed = _parser.Parse(video.File.Path, root, rootKind, video.StackName, video.Part);
@@ -208,6 +249,13 @@ public class OrganizationPlanner
         }
 
         var kind = classification.Class is MediaClass.Episode or MediaClass.Special ? MediaKind.Episode : MediaKind.Movie;
+        var (destinationRootKind, destinationRoot, rootProblem) = ResolveDestinationRoot(root, rootKind, kind, libraryRoots);
+        if (destinationRoot is null)
+        {
+            // Checked before identification, so no provider request is spent on an item that cannot be placed.
+            return Basic(video, classification.Class, classification.IsAnime, PlanItemStatus.Blocked, rootProblem!);
+        }
+
         var query = new MediaQuery
         {
             Kind = kind,
@@ -282,7 +330,7 @@ public class OrganizationPlanner
                 return Basic(video, classification.Class, classification.IsAnime, PlanItemStatus.Blocked, "The movie naming template produced an empty or invalid component.", confidence);
             }
 
-            directory = Path.Combine(root, folder);
+            directory = Path.Combine(destinationRoot, folder);
             stem = filename;
         }
         else
@@ -299,12 +347,12 @@ public class OrganizationPlanner
                 return Basic(video, classification.Class, classification.IsAnime, PlanItemStatus.Blocked, "Episode metadata or a naming template is incomplete; no destination was planned.", confidence);
             }
 
-            directory = Path.Combine(root, seriesFolder, seasonFolder);
+            directory = Path.Combine(destinationRoot, seriesFolder, seasonFolder);
             stem = filename;
         }
 
         var destination = Path.Combine(directory, stem + video.File.Extension);
-        var pathProblem = PathValidator.CheckInside(root, destination);
+        var pathProblem = PathValidator.CheckInside(destinationRoot, destination);
         if (pathProblem is not null)
         {
             return Basic(video, classification.Class, classification.IsAnime, PlanItemStatus.Blocked, "The destination failed root confinement: " + pathProblem, enriched.Confidence.Value);
@@ -357,7 +405,7 @@ public class OrganizationPlanner
         {
             // One step per missing folder level (outermost first), so the journal records every folder this
             // operation creates and a later rollback can remove each of them, not only the innermost one.
-            foreach (var missingDirectory in MissingDirectoryLevels(root, directory))
+            foreach (var missingDirectory in MissingDirectoryLevels(destinationRoot, directory))
             {
                 steps.Add(new PlanStep(PlanStepKind.CreateDirectory, null, missingDirectory));
             }
@@ -370,7 +418,7 @@ public class OrganizationPlanner
             foreach (var sidecar in video.Sidecars)
             {
                 var sidecarDestination = SidecarDestination(sidecar, video.File.Stem, stem, directory);
-                if (!TryAddSidecarStep(steps, sidecar, sidecarDestination, root))
+                if (!TryAddSidecarStep(steps, sidecar, sidecarDestination, destinationRoot))
                 {
                     reasons.Add("A sidecar destination is unsafe or already occupied.");
                     status = PlanItemStatus.RequiresReview;
@@ -384,7 +432,7 @@ public class OrganizationPlanner
             foreach (var sidecar in video.AmbiguousSidecars)
             {
                 var sidecarDestination = SidecarDestination(sidecar, video.File.Stem, stem, directory);
-                _ = TryAddSidecarStep(steps, sidecar, sidecarDestination, root);
+                _ = TryAddSidecarStep(steps, sidecar, sidecarDestination, destinationRoot);
             }
         }
 
@@ -395,6 +443,7 @@ public class OrganizationPlanner
         {
             SourcePath = video.File.Path,
             DestinationPath = destination,
+            DestinationRootKind = destinationRootKind,
             Class = classification.Class,
             IsAnime = classification.IsAnime,
             Confidence = confidence,

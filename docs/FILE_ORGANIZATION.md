@@ -15,9 +15,24 @@ Each category has its own configured root. Nothing is assumed.
 | Anime root | Anime series and films | Optional; falls back to TV / Movies roots |
 | Specials root | Season 0 content, if the user wants it separate | Optional; default is inside the series as `Season 00` |
 | Extras root | Extras that cannot be attached to a title | Optional |
-| Inbox folders | Incoming files for automatic mode | Optional (recommended for automation) |
+| Inbox root | Incoming files, outside every library | Optional (recommended for automation) |
 
-Implemented validation at save time: each configured root must be absolute and cannot contain a `..` segment; surrounding whitespace is removed. The root must exist when a planning scan starts. Write-permission probes, overlap checks and Jellyfin library-folder warnings are still pending the execution/dashboard phases.
+Implemented validation at save time: each configured root must be absolute and cannot contain a `..` segment; surrounding whitespace is removed. The root must exist when a planning scan starts. The executor probes write permission before a move, and inbox overlap is checked when planning and again when executing. Warnings about Jellyfin library folders are still open (dashboard phase).
+
+> Implemented state: Movies, TV, Anime and one Inbox root can be configured. The Specials and Extras roots do not exist yet.
+
+### Inbox routing
+
+Files in the inbox are planned into a library root, never to another place in the inbox:
+
+| Classified as | Destination |
+|---|---|
+| Episode or special | TV root |
+| Movie | Movies root |
+
+- The item is blocked, without any provider request, when the target root is not configured or does not exist, or when it overlaps the inbox (either folder inside the other). With an overlap, organized files would be scanned again as new arrivals.
+- The Anime root is not a target yet; anime in the inbox follows the table above.
+- An inbox mixes movies and episodes, so a file counts as an episode only with an explicit marker (`S01E02`, `1x02`), a date, or a season folder. A bare number is not enough: `The.Matrix.1999` is a movie, and an absolute anime number such as `Show - 153` is not recognized as an episode here.
 
 Jellyfin's `StackResolver` groups recognized movie parts (for example `cd1` and `cd2`). The planner keeps each part as a separate file and uses `{Part}` in the default movie filename so parts cannot target the same path.
 

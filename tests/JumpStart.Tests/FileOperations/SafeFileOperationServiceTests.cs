@@ -1301,9 +1301,9 @@ public sealed class SafeFileOperationServiceTests : IDisposable
 
         public Guid? OperationId { get; private set; }
 
-        public async Task BeginAsync(Guid operationId, string rootPath, IReadOnlyList<PlanStep> steps, CancellationToken cancellationToken)
+        public async Task BeginAsync(Guid operationId, OperationRoots roots, IReadOnlyList<PlanStep> steps, CancellationToken cancellationToken)
         {
-            await _inner.BeginAsync(operationId, rootPath, steps, cancellationToken);
+            await _inner.BeginAsync(operationId, roots, steps, cancellationToken);
             OperationId = operationId;
             if (_crashAfterBegin)
             {

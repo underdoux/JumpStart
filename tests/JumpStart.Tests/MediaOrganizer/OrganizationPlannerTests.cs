@@ -277,6 +277,85 @@ public sealed class OrganizationPlannerTests
         Assert.True(Directory.Exists(occupiedSidecarPath));
     }
 
+    [Fact]
+    public async Task InboxMovieIsPlannedIntoTheMoviesRootWithoutTouchingTheInbox()
+    {
+        using var temp = new TempDirectory();
+        var inbox = Directory.CreateDirectory(temp.Combine("inbox")).FullName;
+        var movies = Directory.CreateDirectory(temp.Combine("movies")).FullName;
+        var source = Path.Combine(inbox, "The.Matrix.1999.1080p.mkv");
+        var subtitle = Path.Combine(inbox, "The.Matrix.1999.1080p.en.srt");
+        await File.WriteAllTextAsync(source, "video", TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(subtitle, "subtitle", TestContext.Current.CancellationToken);
+        var planner = new OrganizationPlanner(new FixedEnricher(Record("The Matrix", 1999, "603"), 100), new FakeConfigurationAccessor());
+
+        var plan = await planner.PlanAsync(inbox, OrganizerRootKind.Inbox, 100, 95, NamingTemplateSet.Default, TestContext.Current.CancellationToken, LibraryRoots(movies: movies));
+
+        var item = Assert.Single(plan.Items);
+        Assert.Equal(PlanItemStatus.Ready, item.Status);
+        Assert.Equal(OrganizerRootKind.Movies, item.DestinationRootKind);
+        Assert.Equal(Path.Combine(movies, "The Matrix (1999)", "The Matrix (1999) - 1080p.mkv"), item.DestinationPath);
+        Assert.All(item.Steps, s => Assert.StartsWith(movies + Path.DirectorySeparatorChar, s.DestinationPath, StringComparison.Ordinal));
+        Assert.Contains(item.Steps, s => s.SourcePath == subtitle);
+        Assert.True(File.Exists(source));
+        Assert.Empty(Directory.GetDirectories(movies));
+    }
+
+    [Fact]
+    public async Task InboxEpisodeIsPlannedIntoTheTvRoot()
+    {
+        using var temp = new TempDirectory();
+        var inbox = Directory.CreateDirectory(temp.Combine("inbox")).FullName;
+        var tv = Directory.CreateDirectory(temp.Combine("tv")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(inbox, "Breaking.Bad.S01E02.mkv"), "video", TestContext.Current.CancellationToken);
+        var episode = Record("Cat's in the Bag...", 2008, "1399") with { Kind = MediaKind.Episode };
+        var planner = new OrganizationPlanner(new FixedEnricher(episode, 100), new FakeConfigurationAccessor());
+
+        var plan = await planner.PlanAsync(inbox, OrganizerRootKind.Inbox, 100, 95, NamingTemplateSet.Default, TestContext.Current.CancellationToken, LibraryRoots(tv: tv));
+
+        var item = Assert.Single(plan.Items);
+        Assert.Equal(OrganizerRootKind.Tv, item.DestinationRootKind);
+        Assert.StartsWith(tv + Path.DirectorySeparatorChar, item.DestinationPath, StringComparison.Ordinal);
+        Assert.Contains(Path.DirectorySeparatorChar + "Season 01" + Path.DirectorySeparatorChar, item.DestinationPath, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task InboxItemIsBlockedBeforeIdentificationWhenItsLibraryRootIsMissing()
+    {
+        using var temp = new TempDirectory();
+        var inbox = Directory.CreateDirectory(temp.Combine("inbox")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(inbox, "The.Matrix.1999.mkv"), "video", TestContext.Current.CancellationToken);
+        var enricher = new FixedEnricher(Record("The Matrix", 1999, "603"), 100);
+        var planner = new OrganizationPlanner(enricher, new FakeConfigurationAccessor());
+
+        var plan = await planner.PlanAsync(inbox, OrganizerRootKind.Inbox, 100, 95, NamingTemplateSet.Default, TestContext.Current.CancellationToken, LibraryRoots(tv: temp.Combine("tv-missing")));
+
+        var item = Assert.Single(plan.Items);
+        Assert.Equal(PlanItemStatus.Blocked, item.Status);
+        Assert.Null(item.DestinationPath);
+        Assert.Empty(item.Steps);
+        Assert.Empty(enricher.Queries);
+    }
+
+    [Fact]
+    public async Task InboxThatOverlapsItsLibraryRootIsBlocked()
+    {
+        using var temp = new TempDirectory();
+        var movies = Directory.CreateDirectory(temp.Combine("movies")).FullName;
+        var inbox = Directory.CreateDirectory(Path.Combine(movies, "incoming")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(inbox, "The.Matrix.1999.mkv"), "video", TestContext.Current.CancellationToken);
+        var planner = new OrganizationPlanner(new FixedEnricher(Record("The Matrix", 1999, "603"), 100), new FakeConfigurationAccessor());
+
+        var plan = await planner.PlanAsync(inbox, OrganizerRootKind.Inbox, 100, 95, NamingTemplateSet.Default, TestContext.Current.CancellationToken, LibraryRoots(movies: movies));
+
+        var item = Assert.Single(plan.Items);
+        Assert.Equal(PlanItemStatus.Blocked, item.Status);
+        Assert.Contains("overlap", item.Reasons[0], StringComparison.Ordinal);
+    }
+
+    private static Dictionary<OrganizerRootKind, string> LibraryRoots(string movies = "", string tv = "")
+        => new() { [OrganizerRootKind.Movies] = movies, [OrganizerRootKind.Tv] = tv };
+
     private static ProviderRecord Record(string title, int year, string tmdbId)
         => new()
         {

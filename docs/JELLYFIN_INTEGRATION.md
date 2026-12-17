@@ -143,6 +143,8 @@ A Jellyfin refresh failure **never** reverses a successful, verified move. The f
 | Scheduled maintenance | `IScheduledTask` ("Jump Start: Organize library", "Jump Start: Refresh ratings") | Yes |
 | After a library scan | `ILibraryPostScanTask` (queues new items; never blocks the scan) | Yes |
 
+None of these triggers is implemented yet; the inbox watcher comes first, and `ItemAdded` is deferred and off by default.
+
 Event handlers only enqueue work. Processing happens on Jump Start's bounded background queues, never inside Jellyfin's event thread.
 
 ---

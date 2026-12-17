@@ -1,6 +1,6 @@
 # Jump Start — Architecture
 
-**Status:** Phase 1 baseline. Sections marked *(spike)* depend on the Phase 2 verification list in [JELLYFIN_INTEGRATION.md §7](JELLYFIN_INTEGRATION.md#7-phase-2-spike-verify-before-building-on-it).
+**Status:** target design from Phase 1, updated as phases land. Parts that do not exist yet are marked *(planned)*; [DEVELOPMENT_STATUS.md](../DEVELOPMENT_STATUS.md) lists what is built. Sections marked *(spike)* depend on the Phase 2 verification list in [JELLYFIN_INTEGRATION.md §7](JELLYFIN_INTEGRATION.md#7-phase-2-spike-verify-before-building-on-it).
 
 ---
 
@@ -11,10 +11,10 @@
 | Native metadata providers | ✅ Verified interfaces | `IRemoteMetadataProvider<,>` per item type, aggregating internally | Admin must place Jump Start first in fetcher order |
 | Field-level merge + provenance | ✅ | Inside the plugin; provenance in plugin DB | None significant |
 | Multi-provider ratings | ⚠️ Partial in Jellyfin UI | Plugin store + dashboard; Jellyfin shows 2 native fields | Platform limit, documented |
-| Rename + Move with journal/rollback | 🟡 partial | `SafeFileOperationService`, `SqliteOperationJournal`, startup recovery audit | Interrupted work is marked for manual inspection; full crash recovery remains open |
-| Targeted library sync | 🟡 implemented, live check pending | `ILibraryMonitor` begin/complete, `ILibraryManager.FindByPath` polling | Behavior must be confirmed on a live server |
-| Watched-state preservation after move | ⚠️ unverified | `ILibraryManager.ReattachUserDataAsync` after destination discovery | Must be validated on a live move; `KeepSource` cross-volume behavior is separate |
-| Automatic mode | ✅ | Inbox watcher + `ItemAdded` + scheduled tasks | Partial downloads → multi-signal stability check |
+| Rename + Move with journal/rollback | ✅ Implemented | `SafeFileOperationService`, `SqliteOperationJournal`, startup recovery audit | An interrupted execution is marked for manual inspection, not resumed |
+| Targeted library sync | ✅ Implemented, checked live (S5) | `ILibraryMonitor` begin/complete, `ILibraryManager.FindByPath` polling | Jellyfin waits 45 s before it refreshes |
+| Watched-state preservation after move | ✅ Implemented | `ILibraryManager.ReattachUserDataAsync`, plus a journaled snapshot and restore for items without a shared provider ID | The snapshot path and cross-volume moves are not checked live yet |
+| Automatic mode | ✅ feasible *(planned)* | Inbox watcher + `ItemAdded` + scheduled tasks | Partial downloads → multi-signal stability check |
 | Dashboard | ✅ *(spike S1, S2)* | Embedded HTML/JS pages + admin-only REST controllers | Must not restyle Jellyfin globally |
 | Secure credential storage | ⚠️ Limited | No Jellyfin secret store; write-only fields, redaction, optional encryption | Plaintext config on server disk if encryption unavailable |
 | SQLite storage | ✅ *(spike S4)* | Server's own `Microsoft.Data.Sqlite` 10.0.14 | Version drift with future servers → pinned and CI-checked |
@@ -63,17 +63,17 @@ Organizer filesystem changes are orchestrated by `SafeFileOperationService`, wit
 | `UnifiedScoreCalculator`, `RatingSelector` | Unified Score; pick the values for Jellyfin's `CommunityRating` and `CriticRating` | Called by the aggregation engine (no separate rating service) |
 | `ProviderHttpClient` | Cache → health check → token bucket → request with retries; never logs URLs | `IProviderCache`, `ProviderHealthMonitor`, `IHttpClientFactory` |
 | `MediaIdentificationEngine` | Candidates → confidence (title, year, kind, ambiguity) | `MatchScorer`, `TitleSimilarity` |
-| `MediaScanner` | Read-only enumeration and compliance checks | `PathValidator`, `SidecarDetector` |
+| `MediaScanner` | Read-only enumeration; attaches sidecars to their video | `PathValidator` |
 | `MediaClassifier` | Movie / episode / special / extra / trailer / anime | Parser results, folder context, provider type |
-| `NamingTemplateEngine` | Parse, validate and render templates; sanitize | `FilenameSanitizer` |
-| `OrganizationPlanner` | Build `OrganizationPlan` (ordered steps, collisions) | Template engine, `CollisionDetector`, `SidecarManagementService` |
+| `NamingTemplate`, `NamingTemplateSet` | Parse, validate and render templates; sanitize | `TemplateValidator`, `FilenameSanitizer` |
+| `OrganizationPlanner` | Build `OrganizationPlan` (ordered steps, sidecar names, collisions); route inbox items to a library root | Naming templates, `CollisionDetector`, `IMetadataEnricher` |
 | `OrganizationController` | Admin API: read-only planning and approved execution of plan items | `OrganizationPlanner`, `SafeFileOperationService`, `PlanRegistry` |
-| `SidecarManagementService` | Associate and rename sidecars with the video | Sidecar rules |
 | `SafeFileOperationService` | Execute explicitly approved plan items, verify, roll back completed steps, and roll back whole finished operations on explicit request | `IOperationJournal`, `IFileOperationGateway` |
-| `RecoveryService` | On startup, reconcile non-terminal journal entries | Journal, gateway |
-| `LibrarySynchronizer` | Suppress watcher, targeted refresh, confirm item | `ILibraryMonitor`, `ILibraryManager` |
-| `AutomaticOrganizationService` | Inbox watching, stability checks, enqueue | `FileStabilityMonitor`, queues |
-| `JobQueue<T>` | Bounded channels, per-key locks, retry | `System.Threading.Channels`, Polly |
+| `OperationRecoveryService` | On startup, reconcile non-terminal journal entries | Journal, `SafeFileOperationService` |
+| `JellyfinFileLibrarySynchronizer` | Suppress watcher, targeted refresh, confirm item, capture and restore watch data | `ILibraryMonitor`, `ILibraryManager`, `IUserDataManager` |
+| `LibrarySynchronizationRecoveryService` | Retry `SyncPending` operations in the background after startup | `OperationRecoveryService` |
+| `AutomaticOrganizationService` *(planned)* | Inbox watching, stability checks, enqueue | `FileStabilityMonitor`, queues |
+| `JobQueue<T>` *(planned)* | Bounded channels, per-key locks, retry | `System.Threading.Channels`, Polly |
 | `ProviderHealthMonitor` | Last success/error, quota state | Adapters |
 | Stores | Journal, plans, identification results, overrides, provenance, ratings, cache | SQLite (`SqliteProviderCache`, `SqliteEnrichmentStore` since Phase 4) |
 
@@ -195,13 +195,15 @@ A file is **never** classified as a movie merely because it is a video.
                 LibrarySynchronizer ─► journal Completed
 ```
 
+*(The automatic branch is planned. The manual branch exists through the admin API; plans are held in memory by `PlanRegistry`, not stored.)*
+
 Manual and automatic modes differ **only** in who passes the approval gate. There is no second code path.
 
-**Dry run is mandatory before the first execution:** a scope (root folder) cannot execute until at least one preview has been generated for it, and the global "Dry run" switch is on by default.
+**Dry run is mandatory before the first execution:** a scope (root folder) cannot execute until at least one preview has been generated for it, and the global "Dry run" switch is on by default. *(The switch works, and an item can only be executed from a generated plan. Remembering reviewed previews per root is planned.)*
 
 ### Automatic mode details
 
-- **Inbox model (recommended):** the user configures inbox folders outside the libraries. Files are organized into the library roots, so Jellyfin sees them only at their final path.
+- **Inbox model (recommended):** the user configures inbox folders outside the libraries. Files are organized into the library roots, so Jellyfin sees them only at their final path. Moving from the inbox into a library root is implemented (ADR-014, [FILE_ORGANIZATION.md §1](FILE_ORGANIZATION.md#inbox-routing)); watching the inbox is planned.
 - **In-library model:** `ItemAdded` events for items under library roots enqueue an organize job for that item.
 - **File stability** (all must pass before planning):
   1. size and mtime unchanged across N consecutive checks (default 3 checks, 20 s apart);
@@ -215,6 +217,8 @@ Manual and automatic modes differ **only** in who passes the approval gate. Ther
 ---
 
 ## 8. Background processing
+
+> Planned, except that provider requests are rate-limited and the executor runs one operation at a time. None of these queues exists yet.
 
 | Queue | Default concurrency | Notes |
 |---|---|---|
@@ -245,8 +249,9 @@ Why SQLite and not JSON files: the operation journal needs atomic, durable state
 | Table | Purpose |
 |---|---|
 | `schema_version` | Single row; current migration number |
-| `operations` | Journal: id, plan_id, item_id, type, state, source, destination, fingerprints, error, timestamps |
-| `operation_steps` | Ordered steps per operation with their own state (write-ahead intents) |
+| `operations` ✅ | Journal: operation_id, root_path, destination_root_path (NULL = same as root_path), state, error, timestamps |
+| `operation_steps` ✅ | Ordered steps per operation with paths, fingerprint and their own state (write-ahead intents) |
+| `operation_user_data` ✅ | Per-user watch data captured before a move |
 | `plans`, `plan_items` | Pending organization plans and per-item approval status |
 | `identifications` ✅ | Last identification per lookup: kind, query title/year, matched, subject, confidence, candidates (JSON) |
 | `manual_overrides` | User-pinned matches and per-field metadata overrides |
@@ -256,7 +261,7 @@ Why SQLite and not JSON files: the operation journal needs atomic, durable state
 | `metadata_history` | item_id, field, old/new hash, source, timestamp |
 | `scan_index` | path, size, mtime, last parse result |
 
-✅ = created by migration 1 (Phase 4). Metadata tables are keyed by a **subject key** derived from provider IDs (`movie:tmdb:603`, `series:tmdb:1399`, `season:tmdb:1399:1`, `episode:tmdb:1399:1:1`) rather than a Jellyfin item ID: the data belongs to the title, so it survives a library rescan that assigns new item IDs, and Jellyfin's `GetMetadata` call does not provide an item ID.
+✅ = exists. Migrations: 1 metadata tables (Phase 4), 2 operation journal, 3 `operation_user_data` (Phase 6), 4 `operations.destination_root_path` (Phase 8). The other tables are planned. Metadata tables are keyed by a **subject key** derived from provider IDs (`movie:tmdb:603`, `series:tmdb:1399`, `season:tmdb:1399:1`, `episode:tmdb:1399:1:1`) rather than a Jellyfin item ID: the data belongs to the title, so it survives a library rescan that assigns new item IDs, and Jellyfin's `GetMetadata` call does not provide an item ID.
 
 - `PRAGMA journal_mode=WAL; synchronous=FULL` for the journal; every state transition is one transaction.
 - Forward-only numbered migrations in code; before each migration the DB file is copied to `jumpstart.db.bak-<version>`.
@@ -297,53 +302,52 @@ Why SQLite and not JSON files: the operation journal needs atomic, durable state
 | 005 | **Single assembly** with architecture tests instead of multiple projects | Simple packaging; boundaries still enforced |
 | 006 | Reuse **Emby.Naming** parsers | Identification consistent with Jellyfin |
 | 007 | **Inbox model** preferred for automatic mode; in-library supported | Fewer duplicate/rediscovery issues |
-| 008 | **No path mutation of Jellyfin items**; sync via `ILibraryMonitor` targeted refresh | Live S5/S6 passed on Jellyfin 12.4 for an item with a shared TMDb ID; no-provider-ID and cross-volume watched-state behavior remain open |
+| 008 | **No path mutation of Jellyfin items**; sync via `ILibraryMonitor` targeted refresh | Live S5/S6 passed on Jellyfin 12.4 for an item with a shared TMDb ID; for items without one, Jump Start snapshots and restores watch data itself (not checked live yet) |
 | 009 | Cross-volume: copy → verify SHA-256 → finalize; **source kept by default** | Safe by default; user opts in to source removal |
 | 010 | User-supplied API keys; no bundled keys | Extra setup step; no shared-key leakage or ToS breach |
 | 011 | Dashboard = embedded HTML/JS with Jellyfin's own components and CSS variables; no front-end build chain in 1.0 | Fewer dependencies; consistent look |
 | 012 | License **GPL-3.0-or-later**, copyright Ajie Wibowo *(confirmed by owner 2026-12-07)* | Matches the official template and most Jellyfin plugins |
 | 013 | **Credentials live in a separate secret store** (`secrets.json`, mode 0600 on Unix), never in `PluginConfiguration` | Jellyfin's standard `/Plugins/{id}/Configuration` endpoint returns the whole configuration object to the browser, so anything in it would be exposed to the dashboard. Credentials are set and removed through write-only `/JumpStart/Secrets/{kind}` endpoints |
+| 014 | **Inbox items move into the Movies or TV root** *(owner, 2026-12-18)*. One operation has a source root and a destination root (`OperationRoots`), and they may differ only for an inbox item | Organized files leave the inbox, so Jellyfin sees each file once. The inbox and the library roots must not overlap |
 
 ---
 
 ## 12. Source layout
 
+Folders that exist today. Planned work adds `MediaOrganizer/Automation/` and more provider folders.
+
 ```
 JumpStart/
-├── .github/                      workflows, dependabot, templates (Phase 2 + 11)
-├── branding/                     logo, icons, social (Phase 3)
+├── .github/                      CI workflow, Dependabot
+├── branding/                     logo, icons, social preview
 ├── docs/                         this documentation
-├── scripts/                      version check, package, manifest update
+├── scripts/                      version check, dev server, branding build
 ├── src/JumpStart/
 │   ├── Plugin.cs
-│   ├── ServiceRegistrator.cs
-│   ├── Configuration/            PluginConfiguration, config pages (embedded)
+│   ├── ServiceRegistrator.cs     all dependency injection
+│   ├── Configuration/            PluginConfiguration, configPage.html (embedded)
 │   ├── Core/                     Models, Interfaces, Enums (no Jellyfin refs)
 │   ├── Aggregation/              MetadataAggregationEngine, FieldMerger, priorities
 │   ├── Ratings/                  UnifiedScoreCalculator, RatingSelector
 │   ├── Matching/                 MediaIdentificationEngine, MatchScorer, TitleSimilarity
-│   ├── Providers/Http/            ProviderHttpClient (cache, rate limit, retries), ArtworkDownloader
-│   ├── Providers/{Tmdb,Omdb,ImdbDatasets,Tvdb,Trakt,AniList,FanartTv}/
-│   ├── Health/                   ProviderHealthMonitor
-│   ├── Jellyfin/                 Jellyfin providers, external IDs, event listener, tasks
+│   ├── Providers/Http/           ProviderHttpClient (cache, rate limit, retries), ArtworkDownloader
+│   ├── Providers/{Tmdb,Omdb}/    provider adapters
+│   ├── Health/                   PluginHealth, ProviderHealthMonitor
+│   ├── Jellyfin/                 Jellyfin metadata and image providers, mapping
 │   ├── MediaOrganizer/
-│   │   ├── Scanner/  Classification/  NamingTemplates/  FolderOrganization/
-│   │   ├── SidecarManagement/  Planning/  Automation/
-│   ├── FileOperations/           SafeFileOperationService, CollisionDetector,
-│   │                             OperationJournal, RollbackService, RecoveryService,
-│   │                             PathValidator, FileSystemGateway (internal)
-│   ├── LibrarySynchronization/
-│   ├── BackgroundJobs/
-│   │   ├── Storage/                  Db, migrations, stores
+│   │   └── Scanner/  Parsing/  Classification/  NamingTemplates/  Planning/
+│   ├── FileOperations/           SafeFileOperationService, PathValidator, CollisionDetector,
+│   │                             PlanRegistry, file gateway, Jellyfin library synchronizer
+│   ├── BackgroundJobs/           startup, operation recovery, library-sync retry
+│   ├── Storage/                  database, migrations, journal, cache, secret store
 │   └── Api/                      REST controllers (admin only)
 ├── tests/
-│   ├── JumpStart.Tests/          unit + filesystem integration (temp dirs)
-│   └── fixtures/                 recorded provider responses, identification corpus
+│   ├── JumpStart.Tests/          unit, architecture and filesystem tests (temp dirs)
+│   └── fixtures/                 synthetic provider responses
 ├── Directory.Build.props         version, analyzers, nullable, warnings-as-errors
 ├── build.yaml                    plugin metadata (jprm-compatible)
 ├── JumpStart.slnx
-└── README.md, CHANGELOG.md, DEVELOPMENT_STATUS.md, CONTRIBUTING.md,
-    CODE_OF_CONDUCT.md, SECURITY.md, LICENSE
+└── AGENTS.md, CLAUDE.md, README.md, CHANGELOG.md, DEVELOPMENT_STATUS.md, LICENSE
 ```
 
 `Dashboard/` from the master brief's sample layout is split into `Configuration/` (embedded pages) and `Api/` (controllers), which matches how Jellyfin plugins ship web pages.

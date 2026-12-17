@@ -7,10 +7,10 @@
 
 | API (administrator-only) | Purpose |
 |---|---|
-| `POST /JumpStart/Organization/{rootKind}/Plan` | Read-only plan for `Movies`, `Tv`, `Anime` or `Inbox`. Plans live in memory (max 16) and expire on restart. |
+| `POST /JumpStart/Organization/{rootKind}/Plan` | Read-only plan for `Movies`, `Tv`, `Anime` or `Inbox`. Each item carries `destinationRootKind`; for an inbox item that is the library root it moves into. Plans live in memory (max 16) and expire on restart. |
 | `POST /JumpStart/Organization/Execute?planId=&sourcePath=&approved=true` | Executes one plan item after the full safety re-check. |
 | `GET /JumpStart/Operations?skip=&take=` | Operation history, newest first. |
-| `GET /JumpStart/Operations/{id}` | One operation with its ordered steps and states. |
+| `GET /JumpStart/Operations/{id}` | One operation with its ordered steps and states. `destinationRootPath` is set when the files changed root. |
 | `POST /JumpStart/Operations/{id}/Rollback?approved=true` | Restores a `Completed`, `SyncPending` or `RollingBack` operation. |
 
 The current page (`Configuration/configPage.html`) has Status, Organizer safety, roots and naming, Metadata, New file detection, Providers and Provider credentials sections. The page's JavaScript has not yet been exercised in a browser; that check comes first (step 0 below).
@@ -23,7 +23,7 @@ The current page (`Configuration/configPage.html`) has Status, Organizer safety,
 - Summary line: counts per status (`Ready`, `RequiresReview`, `AlreadyOrganized`, `Skipped`, …).
 - Table, one row per item: current name → planned name, class, confidence, status, reasons. A row expands to show every step (folders to create, video, sidecars, artwork) with source and destination paths.
 - Filters by status; `Ready` and `RequiresReview` rows have a checkbox. Rows in other states cannot be selected.
-- **Apply selected** opens a confirmation dialog listing the count, the destination root, and every `RequiresReview` reason again. The dialog's confirm button carries the count ("Move 3 items"). Items run one at a time (the executor is single-writer); each row shows its result as it finishes. A failed row shows the user-safe message; the rest continue.
+- **Apply selected** opens a confirmation dialog listing the count, the destination root (an inbox plan can have two: Movies and TV), and every `RequiresReview` reason again. The dialog's confirm button carries the count ("Move 3 items"). Items run one at a time (the executor is single-writer); each row shows its result as it finishes. A failed row shows the user-safe message; the rest continue.
 - "Plan expired" (404) offers **Generate plan again**; nothing is executed from a stale plan.
 
 ### 2.2 History

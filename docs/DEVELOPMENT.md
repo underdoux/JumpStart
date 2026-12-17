@@ -1,5 +1,7 @@
 # Development Guide
 
+Setup, build and test instructions. The working rules, for agents and people, are in [AGENTS.md](../AGENTS.md).
+
 ## Requirements
 
 | Tool | Version | Notes |
@@ -46,7 +48,7 @@ See [ARCHITECTURE.md §12](ARCHITECTURE.md#12-source-layout). Two rules are enfo
 ## Tests
 
 - xUnit v3. Tests that touch the filesystem use `TestSupport/TempDirectory`, a fresh directory under the system temp folder that is deleted afterwards. **Never point a test at real media.**
-- Provider tests (from Phase 4) use recorded HTTP fixtures; no test calls a live API or needs credentials.
+- Provider tests use synthetic HTTP fixtures written from the API references; no test calls a live API or needs credentials.
 
 ## Local Jellyfin test server
 

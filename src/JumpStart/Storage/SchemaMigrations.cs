@@ -102,6 +102,9 @@ internal static class SchemaMigrations
         );
         """;
 
+    // NULL means the destination root equals root_path (every operation journaled before this migration).
+    private const string OperationDestinationRootSql = "ALTER TABLE operations ADD COLUMN destination_root_path TEXT;";
+
     /// <summary>Gets all migrations in version order.</summary>
     public static IReadOnlyList<SchemaMigration> All { get; } =
     [
@@ -111,5 +114,6 @@ internal static class SchemaMigrations
             MetadataEngineSql),
         new SchemaMigration(2, "Media organizer: operation journal", OperationJournalSql),
         new SchemaMigration(3, "Media organizer: watched-state snapshots", OperationUserDataSql),
+        new SchemaMigration(4, "Media organizer: destination root for inbox moves", OperationDestinationRootSql),
     ];
 }

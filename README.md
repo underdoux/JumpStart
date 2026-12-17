@@ -23,7 +23,7 @@
 Jump Start is a native plugin for [Jellyfin](https://jellyfin.org) 12.x. It is planned to combine two systems:
 
 - **Universal metadata enricher.** Field-level merging of metadata from TMDB, OMDb/IMDb, TheTVDB, Trakt, AniList and Fanart.tv, with per-field provenance and transparent multi-provider ratings. *(Implemented for TMDB + OMDb; live smoke test with real keys pending.)*
-- **Intelligent media organizer.** Identifies movies, series, episodes and anime, then renames and moves files into a clean folder structure. Subtitles and sidecars move with their videos. Every operation has a dry run, needs approval, is journaled and can be rolled back. *(Planner and safe executor built; Dashboard entry point still open.)*
+- **Intelligent media organizer.** Identifies movies, series, episodes and anime, then renames and moves files into a clean folder structure. Subtitles and sidecars move with their videos. Every operation has a dry run, needs approval, is journaled and can be rolled back. *(Planner, executor and rollback work through the admin API; dashboard screens and automatic mode are still open.)*
 
 ## Current status
 
@@ -34,8 +34,10 @@ Jump Start is a native plugin for [Jellyfin](https://jellyfin.org) 12.x. It is p
 | 3. Branding | ✅ Done |
 | 4. Metadata engine (TMDB + OMDb) | ✅ Done — live smoke test pending |
 | 5. Organizer foundation (planner) | ✅ Done |
-| 6. Safe Rename + Move | 🟡 In progress |
-| 7–12 | ⏳ Planned |
+| 6. Safe Rename + Move | ✅ Done — some live checks pending |
+| 7. Sidecars | ✅ Done |
+| 8. Automatic processing | 🟡 In progress |
+| 9–12 | ⏳ Planned |
 
 ## Documentation
 
@@ -49,7 +51,9 @@ Jump Start is a native plugin for [Jellyfin](https://jellyfin.org) 12.x. It is p
 | [File operation safety](docs/FILE_OPERATION_SAFETY.md) | Dry run, collisions, journal, rollback, recovery |
 | [Development plan](docs/DEVELOPMENT_PLAN.md) | Roadmap, CI/CD, release process |
 | [Brand guidelines](docs/BRAND_GUIDELINES.md) | Logo files, colours, typography, usage rules |
-| [Development status](DEVELOPMENT_STATUS.md) | Phase progress, build/test results, open issues |
+| [Development guide](docs/DEVELOPMENT.md) | Building, testing, local Jellyfin server |
+| [Development status](DEVELOPMENT_STATUS.md) | Phase progress, build/test results, open issues, next actions |
+| [Agent guide](AGENTS.md) | Rules and conventions for coding agents |
 | [Changelog](CHANGELOG.md) | Notable changes per release |
 
 ## Compatibility
