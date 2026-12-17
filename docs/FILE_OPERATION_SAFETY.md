@@ -1,8 +1,13 @@
 # File Operation Safety
 
-This document records the approved safety design and the current implementation boundary. Phase 5 creates read-only plans. Phase 6 now has an explicit-approval executor, SQLite write-ahead journal, same-volume moves, verified cross-volume copies that retain the source, rollback for completed steps, and a startup audit. Tests use temporary directories only.
+This document records the approved safety design (§1–§11) and what is really implemented (**§12**). Where they differ, §12 describes the code. Tests use temporary directories only.
 
-The implementation is still incomplete: startup recovery inspects fingerprints for interrupted moves but never resumes, rolls back, or changes media; every interrupted operation remains `NeedsAttention`; cross-volume source removal is refused; no Dashboard/API currently invokes execution; remaining crash-boundary cases and operation history/rollback flows remain open. Destination access is probed before journaling, and available space is checked before staging a detected cross-volume copy. Live Jellyfin S5/S6 checks passed for a movie with a shared provider ID; items without a shared provider ID and cross-volume watched-state behavior remain limitations. The following sections describe the intended complete protocol; do not interpret unimplemented behavior as available.
+Main differences from the design today:
+
+- Startup recovery records outcomes it can prove from fingerprints and finishes a rollback that is proven complete. It never resumes an interrupted execution; that operation becomes `NeedsAttention`.
+- Removing the source after a cross-volume copy is refused.
+- Execution and rollback are available only through the administrator API. There is no dashboard screen and no automatic mode yet.
+- Cross-volume watched-state behavior has not been checked on a live server.
 
 ## 1. Invariants
 
@@ -11,7 +16,7 @@ These hold at all times, regardless of configuration:
 1. **No silent overwrite.** No code path calls a file API with `overwrite: true`.
 2. **No automatic deletion of source media.** Jump Start only removes its own temporary files and a verified cross-volume destination copy during rollback while the original source is intact. Cross-volume source removal is a separate, user-enabled step and is not implemented in the current executor.
 3. **Write-ahead journaling.** The intent of every step is committed to the journal **before** the step runs, and its outcome after.
-4. **Confinement.** Every source and destination path is inside a configured root after full canonicalization and symlink resolution.
+4. **Confinement.** Every source and destination path is inside its configured root after full canonicalization and symlink resolution. Source and destination share one root, with one exception: an inbox item is confined to the inbox at its source and to one library root at its destination.
 5. **Single writer.** The registered executor serializes operations through one semaphore; filesystem paths are also rechecked immediately before each step to detect outside changes.
 6. **Verification before success.** An operation is `Completed` only after its destination is checked on disk and Jellyfin has found the destination item. If Jellyfin has not found it, the verified filesystem result remains `SyncPending` and is retried at server startup.
 
@@ -199,6 +204,7 @@ The test suite must include, at minimum, using only temporary directories:
 ## 12. Current implementation boundary
 
 - Manual execution requires a caller-supplied approval flag, enabled manual organization, dry-run off, a plan item contained in the plan, and the same currently configured root.
+- **Inbox moves use two roots** (`OperationRoots`). Every step's source must lie in the inbox and every destination, created folder and staging file in the library root. The executor refuses an inbox item that names no library root, an item from a library root that would change root, a library root that is not configured, and an inbox and library root that overlap. The journal stores the second root in `operations.destination_root_path` (NULL: same as `root_path`). Rollback moves the file back into the inbox. Rollback is refused, and an interrupted operation becomes `NeedsAttention`, when either root is no longer configured.
 - The executor rechecks canonical confinement, link escapes, source size and modification time from preview, source type, duplicate paths, and destination occupancy before journaling and again at each step. It fingerprints moved files with full SHA-256 for verification and rollback.
 - Same-volume movement uses `File.Move` without overwrite. Cross-volume movement stages only inside the destination root, flushes and verifies the temp file, publishes without overwrite, and retains the source.
 - On process restart, started moves are reconciled only when the source and destination state exactly matches the journaled size, modification time, and SHA-256. Proven no-op steps become `Failed`; proven same-volume moves become `Done`; a verified source-plus-destination pair becomes `Done` with `source_retained=true`. A started folder step becomes `Done` (with `directory_created`) when the folder exists and the journal recorded the intent to create it, otherwise `Failed`. The only filesystem change recovery makes during an interrupted execution is removing Jump Start's own unpublished `.jumpstart-tmp-*` staging file, and only when it is a plain file, the destination is still free, and the source still matches its journaled fingerprint (the step becomes `Failed`); a temp copy whose source changed, missing fingerprints and mismatches stay untouched. The operation is always marked `NeedsAttention`.
@@ -211,4 +217,5 @@ The test suite must include, at minimum, using only temporary directories:
 - Watched state: before journaling, the executor snapshots every user's Jellyfin watch data for the primary video into `operation_user_data`; if Jellyfin has the item but the read fails, nothing is journaled or moved. After rediscovery the snapshot is merged into the new item without removing newer data; a failed restore keeps the operation `SyncPending` for the background retry. See [WATCHED_STATE_CONTINUITY.md](WATCHED_STATE_CONTINUITY.md).
 - Operation history is exposed read-only through `GET /JumpStart/Operations` and `GET /JumpStart/Operations/{id}` (administrator-only); it never exposes credentials, and SHA-256 fingerprints are omitted from list responses.
 - Planning is exposed through `POST /JumpStart/Organization/{rootKind}/Plan` and never mutates the filesystem. Execution goes through `POST /JumpStart/Organization/Execute?planId=&sourcePath=&approved=true`: the item must belong to a stored plan, `approved=true` is mandatory, and the executor revalidates manual organization, dry run, root confinement, fingerprints, and destination occupancy immediately before and during every step. Plans are kept in memory only (capped at 16, dropped on restart), so a stale plan cannot execute anything harmful — it simply expires.
+- When the inbox is on another volume, the original stays in the inbox after the verified copy. A later plan lists it again and reports the occupied destination as a collision; nothing is overwritten.
 - `RemoveSourceAfterVerification` is not honored by this executor yet; it returns a failure before cross-volume copy rather than deleting a source file.

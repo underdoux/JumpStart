@@ -34,6 +34,13 @@ All notable changes to Jump Start are documented here. The format follows [Keep 
 - Watched state survives a move even when Jellyfin has no shared provider ID: every user's watch data (played, play count, resume position, favorite, rating, last played) is journaled before the move (database migration 3) and merged into the rediscovered item afterwards without removing newer data; a move stops before touching files if that data cannot be read, and a rollback carries the data back.
 - Design notes: `docs/WATCHED_STATE_CONTINUITY.md` (watched-state options and the implemented choice) and `docs/DASHBOARD_ORGANIZER_PLAN.md` (plan review, approval and history/rollback screens).
 
+- Inbox to library: files planned from the inbox root move into the Movies or TV root, with the source confined to the inbox and the destination to the library root. Rollback returns them to the inbox. Database migration 4 records the destination root.
+- `AGENTS.md`: rules, checks and conventions for coding agents.
+
+### Fixed
+
+- Inbox files named like `Show.S01E02` or `Show.1x05` were not recognized as episodes, and a movie name ending in a year, such as `The.Matrix.1999`, was read as an episode.
+
 ### Notes
 
-- Media organization execution has **no Dashboard/API entry point yet**. The metadata engine has not yet been tested against the live TMDB and OMDb services with valid keys.
+- Media organization can be used only through the administrator API; the dashboard has no screens for it and nothing runs automatically. The metadata engine has not yet been tested against the live TMDB and OMDb services with valid keys.

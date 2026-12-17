@@ -1,11 +1,12 @@
 # Development Status
 
-> Read this file and inspect the source tree before continuing work in a new session. A feature counts as implemented only if its code and tests exist; documentation alone does not count.
+> Read this file and inspect the source tree before continuing work in a new session. A feature counts as implemented only if its code and tests exist; documentation alone does not count. The rules for working in this repository are in [AGENTS.md](AGENTS.md).
 
-**Last updated:** 2026-12-17
-**Current phase:** Phase 6 done (execution surface complete) · Phase 7 Sidecars done · Phase 8 Automatic processing → **in progress**
-**Next phase:** Inbox watcher, stability check, `ItemAdded` handling and the scheduled-task pipeline for automatic mode; then a comprehensive end-to-end test pass.
-**Latest on `main`:** PR #5 (preflight destination permissions and free space) merged 2026-12-08; Linux, Windows and latest-Jellyfin CI green.
+**Last updated:** 2026-12-18
+**Current phase:** Phase 8 (automatic processing), in progress. Phases 1–5 and 7 are done; Phase 6 is done except for the live checks listed under Known issues.
+**Being merged:** branch `feature/inbox-to-library-execution`: inbox items move into the Movies and TV roots.
+**Next task:** the automatic inbox pipeline. See [Next actions](#next-actions).
+**Latest on `main`:** PR #11 (Phase 6 crash matrix, watched-state snapshot and restore), merged 2026-12-17; Linux, Windows and latest-Jellyfin CI passed.
 
 ## Project identity
 
@@ -17,7 +18,7 @@
 | Version | 0.1.0 (unreleased) |
 | Target | Jellyfin 12.x, compiled against 12.0.0, `targetAbi 12.0.0.0`, `net10.0` |
 | Repository | https://github.com/underdoux/JumpStart (**public** since 2026-12-07), default branch `main` |
-| Branches | `main` (Phases 1–5 and Phase 6 executor baseline; protected: pull request plus Linux and Windows CI checks required) |
+| Branches | `main` (Phases 1–7; protected: pull request plus Linux and Windows CI checks required). PRs are squash-merged |
 | Commit author | `underdoux <327508+underdoux@users.noreply.github.com>` only. On 2026-12-07 the history was rewritten (trees unchanged) and the repository recreated, so no personal e-mail address remains in any commit or ref |
 | License | GPL-3.0-or-later, copyright Ajie Wibowo |
 
@@ -97,7 +98,7 @@ Live checks on Jellyfin 12.4 (2026-12-07): migration 1 applied (schema version 1
 
 The read-only planner and its current corpus are implemented. Same-media collision classification remains conservative: matching or unknown collisions stay in manual review because the planner has not yet verified both files against the same external identity. Absolute-number anime metadata remains pending an authorized ordering provider; unmatched episodes stay in review rather than being treated as season numbering.
 
-### Phase 6 — Safe Rename + Move (in progress)
+### Phase 6 — Safe Rename + Move (code complete; live checks open)
 
 | Item | Where | Tested |
 |---|---|---|
@@ -127,29 +128,33 @@ The read-only planner and its current corpus are implemented. Same-media collisi
 | Ambiguous sidecars (Subs/, multi-version folders) are planned as steps and therefore move only when the approved `RequiresReview` item executes | `OrganizationPlanner.cs` | covered by existing review-approval tests |
 | Video + sidecars + artwork move in one journaled operation and roll back together | `FileOperations/SafeFileOperationService.cs` | ✅ executor test |
 
-The execution service's only filesystem entry points remain the internal executor path; the rollback endpoint is the first API surface that can move files, and it requires `approved=true`, manual organization enabled, dry run off, a currently configured root, and fingerprint verification of every file. Startup recovery reconciles only clearly proven outcomes in the journal. During an interrupted execution its only filesystem change is removing Jump Start's own unpublished staging copy when the source is proven intact; the operation still becomes `NeedsAttention`. An interrupted rollback whose every file step is proven restored is finished by recovery (empty created folders removed, `RolledBack`); anything ambiguous stays `RollingBack` for an approved retry. A successful filesystem move is not rolled back when Jellyfin refresh fails; it remains `SyncPending` for a background retry after startup. Cross-volume source removal is not implemented, even when the setting requests it. Watched state for items without shared provider IDs is now snapshotted and restored ([docs/WATCHED_STATE_CONTINUITY.md](docs/WATCHED_STATE_CONTINUITY.md)). Still open in Phase 6: a live repeat of S5/S6 with the no-provider-ID control item, and restoring watch data for executions or rollbacks interrupted by a crash.
+Media files move only through the executor. Two API endpoints reach it, execute and rollback; both require `approved=true`, manual organization enabled, dry run off, a currently configured root, and fingerprint verification of every file. Startup recovery reconciles only clearly proven outcomes in the journal. During an interrupted execution its only filesystem change is removing Jump Start's own unpublished staging copy when the source is proven intact; the operation still becomes `NeedsAttention`. An interrupted rollback whose every file step is proven restored is finished by recovery (empty created folders removed, `RolledBack`); anything ambiguous stays `RollingBack` for an approved retry. A successful filesystem move is not rolled back when Jellyfin refresh fails; it remains `SyncPending` for a background retry after startup. Cross-volume source removal is not implemented, even when the setting requests it. Watched state for items without shared provider IDs is now snapshotted and restored ([docs/WATCHED_STATE_CONTINUITY.md](docs/WATCHED_STATE_CONTINUITY.md)). Still open in Phase 6: a live repeat of S5/S6 with the no-provider-ID control item, and restoring watch data for executions or rollbacks interrupted by a crash.
 
-## Build status (local, 2026-12-17, after the crash-matrix review)
+### Phase 8 — Automatic processing (in progress)
 
-CI on `main` (commit `9d0f243`, PR #5 merge): Linux, Windows and latest-Jellyfin 12.x compatibility jobs all passed.
+| Item | Where | Tested |
+|---|---|---|
+| Two-root execution: a source is confined to the inbox and its destination to a library root. Refused: an inbox item without a library root, a library item that would change root, an unconfigured destination root, and an inbox that overlaps the library root | `Core/Models/OperationRoots.cs`, `FileOperations/SafeFileOperationService.cs` | ✅ `InboxToLibraryExecutionTests` |
+| Migration 4: `operations.destination_root_path` (NULL means the same root as `root_path`); rollback returns the file to the inbox; rollback and recovery stop when either root is no longer configured | `Storage/` | ✅ executor tests |
+| Inbox planning: episodes go to the TV root, everything else to the Movies root. A missing or overlapping root blocks the item before any provider request | `MediaOrganizer/Planning/OrganizationPlanner.cs` | ✅ planner tests |
+| Parser fix: `S01E02` and `1x05` parse in the inbox, and the year in `The.Matrix.1999` is no longer read as an episode | `MediaOrganizer/Parsing/MediaNameParser.cs` | ✅ parser tests |
+| `destinationRootKind` in plan responses and `destinationRootPath` in operation details | `Api/` | ✅ operation detail; no test asserts the plan field |
+| File stability monitor, inbox watcher, queue, automatic approval gate, scheduled task | — | ❌ not started |
+| `ItemAdded` handling for files already inside a library | — | ❌ deferred by the owner to a later PR, off by default |
+
+Today an inbox item moves only when an administrator plans the `Inbox` root and executes the item through the API. Nothing runs automatically.
+
+## Build status and test results (local, 2026-12-18, branch `feature/inbox-to-library-execution`)
 
 - `dotnet build JumpStart.slnx -c Release --no-restore`: succeeded, 0 warnings, 0 errors (Jellyfin 12.0.0).
-- Compatibility build against Jellyfin 12.4.0: succeeded, 0 warnings in post-merge CI.
 - `dotnet format JumpStart.slnx --verify-no-changes --no-restore`: clean.
-
-## Test results (local, 2026-12-17)
-
-- 302 passed, 0 failed, 0 skipped (Linux), including planner, scanner, parser/classification, configuration, executor, journal, rollback refusal, injected crashes across journal, directory, staging, publish, verification and rollback boundaries, partial-temp preservation, destination permission and free-space preflight, Jellyfin adapter, reattachment-failure handling, library-sync pending/retry, operation history endpoints, completed-operation rollback (restore, occupied-original refusal, dry-run refusal, changed-root refusal), interrupted-rollback reconciliation and approved retry, crash during a failed execution's rollback, retained-copy deletion and created-folder removal during rollback, staging-copy cleanup when the source is intact or kept when it changed, one folder step per missing level, watched-state capture/merge/restore (synchronizer and executor, including refusal on a failed read, `SyncPending` retry and rollback), migration 3, organization plan/execute endpoints, Phase 7 sidecar handling (folder artwork, trickplay skip, one-operation sidecar moves), and v1-to-v2 migration tests.
+- `dotnet test JumpStart.slnx -c Release --no-build`: 326 passed, 0 failed, 0 skipped (Linux).
 - Provider tests use **synthetic** fixtures written from the TMDB and OMDb API references (`tests/fixtures/providers/README.md`), not recorded responses. They will be compared with real responses during the live smoke test.
-- GitHub Actions on PR #1 (Phase 3): Linux 62 passed; Windows 61 passed + 1 skipped (Unix file-mode test, by design); latest Jellyfin (12.4.0) 61 passed.
-- GitHub Actions on the Phase 2 pull request (old repository): Linux 62 passed; Windows 61 passed + 1 skipped (Unix file-mode test, by design); latest Jellyfin (12.4.0) 61 passed.
-- Live spikes on Jellyfin 12.4.0: S1–S6 passed for the supported provider-ID case. The latest plugin build loaded and applied migration 2; the temporary sync probe was removed. A no-provider-ID control did not retain watched state. See [JELLYFIN_INTEGRATION.md §7](docs/JELLYFIN_INTEGRATION.md#7-phase-2-spike-verify-before-building-on-it).
-- PR #3 merged to `main`; its Ubuntu, Windows, and Jellyfin 12.x compatibility jobs passed. See [PR #3](https://github.com/underdoux/JumpStart/pull/3).
-- PR #4 (interrupted-operation reconciliation + Jellyfin sync) and PR #5 (destination permission and free-space preflight) merged to `main` on 2026-12-08; all CI jobs passed. See [PR #4](https://github.com/underdoux/JumpStart/pull/4), [PR #5](https://github.com/underdoux/JumpStart/pull/5).
+- Live spikes on Jellyfin 12.4.0: S1–S6 passed for items with a shared provider ID. See [JELLYFIN_INTEGRATION.md §7](docs/JELLYFIN_INTEGRATION.md#7-phase-2-spike-verify-before-building-on-it). Inbox moves have not been tried on a live server.
 
 ## Architecture decisions
 
-ADR-001 … ADR-013 in [docs/ARCHITECTURE.md §11](docs/ARCHITECTURE.md#11-architecture-decision-records). ADR-012 (license) confirmed: GPL-3.0-or-later, Ajie Wibowo. ADR-013 (credentials separate from configuration) added in Phase 2.
+ADR-001 … ADR-014 in [docs/ARCHITECTURE.md §11](docs/ARCHITECTURE.md#11-architecture-decision-records). ADR-012 (license) confirmed: GPL-3.0-or-later, Ajie Wibowo. ADR-013 (credentials separate from configuration) added in Phase 2.
 
 Phase 2 correction: Dependabot ignores `Jellyfin.*` and `Microsoft.Data.Sqlite` (server-provided; bumping them would raise the minimum Jellyfin version). See DEVELOPMENT_PLAN §3.
 
@@ -157,6 +162,11 @@ Phase 2 correction: Dependabot ignores `Jellyfin.*` and `Microsoft.Data.Sqlite` 
 
 - **S5/S6 limitation:** a generated movie with a shared TMDb ID was rediscovered at its new path and retained `Played=true`/`PlayCount=1` after the move. A control item without a provider ID became unwatched; Jellyfin has no shared user-data key for `ReattachUserDataAsync` in that case. Jump Start now snapshots and restores watch data itself for that case (2026-12-17); this has unit coverage and still needs a live repeat of S5/S6. See [JELLYFIN_INTEGRATION.md §5](docs/JELLYFIN_INTEGRATION.md#5-library-synchronization-after-rename--move).
 - Dashboard JavaScript has not been exercised in a browser yet (the page is served correctly).
+- **Settings without effect.** These are stored and shown on the dashboard, but no code acts on them: `EnableAutomaticOrganization` (only reported by `GET /JumpStart/Health`), `EnableAutomaticRenameMove`, `RequireApproval`, `FileStabilityChecks`, `FileStabilityIntervalSeconds`, `FileSettleDelaySeconds`, `MinimumVideoSizeMegabytes`, `MaxConcurrentFileOperations`, `MaxConcurrentProviderRequests`, `PreserveExistingMetadata`. `CrossVolumeSourcePolicy = RemoveSourceAfterVerification` makes a cross-volume move fail instead of removing the source.
+- **Inbox on another volume.** The verified copy leaves the original in the inbox (`KeepSource`), so the next plan lists it again as a collision. Harmless for manual use; automatic mode must handle it (see Next actions).
+- **Anime in the inbox** goes to the TV or Movies root. The inbox never targets the Anime root.
+- **Preview before the first run.** FILE_OPERATION_SAFETY §3 requires a reviewed preview for a root before dry run can be turned off. No code enforces this.
+- **One unexplained test failure.** `RecoveryService_CrashAfterRollbackStepJournalCommitFinishesTheProvenRestore` failed once on 2026-12-18 in a full run and then passed in 29 further full runs. The error message was not captured, so the cause is unknown. If it fails again, save the output first. One thing to check: `TempDirectory.Dispose` calls `SqliteConnection.ClearAllPools()`, which affects every test running in parallel.
 - Credentials are stored unencrypted (file mode 0600 on Unix). Encryption with ASP.NET Core Data Protection is not implemented; it depends on whether the server registers it.
 - A rejected credential returns a message ending in `(Parameter 'value')`; cosmetic.
 - **Live smoke test with real TMDB and OMDb keys not done** (Phase 4 exit criterion). Needs the owner to enter their own keys on the dashboard; keys are never shared in chat.
@@ -171,14 +181,58 @@ Phase 2 correction: Dependabot ignores `Jellyfin.*` and `Microsoft.Data.Sqlite` 
 
 None. Resolved on 2026-12-07: the repository was recreated with the rewritten history and made public (approved by the owner).
 
-Pending owner decisions (not blocking development):
-- License variant: implemented as GPL-3.0-or-later; switch to GPL-3.0-only if that was intended.
+Waiting on the owner, but not blocking development:
 - Upload the social preview by hand (Settings → Social preview → `branding/social/github-social-preview.png`).
 - TMDB and OMDb API keys for the live smoke test (entered by the owner on the dashboard).
+- The two open questions about automatic mode under Next actions, item 1.
+
+## Owner decisions
+
+Newest first. Older ones are in [PRD §5](docs/PRD.md#5-confirmed-product-decisions-not-open-for-re-decision) and the ADRs.
+
+| Date | Decision |
+|---|---|
+| 2026-12-18 | Inbox files move into the Movies and TV roots, not within the inbox (ADR-014) |
+| 2026-12-18 | `ItemAdded` handling comes after the inbox pipeline and is off by default |
+| 2026-12-17 | Watched status without a shared provider ID: snapshot and restore (option A) |
+| 2026-12-07 | GPL-3.0-or-later; public repository |
 
 ## Next actions
 
-1. Repeat live spike S5/S6 with the no-provider-ID control item to confirm the watched-state snapshot and restore on Jellyfin 12.4; then cover crash-interrupted executions and rollbacks. Absolute-number anime metadata still needs an authorized ordering provider.
-2. Build the Dashboard surface in the order of [docs/DASHBOARD_ORGANIZER_PLAN.md](docs/DASHBOARD_ORGANIZER_PLAN.md), starting by exercising the existing page JavaScript in a browser; settle its open questions with the owner.
-3. Owner enters TMDB and OMDb keys; run the outstanding live smoke test (movie, series, season, episode) and compare responses with the synthetic fixtures.
-4. Phase 8: inbox watcher, stability check, `ItemAdded` handling and the scheduled-task pipeline for automatic mode.
+Work from the top. Each numbered item is one PR unless it says otherwise.
+
+### 1. Automatic inbox pipeline (Phase 8)
+
+Goal: a finished download in the inbox is planned and moved without a person, but only when nothing about it is doubtful. Design: [ARCHITECTURE §7–8](docs/ARCHITECTURE.md#7-execution-modes-one-pipeline).
+
+1. **Stability monitor.** Decides whether a file is complete: size and modification time unchanged over `FileStabilityChecks` checks `FileStabilityIntervalSeconds` apart, `FileSettleDelaySeconds` since the last change, at least `MinimumVideoSizeMegabytes`, and no partial-download marker (the scanner already detects these). Use `TimeProvider` so tests do not wait.
+2. **Inbox watcher.** A hosted service with `FileSystemWatcher` plus a periodic scan (10 minutes), because watcher events can be lost. Event handlers only enqueue.
+3. **Queue.** A bounded channel that drops a path already queued or running. Stop cleanly on shutdown.
+4. **Approval gate.** Pass only if **all** hold: `EnableAutomaticOrganization` and `EnableAutomaticRenameMove` on, `DryRun` off, status `Ready` (not `RequiresReview`, which the executor would accept), confidence at least `MinimumConfidence`, no collision, no ambiguous sidecar, file stable. Anything else waits for a person.
+5. **Execution** through `SafeFileOperationService.ExecuteAsync`. No second move path. It currently also requires `EnableManualOrganization`; separate the two modes without weakening either check.
+6. **Scheduled task** "Jump Start: Organize library", which runs the same pipeline.
+7. **Tests:** every gate refuses on its own; a file that is still growing is not moved; duplicate events cause one move; restart with queued work; a soak test with simulated slow downloads (the phase's exit criterion).
+
+Settle with the owner before coding the gate:
+
+- `RequireApproval` is on by default and has no defined meaning in automatic mode. Proposed: while it is on, automatic mode only plans and never moves.
+- A retained source (inbox on another volume) would be planned again on every scan. Proposed: skip a file whose path, size and modification time match a journaled step with `source_retained`.
+
+### 2. Live checks on the dev server
+
+Can run at any time. Use a throwaway library with generated files.
+
+- Inbox move and rollback between two folders, with Jellyfin watching the library.
+- Repeat S5/S6 with the item that has no provider ID, to confirm that watched status is restored.
+
+### 3. Owner tasks
+
+- Enter TMDB and OMDb keys on the dashboard, so the live smoke test (movie, series, season, episode) can run.
+- Upload the social preview by hand.
+
+### 4. Later
+
+- `ItemAdded` handling, off by default (end of Phase 8).
+- Restore watch data for executions and rollbacks interrupted by a crash.
+- Phase 9 dashboard, in the order of [DASHBOARD_ORGANIZER_PLAN.md](docs/DASHBOARD_ORGANIZER_PLAN.md), starting with running the existing page JavaScript in a browser. That document has open questions for the owner.
+- Absolute-number anime ordering, which needs an authorized provider (Phase 10).

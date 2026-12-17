@@ -131,10 +131,10 @@ Publishing a public release always requires the owner's explicit go-ahead.
 | **2. Foundation** ✅ (S5–S6 moved to Phase 6) | Solution, `Directory.Build.props`, analyzers, `Plugin` with GUID, configuration model + minimal config page, DI registrator, logging, SQLite store + migrations, core models/interfaces, architecture tests, `ci.yml`, spikes S1–S6 | Builds with zero warnings; tests green; plugin loads on Jellyfin 12 (requires a dev server) |
 | **3. Branding** ✅ | All assets, `BRAND_GUIDELINES.md`, README header | Every asset rendered and checked on light/dark |
 | **4. Metadata engine** ✅ (live smoke test with real keys pending; IMDb dataset import deferred) | TMDB + OMDb adapters, optional IMDb dataset import, matching engine, aggregation + provenance, rating store + native rating fields, Movie/Series/Season/Episode providers | Recorded-fixture tests; live smoke test with owner's keys |
-| **5. Organizer foundation** | Scanner, classification, template engine, sanitizer, planner, collision detector (all read-only) | Corpus tests; hostile-input tests |
-| **6. Safe Rename + Move** | `SafeFileOperationService`, journal, rollback, recovery, cross-volume protocol, library sync | Full fault-injection suite green |
-| **7. Sidecars** | Detection, association, renaming, NFO/artwork/chapter handling | Sidecar matrix tests |
-| **8. Automatic processing** | Inbox watcher, stability monitor, `ItemAdded`, queues, scheduled tasks | Soak test with simulated slow downloads |
+| **5. Organizer foundation** ✅ | Scanner, classification, template engine, sanitizer, planner, collision detector (all read-only) | Corpus tests; hostile-input tests |
+| **6. Safe Rename + Move** ✅ (live repeat of the watched-state check pending) | `SafeFileOperationService`, journal, rollback, recovery, cross-volume protocol, library sync | Full fault-injection suite green |
+| **7. Sidecars** ✅ | Detection, association, renaming, NFO/artwork/chapter handling | Sidecar matrix tests |
+| **8. Automatic processing** 🟡 (inbox-to-library moves built; automatic pipeline next) | Inbox watcher, stability monitor, `ItemAdded`, queues, scheduled tasks | Soak test with simulated slow downloads |
 | **9. Dashboard** | All sections from the brief, admin API, confirmation flows, accessibility pass | Manual walkthrough + keyboard-only check |
 | **10. Advanced** | TVDB, Trakt, AniList, Fanart.tv, IMDb dataset import (deferred from Phase 4), quality score, duplicates, artwork management (the Unified Score calculator was built early, in Phase 4) | Per-feature tests |
 | **11. GitHub automation** | Remaining workflows, Dependabot, templates, community docs, Pages manifest | Workflows validated by `actionlint` and a dry-run tag on a fork or test tag |
