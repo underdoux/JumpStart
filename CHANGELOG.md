@@ -6,6 +6,7 @@ All notable changes to Jump Start are documented here. The format follows [Keep 
 
 ### Added
 
+- The setting "Maximum concurrent provider requests" now works: Jump Start keeps at most that many requests to TMDB, OMDb and other providers in flight at once (default 4). A change takes effect without a restart.
 - New setting "Plan new library items" (off by default): when Jellyfin adds a film or episode to the Movies, TV or Anime folder, Jump Start prepares a plan for it and shows it on the Organize tab with a button to open it. Nothing moves until you approve it there. New API: `GET /JumpStart/Organization/Library/Review`.
 - Automatic mode prepares a plan for finished downloads in the inbox and shows it on the Organize tab ("Show this plan"). It never moves a file: every move still needs your approval there. New API: `GET /JumpStart/Organization/Inbox/Review`, `GET /JumpStart/Organization/Plans/{planId}`.
 - Plugin foundation for Jellyfin 12.x (`net10.0`, `targetAbi 12.0.0.0`) with permanent plugin GUID `869d2f4b-0e87-4de9-b59b-4c4c1fa12ca2`.
@@ -49,6 +50,7 @@ All notable changes to Jump Start are documented here. The format follows [Keep 
 
 ### Fixed
 
+- A rejected API key now shows only the reason (for example "The value is empty."), without the technical ending `(Parameter 'value')`.
 - The settings page asked for confirmation that automatic rename + move would "move files without asking". That was never true and is now ruled out; the setting's description says it has no effect.
 - Approving a move on the Organize tab always failed with "plan has expired", because a generated plan was never kept for the approval to find. Plans are now kept until the server restarts (the newest 16).
 - Planning a root failed with a server error when TMDB could not be reached (no internet, outage, quota). Each item is now marked Blocked with a plain reason, and the rest of that plan stops asking the provider.

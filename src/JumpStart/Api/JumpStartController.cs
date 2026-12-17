@@ -109,14 +109,20 @@ public class JumpStartController : ControllerBase
             return NotFound();
         }
 
+        // The reason describes the problem without echoing the value.
+        var problem = FileSecretStore.Problem(request.Value);
+        if (problem is not null)
+        {
+            return BadRequest(problem);
+        }
+
         try
         {
             await _secrets.SetSecretAsync(secretKind, request.Value ?? string.Empty, cancellationToken).ConfigureAwait(false);
         }
-        catch (ArgumentException ex)
+        catch (ArgumentException)
         {
-            // The message describes the problem without echoing the value.
-            return BadRequest(ex.Message);
+            return BadRequest("The value cannot be stored.");
         }
 
         return NoContent();

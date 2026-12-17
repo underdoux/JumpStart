@@ -3,10 +3,10 @@
 > Read this file and inspect the source tree before continuing work in a new session. A feature counts as implemented only if its code and tests exist; documentation alone does not count. The rules for working in this repository are in [AGENTS.md](AGENTS.md).
 
 **Last updated:** 2026-12-18
-**Current phase:** Phase 8 (automatic processing) is complete once this branch merges. Phase 9 (dashboard) started at the owner's request on 2026-12-18. Phases 1–5 and 7 are done; Phase 6 is done except for the live checks listed under Known issues.
-**Being merged:** branch `claude/jumpstart-phase6-skpccx`: plans for films and episodes Jellyfin adds to a library (`ItemAdded`), off by default.
+**Current phase:** Phase 8 (automatic processing) is complete. Phase 9 (dashboard) started at the owner's request on 2026-12-18. Phases 1–5 and 7 are done; Phase 6 is done except for the live checks listed under Known issues.
+**Being merged:** branch `claude/jumpstart-phase6-skpccx`: the provider request limit (`MaxConcurrentProviderRequests`) now takes effect, and a rejected API key shows its reason without the parameter name.
 **Next task:** the other unfinished items under Known issues, at the owner's request on 2026-12-18 ("nothing deferred"), then the rest of Phase 9 (dashboard). See [Next actions](#next-actions).
-**Latest on `main`:** PR #17 (soak test with slow downloads and a restart).
+**Latest on `main`:** PR #18 (plans for films and episodes Jellyfin adds to a library).
 
 ## Project identity
 
@@ -66,6 +66,7 @@
 | Field priority policy (defaults from PROVIDER_ANALYSIS §4, per-field overrides), field merger (language, date sanity, de-duplication, provenance hashes) | `Aggregation/` | ✅ |
 | `MetadataAggregationEngine`: TMDB identity (ID → find → search), threshold, secondary adapters, ratings, provenance | `Aggregation/` | ✅ |
 | `ProviderHttpClient`: cache, health block, token bucket, retries with `Retry-After`, safe error messages, no URL logging | `Providers/Http/` | ✅ |
+| Limit on provider requests in flight across all providers (`MaxConcurrentProviderRequests`, default 4, read on every request; a retry's backoff leaves its slot) | `Providers/Http/ConcurrencyGate.cs`, `ProviderHttpClient.cs` | ✅ 4 gate tests and 1 client test; the client test fails without the limit |
 | `ArtworkDownloader` (HTTPS allow-list `image.tmdb.org`) | `Providers/Http/` | ✅ |
 | TMDB adapter (movies, series, seasons, episodes; v3 key or v4 token) | `Providers/Tmdb/` | ✅ synthetic fixtures; ✅ live 401 handling |
 | OMDb adapter (details by IMDb ID; IMDb, Rotten Tomatoes, Metacritic ratings; daily quota and invalid-key handling) | `Providers/Omdb/` | ✅ synthetic fixtures |
@@ -161,7 +162,7 @@ An inbox item, or a film Jellyfin added to a library, moves only when an adminis
 
 - `dotnet build JumpStart.slnx -c Release --no-restore`: succeeded, 0 warnings, 0 errors (Jellyfin 12.0.0).
 - `dotnet format JumpStart.slnx --verify-no-changes --no-restore`: clean.
-- `dotnet test JumpStart.slnx -c Release --no-build`: 418 passed, 0 failed, 0 skipped (Linux).
+- `dotnet test JumpStart.slnx -c Release --no-build`: 425 passed, 0 failed, 0 skipped (Linux).
 - Provider tests use **synthetic** fixtures written from the TMDB and OMDb API references (`tests/fixtures/providers/README.md`), not recorded responses. They will be compared with real responses during the live smoke test.
 - Live check on Jellyfin 12.4.0 built from the `v12.4` source tag (2026-12-18, no web client): the plugin loads, migrations 1–4 apply, `Health`, `Secrets`, `Providers` and the configuration page answer; without a token the API returns 401; a saved key shows only as set and appears in no log or configuration file; `Providers/{source}/Test` returns a plain message without a key and on a connection failure. TMDB and OMDb were not reachable from the build environment, so no live provider call and no live move were made. This check found the plan failure fixed under Fixed in the changelog, and that approving an item of a plan just made returned 404 because the plan was never stored (also fixed).
 - Live spikes on Jellyfin 12.4.0: S1–S6 passed for items with a shared provider ID. See [JELLYFIN_INTEGRATION.md §7](docs/JELLYFIN_INTEGRATION.md#7-phase-2-spike-verify-before-building-on-it). Inbox moves have not been tried on a live server.
@@ -178,7 +179,7 @@ Phase 2 correction: Dependabot ignores `Jellyfin.*` and `Microsoft.Data.Sqlite` 
 - Dashboard JavaScript has been checked only in jsdom against a mocked `ApiClient` (2026-12-18). It has not run in a real browser on a Jellyfin server, so Jellyfin's own `ApiClient`, styles and dialogs are unverified.
 - **A prepared plan is lost on restart.** Automatic mode keeps its inbox plan in memory. After a restart the Organize tab says so, and the next full scan plans the inbox again.
 - **Approved items stay in a prepared plan.** The Organize tab opens the plan as it was prepared; items moved since then fail with a plain message when approved again. Making a new plan shows the current inbox.
-- **Settings without effect.** These are stored and shown on the dashboard, but no code acts on them: `EnableAutomaticRenameMove` and `RequireApproval` (automatic mode never moves, ADR-015), `MaxConcurrentFileOperations`, `MaxConcurrentProviderRequests`, `PreserveExistingMetadata`. `CrossVolumeSourcePolicy = RemoveSourceAfterVerification` makes a cross-volume move fail instead of removing the source.
+- **Settings without effect.** These are stored and shown on the dashboard, but no code acts on them: `EnableAutomaticRenameMove` and `RequireApproval` (automatic mode never moves, ADR-015), `MaxConcurrentFileOperations`, `PreserveExistingMetadata`. `CrossVolumeSourcePolicy = RemoveSourceAfterVerification` makes a cross-volume move fail instead of removing the source.
 - **Inbox on another volume.** The verified copy leaves the original in the inbox (`KeepSource`), so the next plan lists it again as a collision. Harmless for manual use; automatic mode must handle it (see Next actions).
 - **A new library's first scan adds every film.** With "Plan new library items" on, adding a whole library to Jellyfin makes one large plan for it (at most 10,000 waiting items are kept). Nothing moves without approval.
 - **Anime in the inbox** goes to the TV or Movies root. The inbox never targets the Anime root.
@@ -186,7 +187,6 @@ Phase 2 correction: Dependabot ignores `Jellyfin.*` and `Microsoft.Data.Sqlite` 
 - **Preview before the first run.** FILE_OPERATION_SAFETY §3 requires a reviewed preview for a root before dry run can be turned off. No code enforces this.
 - **One unexplained test failure.** `RecoveryService_CrashAfterRollbackStepJournalCommitFinishesTheProvenRestore` failed once on 2026-12-18 in a full run and then passed in 29 further full runs. The error message was not captured, so the cause is unknown. If it fails again, save the output first. One thing to check: `TempDirectory.Dispose` calls `SqliteConnection.ClearAllPools()`, which affects every test running in parallel. On 2026-12-18 another full run (397 tests, while adding `InboxSoakTests`) had one failure whose name was not captured; the next 29 full runs passed. Save the whole test output of every run.
 - Credentials are stored unencrypted (file mode 0600 on Unix). Encryption with ASP.NET Core Data Protection is not implemented; it depends on whether the server registers it.
-- A rejected credential returns a message ending in `(Parameter 'value')`; cosmetic.
 - **Live smoke test with real TMDB and OMDb keys not done** (Phase 4 exit criterion). Needs the owner to enter their own keys on the dashboard; keys are never shared in chat.
 - **IMDb ratings file not yet downloaded for real.** The build environment cannot reach `datasets.imdbws.com`, so the import was tested with generated files only. Importing 1.6 million generated rows took about 2.4 seconds and the database grew to about 90 MB (two slots).
 - Not implemented yet: `metadata_history` table (Phase 9), runtime / episode / air-date matching signals (Phase 5 identification work), 30-day cache for ended series, cache purge when a provider is disabled, cache bypass on "Replace all metadata".
@@ -255,13 +255,14 @@ Can run at any time. Use a throwaway library with generated files.
 
 One PR each, in this order. A change to a safe default, or anything that deletes a source file, needs the owner's approval first.
 
-- `MaxConcurrentFileOperations` and `MaxConcurrentProviderRequests` (stored, no effect yet).
+- ~~`MaxConcurrentProviderRequests`~~ done: at most that many provider requests are in flight at once, across all providers.
+- `MaxConcurrentFileOperations` (stored, no effect yet). The executor moves one item at a time on purpose; ask the owner whether to keep that and drop the setting.
 - `PreserveExistingMetadata` (stored, no effect yet).
 - Preview before the first run (FILE_OPERATION_SAFETY §3).
 - Restore watch data for executions and rollbacks interrupted by a crash.
 - Provider cache: 30-day lifetime for ended series, purge when a provider is disabled, bypass on "Replace all metadata".
 - Runtime, episode and air-date matching signals.
-- The `(Parameter 'value')` ending on a rejected credential.
+- ~~The `(Parameter 'value')` ending on a rejected credential~~ done: the dashboard now shows only the plain reason.
 - Ask the owner about `CrossVolumeSourcePolicy = RemoveSourceAfterVerification` (deletes a source) and credential encryption before building them.
 
 ### 5. Later
