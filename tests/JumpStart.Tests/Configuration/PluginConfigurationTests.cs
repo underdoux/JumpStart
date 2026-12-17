@@ -17,6 +17,7 @@ public class PluginConfigurationTests
 
         Assert.True(config.EnableManualOrganization);
         Assert.False(config.EnableAutomaticOrganization);
+        Assert.False(config.EnableLibraryItemPlanning);
         Assert.False(config.EnableAutomaticRenameMove);
         Assert.True(config.DryRun);
         Assert.True(config.RequireApproval);

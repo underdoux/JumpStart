@@ -8,6 +8,7 @@ using JumpStart.Core.Enums;
 using JumpStart.Core.Interfaces;
 using JumpStart.FileOperations;
 using JumpStart.Health;
+using JumpStart.Jellyfin;
 using JumpStart.MediaOrganizer.Automation;
 using JumpStart.MediaOrganizer.Planning;
 using JumpStart.Providers.Http;
@@ -72,6 +73,9 @@ public class ServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<InboxPipeline>();
         serviceCollection.AddHostedService<InboxWatcherService>();
         serviceCollection.AddSingleton<PlanRegistry>();
+        serviceCollection.AddSingleton<LibraryReviewService>();
+        serviceCollection.AddHostedService(services => services.GetRequiredService<LibraryReviewService>());
+        serviceCollection.AddHostedService<LibraryItemAddedListener>();
         serviceCollection.AddSingleton<IOperationJournal, SqliteOperationJournal>();
         serviceCollection.AddSingleton<IFileOperationGateway, PhysicalFileOperationGateway>();
         serviceCollection.AddSingleton<IFileLibrarySynchronizer, JellyfinFileLibrarySynchronizer>();

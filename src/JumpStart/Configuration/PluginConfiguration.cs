@@ -29,6 +29,12 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Gets or sets a value indicating whether new media is detected and planned automatically.</summary>
     public bool EnableAutomaticOrganization { get; set; }
 
+    /// <summary>
+    /// Gets or sets a value indicating whether films and episodes that Jellyfin adds to the Movies, TV or Anime root are
+    /// planned for approval. Off by default. Like the inbox, this only prepares a plan; nothing moves without approval.
+    /// </summary>
+    public bool EnableLibraryItemPlanning { get; set; }
+
     /// <summary>Gets or sets a value indicating whether approved automatic plans may rename and move files without a person.</summary>
     public bool EnableAutomaticRenameMove { get; set; }
 

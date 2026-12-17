@@ -33,6 +33,7 @@ public class OrganizationController : ControllerBase
     private readonly IPluginConfigurationAccessor _configuration;
     private readonly PlanRegistry _plans;
     private readonly InboxReviewService? _review;
+    private readonly LibraryReviewService? _libraryReview;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="OrganizationController"/> class.
@@ -42,9 +43,11 @@ public class OrganizationController : ControllerBase
     /// <param name="configuration">Configuration accessor.</param>
     /// <param name="plans">The registry that keeps each generated plan until a person approves its items.</param>
     /// <param name="review">The automatic-mode service that prepares inbox plans for approval.</param>
-    public OrganizationController(OrganizationPlanner planner, SafeFileOperationService operations, IPluginConfigurationAccessor configuration, PlanRegistry plans, InboxReviewService? review = null)
+    /// <param name="libraryReview">The service that prepares plans for items Jellyfin added to a library root.</param>
+    public OrganizationController(OrganizationPlanner planner, SafeFileOperationService operations, IPluginConfigurationAccessor configuration, PlanRegistry plans, InboxReviewService? review = null, LibraryReviewService? libraryReview = null)
     {
         _review = review;
+        _libraryReview = libraryReview;
         _planner = planner;
         _operations = operations;
         _configuration = configuration;
@@ -123,6 +126,40 @@ public class OrganizationController : ControllerBase
             ReviewCount = latest?.ReviewCount ?? 0,
             BlockedCount = latest?.BlockedCount ?? 0,
             LastError = _review.LastError,
+        };
+    }
+
+    /// <summary>
+    /// Returns the plans prepared for films and episodes Jellyfin added to the Movies, TV or Anime root. Nothing in
+    /// them moves until a person approves it.
+    /// </summary>
+    /// <returns>The library review state.</returns>
+    [HttpGet("Organization/Library/Review")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public ActionResult<LibraryReviewResponse> GetLibraryReview()
+    {
+        var enabled = _configuration.Current.EnableLibraryItemPlanning;
+        if (_libraryReview is null)
+        {
+            return new LibraryReviewResponse { Enabled = enabled };
+        }
+
+        return new LibraryReviewResponse
+        {
+            Enabled = enabled,
+            WaitingItems = _libraryReview.WaitingCount,
+            LastError = _libraryReview.LastError,
+            Plans = [.. _libraryReview.GetLatest().Select(state => new LibraryReviewPlan
+            {
+                RootKind = state.RootKind,
+                PlanId = state.PlanId,
+                PlanAvailable = _plans.Get(state.PlanId) is not null,
+                PreparedAt = state.PreparedAt,
+                NewItems = state.NewItems,
+                ReadyCount = state.ReadyCount,
+                ReviewCount = state.ReviewCount,
+                BlockedCount = state.BlockedCount,
+            })],
         };
     }
 

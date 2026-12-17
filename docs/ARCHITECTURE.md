@@ -74,6 +74,7 @@ Organizer filesystem changes are orchestrated by `SafeFileOperationService`, wit
 | `LibrarySynchronizationRecoveryService` | Retry `SyncPending` operations in the background after startup | `OperationRecoveryService` |
 | `InboxWatcherService` | Inbox watching (watcher plus a 10-minute scan) while automatic organization is on; queues paths and re-checks them until stable | `InboxWorkChannel`, `InboxPipeline`, `FileStabilityMonitor`, `IStableFileHandler` (`InboxReviewService`) |
 | `InboxReviewService` | Approval gate of automatic mode (ADR-015): collects finished downloads, and once the inbox has been quiet for 30 s prepares one inbox plan and keeps it in `PlanRegistry` for the Organize tab. Retries a failed plan after 10 minutes. The scheduled task "Plan the inbox" (`InboxPlanTask`, no default schedule) prepares one on demand. Has no way to move a file | `OrganizationPlanner`, `PlanRegistry`, `IFileProbe` |
+| `LibraryItemAddedListener` / `LibraryReviewService` | In-library model, off by default (`EnableLibraryItemPlanning`): the listener subscribes to `ILibraryManager.ItemAdded` and never throws; the service keeps added films and episodes under a Movies, TV or Anime root and, once none has arrived for 60 s, prepares one plan per root for only those files (`PlanConfiguredRootItemsAsync`) and keeps it in `PlanRegistry`. A plan with nothing to do does not replace one that still waits. Has no way to move a file | `ILibraryManager`, `OrganizationPlanner`, `PlanRegistry` |
 | `FileStabilityMonitor` | Decides whether an inbox file has finished arriving (signals 1–5 below); reads only, never changes a file | `IFileProbe` (`FileSystemFileProbe`), `TimeProvider`, configuration |
 | `JobQueue<T>` *(planned)* | Bounded channels, per-key locks, retry | `System.Threading.Channels`, Polly |
 | `ProviderHealthMonitor` | Last success/error, quota state | Adapters |
@@ -195,7 +196,7 @@ A file is **never** classified as a movie merely because it is a video.
                 LibrarySynchronizer ─► journal Completed
 ```
 
-*(Both branches exist. Plans are held in memory by `PlanRegistry`, not stored, and are lost on restart. The automatic branch ends at the plan: `InboxReviewService` prepares it after finished downloads, and the Organize tab shows it with a "Show this plan" button.)*
+*(Both branches exist. Plans are held in memory by `PlanRegistry`, not stored, and are lost on restart. The automatic branch ends at the plan: `InboxReviewService` prepares it after finished downloads, `LibraryReviewService` after Jellyfin adds a film to a library root (off by default), and the Organize tab shows each with a button that opens it.)*
 
 Manual and automatic modes differ only in who makes the plan. A person always passes the approval gate, and there is no second code path.
 
@@ -204,7 +205,7 @@ Manual and automatic modes differ only in who makes the plan. A person always pa
 ### Automatic mode details
 
 - **Inbox model (recommended):** the user configures inbox folders outside the libraries. Files are organized into the library roots, so Jellyfin sees them only at their final path. Moving from the inbox into a library root is implemented (ADR-014, [FILE_ORGANIZATION.md §1](FILE_ORGANIZATION.md#inbox-routing)); watching the inbox is planned.
-- **In-library model:** `ItemAdded` events for items under library roots enqueue an organize job for that item.
+- **In-library model:** with `EnableLibraryItemPlanning` on (off by default), `LibraryItemAddedListener` passes each film or episode Jellyfin adds under a Movies, TV or Anime root to `LibraryReviewService`. Once no item has arrived for 60 s it prepares one plan per root that covers only the added files and keeps it for the Organize tab. Like the inbox model it only plans; every move waits for approval (ADR-015).
 - **File stability** (all must pass before planning):
   1. size and mtime unchanged across N consecutive checks (default 3 checks, 20 s apart);
   2. settle delay since last change (default 60 s);
