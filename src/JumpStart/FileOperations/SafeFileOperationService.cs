@@ -31,8 +31,9 @@ public sealed class SafeFileOperationService : IDisposable
     /// <param name="journal">The durable operation journal.</param>
     /// <param name="configuration">The current plugin settings.</param>
     /// <param name="librarySynchronizer">The Jellyfin library notification and rediscovery service.</param>
-    public SafeFileOperationService(IOperationJournal journal, IPluginConfigurationAccessor configuration, IFileLibrarySynchronizer librarySynchronizer)
-        : this(journal, configuration, new PhysicalFileOperationGateway(), librarySynchronizer)
+    /// <param name="planRegistry">The registry shared with the API, which holds the plans people approve items from.</param>
+    public SafeFileOperationService(IOperationJournal journal, IPluginConfigurationAccessor configuration, IFileLibrarySynchronizer librarySynchronizer, PlanRegistry planRegistry)
+        : this(journal, configuration, new PhysicalFileOperationGateway(), librarySynchronizer, planRegistry)
     {
     }
 

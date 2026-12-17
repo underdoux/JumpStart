@@ -8,6 +8,7 @@ using JumpStart.Aggregation;
 using JumpStart.Api;
 using JumpStart.Configuration;
 using JumpStart.Core.Enums;
+using JumpStart.Core.Interfaces;
 using JumpStart.Core.Models;
 using JumpStart.FileOperations;
 using JumpStart.MediaOrganizer.Planning;
@@ -15,6 +16,7 @@ using JumpStart.Storage;
 using JumpStart.Tests.TestSupport;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -35,7 +37,7 @@ public sealed class OrganizationControllerTests : IDisposable
         _database.InitializeAsync(CancellationToken.None).GetAwaiter().GetResult();
         _journal = new SqliteOperationJournal(_database, TimeProvider.System);
         _operations = new SafeFileOperationService(_journal, new FixedConfiguration(new PluginConfiguration { MoviesRootPath = Root, DryRun = false }), new NoOpFileOperationGateway(), planRegistry: _plans);
-        _controller = new OrganizationController(new NeverPlanner(), _operations, new FixedConfiguration(new PluginConfiguration { MoviesRootPath = Root, DryRun = false }));
+        _controller = new OrganizationController(new NeverPlanner(), _operations, new FixedConfiguration(new PluginConfiguration { MoviesRootPath = Root, DryRun = false }), _plans);
     }
 
     private string Root => _temp.Combine("movies");
@@ -88,6 +90,33 @@ public sealed class OrganizationControllerTests : IDisposable
         Assert.True(File.Exists(item.DestinationPath));
     }
 
+    [Fact]
+    public async Task PlanThenExecute_WiredLikeTheServer_FindsTheGeneratedPlan()
+    {
+        // Built through dependency injection with the public constructors, as Jellyfin builds them, so the
+        // controller and the executor must share one plan registry for an approval to reach the plan.
+        var plan = CreatePlan();
+        var settings = new FixedConfiguration(new PluginConfiguration { MoviesRootPath = Root, DryRun = false });
+        var services = new ServiceCollection();
+        services.AddSingleton<IOperationJournal>(_journal);
+        services.AddSingleton<IPluginConfigurationAccessor>(settings);
+        services.AddSingleton<IFileLibrarySynchronizer, NoOpFileLibrarySynchronizer>();
+        services.AddSingleton<PlanRegistry>();
+        services.AddSingleton<SafeFileOperationService>();
+        services.AddSingleton<OrganizationPlanner>(new FixedPlanner(plan));
+        services.AddTransient<OrganizationController>();
+        using var provider = services.BuildServiceProvider();
+        var controller = provider.GetRequiredService<OrganizationController>();
+
+        var planned = await controller.PlanRoot("Movies", CancellationToken.None);
+        var response = Assert.IsType<OrganizationPlanResponse>(planned.Value);
+        var result = await controller.ExecuteItem(response.Id, plan.Items[0].SourcePath, approved: true, CancellationToken.None);
+
+        var value = Assert.IsType<OperationExecutionResult>(result.Value);
+        Assert.Equal(OperationState.Completed, value.State);
+        Assert.True(File.Exists(plan.Items[0].DestinationPath));
+    }
+
     private OrganizationPlan CreatePlan()
     {
         var source = Path.Combine(Root, "inbox", "Arrival_final.mkv");
@@ -133,6 +162,21 @@ public sealed class OrganizationControllerTests : IDisposable
 
         public override Task<OrganizationPlan> PlanConfiguredRootAsync(OrganizerRootKind rootKind, CancellationToken cancellationToken)
             => throw new NotSupportedException("Not exercised in these tests.");
+    }
+
+    /// <summary>A planner that returns one prepared plan.</summary>
+    private sealed class FixedPlanner : OrganizationPlanner
+    {
+        private readonly OrganizationPlan _plan;
+
+        public FixedPlanner(OrganizationPlan plan)
+            : base(new ThrowingEnricher(), new FixedConfiguration(new PluginConfiguration()))
+        {
+            _plan = plan;
+        }
+
+        public override Task<OrganizationPlan> PlanConfiguredRootAsync(OrganizerRootKind rootKind, CancellationToken cancellationToken)
+            => Task.FromResult(_plan);
     }
 
     private sealed class ThrowingEnricher : IMetadataEnricher

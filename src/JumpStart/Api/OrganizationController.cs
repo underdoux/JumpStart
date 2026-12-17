@@ -30,6 +30,7 @@ public class OrganizationController : ControllerBase
     private readonly OrganizationPlanner _planner;
     private readonly SafeFileOperationService _operations;
     private readonly IPluginConfigurationAccessor _configuration;
+    private readonly PlanRegistry _plans;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="OrganizationController"/> class.
@@ -37,11 +38,13 @@ public class OrganizationController : ControllerBase
     /// <param name="planner">The read-only planner.</param>
     /// <param name="operations">The safe file operation service.</param>
     /// <param name="configuration">Configuration accessor.</param>
-    public OrganizationController(OrganizationPlanner planner, SafeFileOperationService operations, IPluginConfigurationAccessor configuration)
+    /// <param name="plans">The registry that keeps each generated plan until a person approves its items.</param>
+    public OrganizationController(OrganizationPlanner planner, SafeFileOperationService operations, IPluginConfigurationAccessor configuration, PlanRegistry plans)
     {
         _planner = planner;
         _operations = operations;
         _configuration = configuration;
+        _plans = plans ?? throw new ArgumentNullException(nameof(plans));
     }
 
     /// <summary>
@@ -64,6 +67,9 @@ public class OrganizationController : ControllerBase
         try
         {
             var plan = await _planner.PlanConfiguredRootAsync(kind, cancellationToken).ConfigureAwait(false);
+
+            // Keep the plan so that Execute can find the items a person approves from it.
+            _plans.Store(plan);
             return ToResponse(plan);
         }
         catch (InvalidOperationException ex)
