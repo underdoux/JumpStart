@@ -6,24 +6,24 @@
 
 1. **User-supplied credentials only.** Jump Start ships no API keys. Shared keys in an open-source repository leak, and several providers license keys per project or per user.
 2. **Official APIs or official datasets only.** No HTML scraping in 1.0. If a scraper is ever added, it is an isolated, disabled-by-default adapter with its own legal review.
-3. **Attribution.** Required attributions (TMDB logo and notice, TVDB link, and so on) appear on the dashboard's _About & Credits_ page (Phase 9). Until then, the dashboard's Providers section shows the TMDB notice and the OMDb license as text.
+3. **Attribution.** Required attributions (TMDB logo and notice, TVDB link, and so on) appear on the dashboard's *About & Credits* page (Phase 9). Until then, the dashboard's Providers section shows the TMDB notice and the OMDb license as text.
 4. **Respect limits.** Per-provider token-bucket rate limiter, `Retry-After` honored, exponential backoff with jitter, response cache.
 5. **Non-commercial.** Jump Start is a free, non-commercial open-source plugin. Several sources below are licensed only for that use. The README states that users are responsible for complying with each provider's terms in their own deployment.
 
 ## 2. Comparison matrix
 
-| Provider                     | Access             | Auth                                                                 | Published limit                                               | License / terms (summary)                                                                         | Movies      | Series / episodes                        | Anime   | Ratings                                                | Artwork                              | IDs                     | Phase                            |
-| ---------------------------- | ------------------ | -------------------------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ----------- | ---------------------------------------- | ------- | ------------------------------------------------------ | ------------------------------------ | ----------------------- | -------------------------------- |
-| **TMDB**                     | REST v3            | API key or v4 read token (user's)                                    | Not fixed; legacy 40 req/10 s was retired, 429 on abuse       | Free for non-commercial use with attribution; commercial needs a contract                         | ✅ full     | ✅ full                                  | partial | TMDB vote avg + count                                  | ✅ posters, backdrops, logos, stills | IMDb, TVDB, Wikidata    | **4**                            |
-| **OMDb**                     | REST               | API key (user's)                                                     | Free key 1,000 req/day; Patreon keys higher                   | CC BY-NC 4.0 data (confirmed on omdbapi.com, 2026-12-07)                                          | ✅          | ✅ basic                                 | ❌      | **IMDb rating + votes, Rotten Tomatoes %, Metacritic** | poster (Patreon)                     | IMDb                    | **4**                            |
-| **IMDb datasets**            | Daily TSV download | None                                                                 | n/a (bulk)                                                    | Personal and non-commercial use; no republishing; IMDb may withdraw permission                    | basic       | basic                                    | ❌      | **IMDb rating + votes** (`title.ratings.tsv.gz`)       | ❌                                   | IMDb                    | **4 (optional)**                 |
-| **TVDB v4**                  | REST               | Project key + **user subscriber PIN**, or negotiated project license | Not published                                                 | Per-project keys; users of open-source apps typically need a $12/yr subscription PIN; attribution | partial     | ✅ best numbering (aired, DVD, absolute) | partial | community                                              | ✅                                   | IMDb, TMDB              | **10**                           |
-| **Trakt**                    | REST               | Client ID (user's own app)                                           | 500 GET / 5 min per bucket (Standard apps); read live headers | API terms; new apps require GitHub-verified developer account (deadline 2027-01-01)               | ✅          | ✅                                       | partial | Trakt rating + votes, watchers                         | ❌                                   | IMDb, TMDB, TVDB, Trakt | **10**                           |
-| **AniList**                  | GraphQL            | None for public reads                                                | 90 req/min nominal, **currently degraded to 30**              | API terms; no key for read-only                                                                   | anime films | ✅ anime                                 | ✅ best | AniList mean score                                     | covers, banners                      | AniList, MAL            | **10** (earlier if anime demand) |
-| **Fanart.tv**                | REST               | Project key + optional personal key (user's)                         | Not published                                                 | Attribution                                                                                       | ✅ art      | ✅ art                                   | partial | ❌                                                     | ✅ logos, clear art, banners, disc   | TMDB/TVDB keyed         | **10**                           |
-| **MyAnimeList**              | REST v2            | Client ID (user's)                                                   | Not published                                                 | MAL API license agreement                                                                         | ❌          | anime                                    | ✅      | MAL score                                              | covers                               | MAL                     | Evaluate (P2)                    |
-| **Wikidata**                 | SPARQL / REST      | None                                                                 | Fair-use query limits                                         | CC0 data                                                                                          | IDs         | IDs                                      | IDs     | ❌                                                     | ❌                                   | ✅ cross-ID mapping     | Evaluate (P2)                    |
-| Rotten Tomatoes / Metacritic | —                  | —                                                                    | —                                                             | No authorized public API                                                                          | —           | —                                        | —       | via OMDb only                                          | —                                    | —                       | via OMDb                         |
+| Provider | Access | Auth | Published limit | License / terms (summary) | Movies | Series / episodes | Anime | Ratings | Artwork | IDs | Phase |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| **TMDB** | REST v3 | API key or v4 read token (user's) | Not fixed; legacy 40 req/10 s was retired, 429 on abuse | Free for non-commercial use with attribution; commercial needs a contract | ✅ full | ✅ full | partial | TMDB vote avg + count | ✅ posters, backdrops, logos, stills | IMDb, TVDB, Wikidata | **4** |
+| **OMDb** | REST | API key (user's) | Free key 1,000 req/day; Patreon keys higher | CC BY-NC 4.0 data (confirmed on omdbapi.com, 2026-12-07) | ✅ | ✅ basic | ❌ | **IMDb rating + votes, Rotten Tomatoes %, Metacritic** | poster (Patreon) | IMDb | **4** |
+| **IMDb datasets** | Daily TSV download | None | n/a (bulk) | Personal and non-commercial use; no republishing; IMDb may withdraw permission | basic | basic | ❌ | **IMDb rating + votes** (`title.ratings.tsv.gz`) | ❌ | IMDb | **4 (optional)** |
+| **TVDB v4** | REST | Project key + **user subscriber PIN**, or negotiated project license | Not published | Per-project keys; users of open-source apps typically need a $12/yr subscription PIN; attribution | partial | ✅ best numbering (aired, DVD, absolute) | partial | community | ✅ | IMDb, TMDB | **10** |
+| **Trakt** | REST | Client ID (user's own app) | 500 GET / 5 min per bucket (Standard apps); read live headers | API terms; new apps require GitHub-verified developer account (deadline 2027-01-01) | ✅ | ✅ | partial | Trakt rating + votes, watchers | ❌ | IMDb, TMDB, TVDB, Trakt | **10** |
+| **AniList** | GraphQL | None for public reads | 90 req/min nominal, **currently degraded to 30** | API terms; no key for read-only | anime films | ✅ anime | ✅ best | AniList mean score | covers, banners | AniList, MAL | **10** (earlier if anime demand) |
+| **Fanart.tv** | REST | Project key + optional personal key (user's) | Not published | Attribution | ✅ art | ✅ art | partial | ❌ | ✅ logos, clear art, banners, disc | TMDB/TVDB keyed | **10** |
+| **MyAnimeList** | REST v2 | Client ID (user's) | Not published | MAL API license agreement | ❌ | anime | ✅ | MAL score | covers | MAL | Evaluate (P2) |
+| **Wikidata** | SPARQL / REST | None | Fair-use query limits | CC0 data | IDs | IDs | IDs | ❌ | ❌ | ✅ cross-ID mapping | Evaluate (P2) |
+| Rotten Tomatoes / Metacritic | — | — | — | No authorized public API | — | — | — | via OMDb only | — | — | via OMDb |
 
 ### Key conclusions
 
@@ -67,35 +67,33 @@ public interface IRatingSourceAdapter
 
 ## 4. Default field priorities (user-editable)
 
-| Field                              | Default order                     |
-| ---------------------------------- | --------------------------------- |
-| Movie title, original title        | TMDB → OMDb                       |
-| Series title                       | TMDB → TVDB                       |
-| Overview, tagline                  | TMDB → TVDB → OMDb                |
-| Release / first-air date           | TMDB → TVDB → OMDb                |
-| Genres, studios, countries         | TMDB → TVDB                       |
-| Cast and crew                      | TMDB → TVDB                       |
-| Poster, backdrop                   | TMDB → Fanart.tv                  |
-| Logo, clear art, banner            | Fanart.tv → TMDB                  |
-| Episode title, numbering, air date | TVDB → TMDB                       |
-| Anime titles, synopsis, numbering  | AniList → TMDB                    |
-| Official rating (certification)    | TMDB (in metadata country) → OMDb |
-| IMDb rating                        | IMDb dataset → OMDb               |
-| TMDB rating                        | TMDB                              |
-| Trakt rating                       | Trakt                             |
+| Field | Default order |
+|---|---|
+| Movie title, original title | TMDB → OMDb |
+| Series title | TMDB → TVDB |
+| Overview, tagline | TMDB → TVDB → OMDb |
+| Release / first-air date | TMDB → TVDB → OMDb |
+| Genres, studios, countries | TMDB → TVDB |
+| Cast and crew | TMDB → TVDB |
+| Poster, backdrop | TMDB → Fanart.tv |
+| Logo, clear art, banner | Fanart.tv → TMDB |
+| Episode title, numbering, air date | TVDB → TMDB |
+| Anime titles, synopsis, numbering | AniList → TMDB |
+| Official rating (certification) | TMDB (in metadata country) → OMDb |
+| IMDb rating | IMDb dataset → OMDb |
+| TMDB rating | TMDB |
+| Trakt rating | Trakt |
 
 ## 5. Unified Score
 
 ### Inputs
-
-For each provider _i_ that has a rating for the item:
+For each provider *i* that has a rating for the item:
 
 - `r_i` raw score with maximum `max_i`; normalized `s_i = 10 · r_i / max_i` (Rotten Tomatoes 87% → 8.7; Metacritic 74 → 7.4).
 - `v_i` vote count (if the provider reports none, as for critic aggregates, the Bayesian step is skipped for it).
 - `w_i` user weight (defaults: IMDb 0.40, TMDB 0.35, Trakt 0.25; others 0).
 
 ### Bayesian adjustment per provider
-
 Low-vote ratings are pulled toward a prior so 9.8 from 12 votes does not outrank 8.5 from 250,000:
 
 ```
@@ -118,14 +116,14 @@ Unified = Σ (w_i · adj_i) / Σ w_i      over providers that HAVE a rating
 
 ## 6. Caching and retention
 
-| Data                 | Default TTL                                         | Notes                                                             |
-| -------------------- | --------------------------------------------------- | ----------------------------------------------------------------- |
-| Movie/series details | 7 days                                              | Invalidated by manual refresh                                     |
-| Episode details      | 3 days for airing seasons, 30 days for ended series |                                                                   |
-| Ratings              | 24 hours                                            |                                                                   |
-| Search results       | 24 hours                                            | Keyed by normalized query                                         |
-| Artwork URLs         | 30 days                                             | Images themselves are saved by Jellyfin, not cached by Jump Start |
-| IMDb dataset         | Re-downloaded at most daily                         | Stored as a compact SQLite table (tconst → rating, votes)         |
+| Data | Default TTL | Notes |
+|---|---|---|
+| Movie/series details | 7 days | Invalidated by manual refresh |
+| Episode details | 3 days for airing seasons, 30 days for ended series | |
+| Ratings | 24 hours | |
+| Search results | 24 hours | Keyed by normalized query |
+| Artwork URLs | 30 days | Images themselves are saved by Jellyfin, not cached by Jump Start |
+| IMDb dataset | Re-downloaded at most daily | Stored as a compact SQLite table (tconst → rating, votes) |
 
 Cache entries are deleted when a provider is disabled. Size cap (default 200 MB) with least-recently-used eviction.
 

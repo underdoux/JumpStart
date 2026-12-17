@@ -12,13 +12,13 @@ Covers branding direction, repository and CI/CD strategy, the release pipeline a
 
 **Palette**
 
-| Role         | Name          | Hex       |
-| ------------ | ------------- | --------- |
-| Primary dark | Deep Navy     | `#0B1B33` |
-| Primary      | Electric Blue | `#1E6BFF` |
-| Accent       | Cyan          | `#22D3EE` |
-| Light        | White         | `#FFFFFF` |
-| Neutral      | Slate Gray    | `#8A94A6` |
+| Role | Name | Hex |
+|---|---|---|
+| Primary dark | Deep Navy | `#0B1B33` |
+| Primary | Electric Blue | `#1E6BFF` |
+| Accent | Cyan | `#22D3EE` |
+| Light | White | `#FFFFFF` |
+| Neutral | Slate Gray | `#8A94A6` |
 
 Contrast targets: Electric Blue on Deep Navy and White on Electric Blue must both meet WCAG AA for large text. Measured in Phase 3: 3.78 and 4.56, both met.
 
@@ -32,13 +32,13 @@ Contrast targets: Electric Blue on Deep Navy and White on Electric Blue must bot
 
 ## 2. Repository strategy
 
-| Item                                               | Decision                                                                                                                                   |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Default branch                                     | `main` (local repository already initialized on `main`)                                                                                    |
-| Work branches                                      | `feature/<topic>`, `fix/<topic>` → pull request into `main`                                                                                |
-| Commits                                            | Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, `test:`, `ci:`, `refactor:`)                                                     |
-| Releases                                           | Annotated tags `vX.Y.Z` on commits reachable from `main`                                                                                   |
-| Remote                                             | https://github.com/underdoux/JumpStart                                                                                                     |
+| Item | Decision |
+|---|---|
+| Default branch | `main` (local repository already initialized on `main`) |
+| Work branches | `feature/<topic>`, `fix/<topic>` → pull request into `main` |
+| Commits | Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, `test:`, `ci:`, `refactor:`) |
+| Releases | Annotated tags `vX.Y.Z` on commits reachable from `main` |
+| Remote | https://github.com/underdoux/JumpStart |
 | Branch protection (recommended once remote exists) | Require PR + passing CI on `main`; block force pushes and deletion; allow admins to bypass in emergencies so the owner is never locked out |
 
 ### `.github/` contents (Phase 2 creates CI; Phase 11 completes the rest)
@@ -64,7 +64,7 @@ Contrast targets: Electric Blue on Deep Navy and White on Electric Blue must bot
 Implemented in [`.github/dependabot.yml`](../.github/dependabot.yml).
 
 - **NuGet**, weekly. Minor and patch updates are grouped into one PR. Major updates are not in a group, so each one arrives as its own PR for individual review.
-- **Ignored on purpose:** `Jellyfin.*` and `Microsoft.Data.Sqlite`. These are compile-only references to assemblies the Jellyfin **server** provides. Jump Start compiles against the **minimum** supported server (12.0.0, which ships Microsoft.Data.Sqlite 10.0.11). Bumping them would silently raise the minimum supported Jellyfin version, which is a release decision, not a routine update. _(Correction to the Phase 1 draft, which proposed a Dependabot group for Jellyfin packages.)_
+- **Ignored on purpose:** `Jellyfin.*` and `Microsoft.Data.Sqlite`. These are compile-only references to assemblies the Jellyfin **server** provides. Jump Start compiles against the **minimum** supported server (12.0.0, which ships Microsoft.Data.Sqlite 10.0.11). Bumping them would silently raise the minimum supported Jellyfin version, which is a release decision, not a routine update. *(Correction to the Phase 1 draft, which proposed a Dependabot group for Jellyfin packages.)*
 - Instead, the CI job **"Compatibility with latest Jellyfin 12.x"** looks up the newest stable 12.x on NuGet on every run and builds and tests against it, so upcoming breaks show up early.
 - **GitHub Actions**, weekly, grouped. Actions are pinned to commit SHAs with the version in a comment; Dependabot updates both.
 - Updates run the full CI. No auto-merge is configured.
@@ -73,14 +73,14 @@ Implemented in [`.github/dependabot.yml`](../.github/dependabot.yml).
 
 ### `ci.yml`
 
-| Aspect            | Setting                                                                                                                                                                                                                                                                                  |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Triggers          | `push` to `main`, `pull_request` to `main`, path filters for `src/**`, `tests/**`, build files, workflows                                                                                                                                                                                |
-| Permissions       | `contents: read` only                                                                                                                                                                                                                                                                    |
-| Runner            | `ubuntu-latest`; a second job on `windows-latest` for path and sanitization tests                                                                                                                                                                                                        |
-| Steps             | checkout → `actions/setup-dotnet` (10.0.x, from `global.json`) → restore (locked mode) → validate versions (`scripts/check-versions`) → build Release with `TreatWarningsAsErrors` and nullable enabled → test with TRX + coverage → upload test results and the plugin DLL as artifacts |
-| Compatibility job | Rebuilds against the newest `Jellyfin.*` 12.x to flag upcoming ABI breaks (non-blocking warning until 1.0, blocking after)                                                                                                                                                               |
-| Forks             | No secrets are used by CI; fork PRs run unchanged and safely                                                                                                                                                                                                                             |
+| Aspect | Setting |
+|---|---|
+| Triggers | `push` to `main`, `pull_request` to `main`, path filters for `src/**`, `tests/**`, build files, workflows |
+| Permissions | `contents: read` only |
+| Runner | `ubuntu-latest`; a second job on `windows-latest` for path and sanitization tests |
+| Steps | checkout → `actions/setup-dotnet` (10.0.x, from `global.json`) → restore (locked mode) → validate versions (`scripts/check-versions`) → build Release with `TreatWarningsAsErrors` and nullable enabled → test with TRX + coverage → upload test results and the plugin DLL as artifacts |
+| Compatibility job | Rebuilds against the newest `Jellyfin.*` 12.x to flag upcoming ABI breaks (non-blocking warning until 1.0, blocking after) |
+| Forks | No secrets are used by CI; fork PRs run unchanged and safely |
 
 ### `code-quality.yml`
 
@@ -125,20 +125,20 @@ Publishing a public release always requires the owner's explicit go-ahead.
 
 ## 6. Roadmap
 
-| Phase                                                                                               | Scope                                                                                                                                                                                                                               | Exit criteria                                                                               |
-| --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| **1. Research & architecture** ✅                                                                   | This document set                                                                                                                                                                                                                   | Docs reviewed by owner                                                                      |
-| **2. Foundation** ✅ (S5–S6 moved to Phase 6)                                                       | Solution, `Directory.Build.props`, analyzers, `Plugin` with GUID, configuration model + minimal config page, DI registrator, logging, SQLite store + migrations, core models/interfaces, architecture tests, `ci.yml`, spikes S1–S6 | Builds with zero warnings; tests green; plugin loads on Jellyfin 12 (requires a dev server) |
-| **3. Branding** ✅                                                                                  | All assets, `BRAND_GUIDELINES.md`, README header                                                                                                                                                                                    | Every asset rendered and checked on light/dark                                              |
-| **4. Metadata engine** ✅ (live smoke test with real keys pending; IMDb dataset import deferred)    | TMDB + OMDb adapters, optional IMDb dataset import, matching engine, aggregation + provenance, rating store + native rating fields, Movie/Series/Season/Episode providers                                                           | Recorded-fixture tests; live smoke test with owner's keys                                   |
-| **5. Organizer foundation** ✅                                                                      | Scanner, classification, template engine, sanitizer, planner, collision detector (all read-only)                                                                                                                                    | Corpus tests; hostile-input tests                                                           |
-| **6. Safe Rename + Move** ✅ (live repeat of the watched-state check pending)                       | `SafeFileOperationService`, journal, rollback, recovery, cross-volume protocol, library sync                                                                                                                                        | Full fault-injection suite green                                                            |
-| **7. Sidecars** ✅                                                                                  | Detection, association, renaming, NFO/artwork/chapter handling                                                                                                                                                                      | Sidecar matrix tests                                                                        |
-| **8. Automatic processing** 🟡 (inbox-to-library moves built; automatic pipeline next)              | Inbox watcher, stability monitor, `ItemAdded`, queues, scheduled tasks                                                                                                                                                              | Soak test with simulated slow downloads                                                     |
-| **9. Dashboard** 🟡 (Organize and History tabs built; accessibility pass and live walkthrough open) | All sections from the brief, admin API, confirmation flows, accessibility pass                                                                                                                                                      | Manual walkthrough + keyboard-only check                                                    |
-| **10. Advanced**                                                                                    | TVDB, Trakt, AniList, Fanart.tv, IMDb dataset import (deferred from Phase 4), quality score, duplicates, artwork management (the Unified Score calculator was built early, in Phase 4)                                              | Per-feature tests                                                                           |
-| **11. GitHub automation**                                                                           | Remaining workflows, Dependabot, templates, community docs, Pages manifest                                                                                                                                                          | Workflows validated by `actionlint` and a dry-run tag on a fork or test tag                 |
-| **12. QA & release**                                                                                | Integration tests on Jellyfin 12 (sync, duplicates, watched state), security and performance review, docs review                                                                                                                    | All §48 acceptance criteria evaluated; owner approves `v1.0.0`                              |
+| Phase | Scope | Exit criteria |
+|---|---|---|
+| **1. Research & architecture** ✅ | This document set | Docs reviewed by owner |
+| **2. Foundation** ✅ (S5–S6 moved to Phase 6) | Solution, `Directory.Build.props`, analyzers, `Plugin` with GUID, configuration model + minimal config page, DI registrator, logging, SQLite store + migrations, core models/interfaces, architecture tests, `ci.yml`, spikes S1–S6 | Builds with zero warnings; tests green; plugin loads on Jellyfin 12 (requires a dev server) |
+| **3. Branding** ✅ | All assets, `BRAND_GUIDELINES.md`, README header | Every asset rendered and checked on light/dark |
+| **4. Metadata engine** ✅ (live smoke test with real keys pending; IMDb dataset import deferred) | TMDB + OMDb adapters, optional IMDb dataset import, matching engine, aggregation + provenance, rating store + native rating fields, Movie/Series/Season/Episode providers | Recorded-fixture tests; live smoke test with owner's keys |
+| **5. Organizer foundation** ✅ | Scanner, classification, template engine, sanitizer, planner, collision detector (all read-only) | Corpus tests; hostile-input tests |
+| **6. Safe Rename + Move** ✅ (live repeat of the watched-state check pending) | `SafeFileOperationService`, journal, rollback, recovery, cross-volume protocol, library sync | Full fault-injection suite green |
+| **7. Sidecars** ✅ | Detection, association, renaming, NFO/artwork/chapter handling | Sidecar matrix tests |
+| **8. Automatic processing** 🟡 (inbox-to-library moves built; automatic pipeline next) | Inbox watcher, stability monitor, `ItemAdded`, queues, scheduled tasks | Soak test with simulated slow downloads |
+| **9. Dashboard** 🟡 (Organize and History tabs built; accessibility pass and live walkthrough open) | All sections from the brief, admin API, confirmation flows, accessibility pass | Manual walkthrough + keyboard-only check |
+| **10. Advanced** | TVDB, Trakt, AniList, Fanart.tv, IMDb dataset import (deferred from Phase 4), quality score, duplicates, artwork management (the Unified Score calculator was built early, in Phase 4) | Per-feature tests |
+| **11. GitHub automation** | Remaining workflows, Dependabot, templates, community docs, Pages manifest | Workflows validated by `actionlint` and a dry-run tag on a fork or test tag |
+| **12. QA & release** | Integration tests on Jellyfin 12 (sync, duplicates, watched state), security and performance review, docs review | All §48 acceptance criteria evaluated; owner approves `v1.0.0` |
 
 Releases `v0.x` (pre-release) follow phases 4, 6, 8 and 9 so the plugin can be tried early in dry-run mode.
 
@@ -158,14 +158,14 @@ Releases `v0.x` (pre-release) follow phases 4, 6, 8 and 9 so the plugin can be t
 
 ## 7. Risks
 
-| Risk                                                  | Impact                               | Mitigation                                                                        |
-| ----------------------------------------------------- | ------------------------------------ | --------------------------------------------------------------------------------- |
-| No Jellyfin dev server available (Docker absent)      | Spikes and integration tests blocked | Owner approves Docker Desktop WSL integration or a native Jellyfin install        |
-| Jellyfin 12.x minor releases change plugin interfaces | Build or load failures               | Compile against 12.0.0; CI compatibility job on latest; Dependabot Jellyfin group |
-| Provider terms or limits change (TVDB, Trakt)         | Feature loss                         | Adapters are optional and isolated; health monitor surfaces failures              |
-| Watched state lost after moves                        | User trust                           | Spike S6 early; inbox model; `IUserDataManager` fallback                          |
-| Misidentification                                     | Wrong moves                          | 95 default threshold; ambiguity penalty; dry run; rollback                        |
-| Scope size                                            | Delays                               | Strict phase gates; advanced features after the core is solid                     |
+| Risk | Impact | Mitigation |
+|---|---|---|
+| No Jellyfin dev server available (Docker absent) | Spikes and integration tests blocked | Owner approves Docker Desktop WSL integration or a native Jellyfin install |
+| Jellyfin 12.x minor releases change plugin interfaces | Build or load failures | Compile against 12.0.0; CI compatibility job on latest; Dependabot Jellyfin group |
+| Provider terms or limits change (TVDB, Trakt) | Feature loss | Adapters are optional and isolated; health monitor surfaces failures |
+| Watched state lost after moves | User trust | Spike S6 early; inbox model; `IUserDataManager` fallback |
+| Misidentification | Wrong moves | 95 default threshold; ambiguity penalty; dry run; rollback |
+| Scope size | Delays | Strict phase gates; advanced features after the core is solid |
 
 ## 8. Decisions needed from the owner
 
