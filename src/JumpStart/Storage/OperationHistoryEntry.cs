@@ -13,6 +13,9 @@ public sealed record OperationHistoryEntry
     /// <summary>Gets the root the operation ran in.</summary>
     public required string RootPath { get; init; }
 
+    /// <summary>Gets the root the files went to; null when it is <see cref="RootPath"/>.</summary>
+    public string? DestinationRootPath { get; init; }
+
     /// <summary>Gets the durable operation state.</summary>
     public required OperationState State { get; init; }
 

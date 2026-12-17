@@ -193,6 +193,7 @@ public class JumpStartController : ControllerBase
         {
             Id = operation.Id,
             RootPath = operation.RootPath,
+            DestinationRootPath = operation.DestinationRootPath,
             State = operation.State,
             CreatedAt = operation.CreatedAt,
             UpdatedAt = operation.UpdatedAt,

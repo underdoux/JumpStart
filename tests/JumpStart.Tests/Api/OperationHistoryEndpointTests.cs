@@ -52,6 +52,25 @@ public sealed class OperationHistoryEndpointTests : IDisposable
     }
 
     [Fact]
+    public async Task GetOperation_InboxMove_ReportsBothRoots()
+    {
+        var inbox = _temp.Combine("inbox");
+        var movies = _temp.Combine("movies");
+        var operationId = Guid.NewGuid();
+        await _journal.BeginAsync(
+            operationId,
+            new OperationRoots(inbox, movies),
+            [new PlanStep(PlanStepKind.MoveFile, Path.Combine(inbox, "in.mkv"), Path.Combine(movies, "out.mkv"))],
+            CancellationToken.None);
+
+        var result = await _controller.GetOperation(operationId, CancellationToken.None);
+
+        var detail = Assert.IsType<OperationDetailResponse>(result.Value);
+        Assert.Equal(inbox, detail.RootPath);
+        Assert.Equal(movies, detail.DestinationRootPath);
+    }
+
+    [Fact]
     public async Task GetOperationHistory_EmptyJournal_ReturnsEmptyList()
     {
         var result = await _controller.GetOperationHistory(cancellationToken: CancellationToken.None);

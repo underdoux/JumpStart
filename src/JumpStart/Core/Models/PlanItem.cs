@@ -14,6 +14,9 @@ public sealed record PlanItem
     /// <summary>Gets the video's planned path; null if no destination could be built.</summary>
     public string? DestinationPath { get; init; }
 
+    /// <summary>Gets the configured root the destination lies in; for an inbox item, the library root it moves into.</summary>
+    public OrganizerRootKind? DestinationRootKind { get; init; }
+
     /// <summary>Gets the content type.</summary>
     public required MediaClass Class { get; init; }
 

@@ -26,9 +26,10 @@ public sealed class SqliteOperationJournal : IOperationJournal
     }
 
     /// <inheritdoc />
-    public async Task BeginAsync(Guid operationId, string rootPath, IReadOnlyList<PlanStep> steps, CancellationToken cancellationToken)
+    public async Task BeginAsync(Guid operationId, OperationRoots roots, IReadOnlyList<PlanStep> steps, CancellationToken cancellationToken)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(rootPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(roots.Source);
+        ArgumentException.ThrowIfNullOrWhiteSpace(roots.Destination);
         ArgumentNullException.ThrowIfNull(steps);
         var now = Now();
         var connection = await _database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
@@ -38,10 +39,11 @@ public sealed class SqliteOperationJournal : IOperationJournal
         _ = await ExecuteAsync(
             connection,
             transaction,
-            "INSERT INTO operations (operation_id, root_path, state, created_at, updated_at, error_message) VALUES ($id, $root, $state, $created, $updated, NULL);",
+            "INSERT INTO operations (operation_id, root_path, destination_root_path, state, created_at, updated_at, error_message) VALUES ($id, $root, $destinationRoot, $state, $created, $updated, NULL);",
             cancellationToken,
             ("$id", operationId.ToString("N")),
-            ("$root", rootPath),
+            ("$root", roots.Source),
+            ("$destinationRoot", roots.IsCrossRoot ? roots.Destination : DBNull.Value),
             ("$state", OperationState.Executing.ToString()),
             ("$created", now),
             ("$updated", now)).ConfigureAwait(false);
@@ -109,6 +111,7 @@ public sealed class SqliteOperationJournal : IOperationJournal
         var connection = await _database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var connectionDisposal = connection.ConfigureAwait(false);
         string root;
+        string? destinationRoot;
         OperationState operationState;
         DateTimeOffset created;
         DateTimeOffset updated;
@@ -116,7 +119,7 @@ public sealed class SqliteOperationJournal : IOperationJournal
         var command = connection.CreateCommand();
         await using (command.ConfigureAwait(false))
         {
-            command.CommandText = "SELECT root_path, state, created_at, updated_at, error_message FROM operations WHERE operation_id = $id;";
+            command.CommandText = "SELECT root_path, state, created_at, updated_at, error_message, destination_root_path FROM operations WHERE operation_id = $id;";
             command.Parameters.AddWithValue("$id", operationId.ToString("N"));
             var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
             await using (reader.ConfigureAwait(false))
@@ -131,6 +134,7 @@ public sealed class SqliteOperationJournal : IOperationJournal
                 created = ParseTimestamp(reader.GetString(2));
                 updated = ParseTimestamp(reader.GetString(3));
                 error = await reader.IsDBNullAsync(4, cancellationToken).ConfigureAwait(false) ? null : reader.GetString(4);
+                destinationRoot = await reader.IsDBNullAsync(5, cancellationToken).ConfigureAwait(false) ? null : reader.GetString(5);
             }
         }
 
@@ -191,6 +195,7 @@ public sealed class SqliteOperationJournal : IOperationJournal
         {
             Id = operationId,
             RootPath = root,
+            DestinationRootPath = destinationRoot,
             State = operationState,
             CreatedAt = created,
             UpdatedAt = updated,
@@ -299,7 +304,8 @@ public sealed class SqliteOperationJournal : IOperationJournal
             """
             SELECT o.operation_id, o.root_path, o.state, o.created_at, o.updated_at, o.error_message,
                    (SELECT COUNT(*) FROM operation_steps s WHERE s.operation_id = o.operation_id) AS step_count,
-                   (SELECT COUNT(*) FROM operation_steps s WHERE s.operation_id = o.operation_id AND s.state IN ($done, $reverted)) AS finished_step_count
+                   (SELECT COUNT(*) FROM operation_steps s WHERE s.operation_id = o.operation_id AND s.state IN ($done, $reverted)) AS finished_step_count,
+                   o.destination_root_path
             FROM operations o
             ORDER BY o.created_at DESC, o.operation_id DESC
             LIMIT $limit OFFSET $offset;
@@ -322,6 +328,7 @@ public sealed class SqliteOperationJournal : IOperationJournal
             {
                 Id = operationId,
                 RootPath = reader.GetString(1),
+                DestinationRootPath = await reader.IsDBNullAsync(8, cancellationToken).ConfigureAwait(false) ? null : reader.GetString(8),
                 State = Parse<OperationState>(reader.GetString(2)),
                 CreatedAt = ParseTimestamp(reader.GetString(3)),
                 UpdatedAt = ParseTimestamp(reader.GetString(4)),

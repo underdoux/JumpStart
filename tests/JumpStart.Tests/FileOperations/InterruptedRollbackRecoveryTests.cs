@@ -209,8 +209,8 @@ public sealed class InterruptedRollbackRecoveryTests : IDisposable
             _operationId = operationId;
         }
 
-        public async Task BeginAsync(Guid operationId, string rootPath, IReadOnlyList<PlanStep> steps, CancellationToken cancellationToken)
-            => await _inner.BeginAsync(operationId, rootPath, steps, cancellationToken).ConfigureAwait(false);
+        public async Task BeginAsync(Guid operationId, OperationRoots roots, IReadOnlyList<PlanStep> steps, CancellationToken cancellationToken)
+            => await _inner.BeginAsync(operationId, roots, steps, cancellationToken).ConfigureAwait(false);
 
         public Task SaveUserDataSnapshotAsync(Guid operationId, IReadOnlyList<UserDataSnapshot> userData, CancellationToken cancellationToken)
             => _inner.SaveUserDataSnapshotAsync(operationId, userData, cancellationToken);
@@ -254,8 +254,8 @@ public sealed class InterruptedRollbackRecoveryTests : IDisposable
             _operationId = operationId;
         }
 
-        public Task BeginAsync(Guid operationId, string rootPath, IReadOnlyList<PlanStep> steps, CancellationToken cancellationToken)
-            => _inner.BeginAsync(operationId, rootPath, steps, cancellationToken);
+        public Task BeginAsync(Guid operationId, OperationRoots roots, IReadOnlyList<PlanStep> steps, CancellationToken cancellationToken)
+            => _inner.BeginAsync(operationId, roots, steps, cancellationToken);
 
         public Task SaveUserDataSnapshotAsync(Guid operationId, IReadOnlyList<UserDataSnapshot> userData, CancellationToken cancellationToken)
             => _inner.SaveUserDataSnapshotAsync(operationId, userData, cancellationToken);

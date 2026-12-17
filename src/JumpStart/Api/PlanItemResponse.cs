@@ -14,6 +14,9 @@ public sealed record PlanItemResponse
     /// <summary>Gets the planned destination, or null when the item stays for review.</summary>
     public string? DestinationPath { get; init; }
 
+    /// <summary>Gets the configured root the destination lies in; for an inbox item, the library root it moves into.</summary>
+    public OrganizerRootKind? DestinationRootKind { get; init; }
+
     /// <summary>Gets the media class.</summary>
     public required MediaClass Class { get; init; }
 

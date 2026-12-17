@@ -56,7 +56,20 @@ internal sealed partial class MediaNameParser
         var seasonFolder = SeasonOf(folders, root, rootKind);
         var episode = rootKind == OrganizerRootKind.Movies
             ? null
-            : _episodeResolver.Resolve(path, false, null, null, rootKind is OrganizerRootKind.Tv or OrganizerRootKind.Anime, true);
+            : _episodeResolver.Resolve(path, false, null, null, true, true);
+
+        // In Emby.Naming 12.0, supportsAbsoluteNumbers=false stops "S01E02" and "1x05" from parsing while it reads
+        // the year in "The.Matrix.1999" as S19E99, so the resolver always runs with true. An inbox mixes movies and
+        // episodes, so there only an explicit marker (S01E02, 1x02), a date or a season folder makes an episode;
+        // a bare or absolute number does not.
+        if (rootKind == OrganizerRootKind.Inbox
+            && episode is not null
+            && !episode.IsByDate
+            && seasonFolder is null
+            && !ExplicitEpisodeMarker().IsMatch(fileStem))
+        {
+            episode = null;
+        }
 
         var explicitPattern = episode is not null && ((episode.SeasonNumber is not null && episode.EpisodeNumber is not null) || episode.IsByDate);
         var looksLikeEpisode = explicitPattern
@@ -159,6 +172,9 @@ internal sealed partial class MediaNameParser
 
     [GeneratedRegex(@"^\s*\[[^\]]{1,60}\]\s*", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
     private static partial Regex LeadingGroupTag();
+
+    [GeneratedRegex(@"(?<![a-z0-9])s[0-9]{1,4}[ ._-]?e[0-9]{1,4}|(?<![a-z0-9])[0-9]{1,2}x[0-9]{2,3}(?![0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex ExplicitEpisodeMarker();
 
     [GeneratedRegex(@"\s+", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Whitespace();
