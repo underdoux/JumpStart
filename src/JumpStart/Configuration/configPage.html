@@ -84,6 +84,13 @@
                         </div>
                         <div class="checkboxContainer checkboxContainer-withDescription">
                             <label class="emby-checkbox-label">
+                                <input id="EnableLibraryItemPlanning" type="checkbox" is="emby-checkbox" />
+                                <span>Plan new library items</span>
+                            </label>
+                            <div class="fieldDescription checkboxFieldDescription">When Jellyfin adds a film or episode to the Movies, TV or Anime folder, prepare a plan for it on the Organize tab. Nothing moves until you approve it there.</div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
                                 <input id="EnableAutomaticRenameMove" type="checkbox" is="emby-checkbox" />
                                 <span>Automatic rename + move</span>
                             </label>
@@ -289,6 +296,10 @@
                             <button is="emby-button" type="button" id="jsInboxReviewShow" class="raised emby-button" hidden><span>Show this plan</span></button>
                         </div>
                     </div>
+                    <div id="jsLibraryReview" class="jsNotice" role="status" hidden>
+                        <p id="jsLibraryReviewText"></p>
+                        <div id="jsLibraryReviewButtons" class="jsButtonRow"></div>
+                    </div>
                     <div class="selectContainer">
                         <label class="selectLabel" for="jsPlanRoot">Folder to organize</label>
                         <select is="emby-select" id="jsPlanRoot" class="emby-select-withcolor emby-select"></select>
@@ -387,7 +398,7 @@
 
                 var pluginId = '869d2f4b-0e87-4de9-b59b-4c4c1fa12ca2';
                 var page = document.querySelector('#JumpStartConfigPage');
-                var booleanFields = ['DryRun', 'RequireApproval', 'EnableManualOrganization', 'EnableAutomaticOrganization', 'EnableAutomaticRenameMove', 'PreserveExistingMetadata', 'EnableTmdb', 'EnableOmdb', 'EnableImdbDataset'];
+                var booleanFields = ['DryRun', 'RequireApproval', 'EnableManualOrganization', 'EnableAutomaticOrganization', 'EnableLibraryItemPlanning', 'EnableAutomaticRenameMove', 'PreserveExistingMetadata', 'EnableTmdb', 'EnableOmdb', 'EnableImdbDataset'];
                 var numberFields = ['MinimumConfidence', 'MaxScanFiles', 'MetadataMinimumConfidence', 'FileStabilityChecks', 'FileStabilityIntervalSeconds', 'FileSettleDelaySeconds', 'MinimumVideoSizeMegabytes'];
                 var textFields = ['MoviesRootPath', 'TvRootPath', 'AnimeRootPath', 'InboxRootPath', 'MovieFolderTemplate', 'MovieFileTemplate', 'SeriesFolderTemplate', 'SeasonFolderTemplate', 'EpisodeFileTemplate', 'AnimeAbsoluteEpisodeFileTemplate'];
                 var selectFields = ['CrossVolumeSourcePolicy', 'CommunityRatingSource', 'CommunityRatingFallback', 'CriticRatingSource', 'CriticRatingFallback'];
@@ -815,9 +826,86 @@
                         el('jsPlanStatus').textContent = 'Jump Start settings could not be loaded.';
                     });
                     loadInboxReview();
+                    loadLibraryReview();
                 }
 
                 var inboxReview = null;
+                var libraryReview = null;
+
+                function renderLibraryReview() {
+                    var box = el('jsLibraryReview');
+                    var buttons = el('jsLibraryReviewButtons');
+                    var review = libraryReview;
+                    var parts = [];
+                    buttons.textContent = '';
+                    if (review && review.Enabled) {
+                        (review.Plans || []).forEach(function (entry) {
+                            var label = rootLabels[entry.RootKind] || entry.RootKind;
+                            if (!entry.PlanAvailable) {
+                                parts.push('A plan for new items in ' + label + ' was prepared ' + formatTime(entry.PreparedAt)
+                                    + ', but it was lost when Jellyfin restarted. Make a new plan for ' + label + ' to see it.');
+                                return;
+                            }
+                            parts.push('Jellyfin added ' + plural(entry.NewItems, 'item', 'items') + ' to ' + label + ', and a plan was prepared '
+                                + formatTime(entry.PreparedAt) + ': ' + entry.ReadyCount + ' ready, ' + entry.ReviewCount + ' to check, '
+                                + entry.BlockedCount + ' blocked. Nothing has moved.');
+                            if (plan && plan.Id === entry.PlanId) {
+                                return;
+                            }
+                            var button = document.createElement('button');
+                            button.setAttribute('is', 'emby-button');
+                            button.type = 'button';
+                            button.className = 'raised emby-button';
+                            button.disabled = applying;
+                            var text = document.createElement('span');
+                            text.textContent = 'Show the plan for ' + label;
+                            button.appendChild(text);
+                            button.addEventListener('click', function () {
+                                showLibraryReviewPlan(entry.PlanId, label);
+                            });
+                            buttons.appendChild(button);
+                        });
+                        if (review.WaitingItems > 0) {
+                            parts.push(plural(review.WaitingItems, 'item Jellyfin added is', 'items Jellyfin added are')
+                                + ' waiting to be planned. This happens shortly after the library scan is quiet.');
+                        }
+                        if (review.LastError) {
+                            parts.push('New library items could not be planned: ' + review.LastError);
+                        }
+                    }
+                    el('jsLibraryReviewText').textContent = parts.join(' ');
+                    buttons.hidden = buttons.childNodes.length === 0;
+                    box.hidden = parts.length === 0;
+                }
+
+                function loadLibraryReview() {
+                    return ApiClient.ajax({ type: 'GET', url: apiUrl('Organization/Library/Review'), dataType: 'json' }).then(function (result) {
+                        libraryReview = result;
+                        renderLibraryReview();
+                    }, function () {
+                        libraryReview = null;
+                        renderLibraryReview();
+                    });
+                }
+
+                function showLibraryReviewPlan(planId, label) {
+                    if (applying) {
+                        return;
+                    }
+                    el('jsPlanStatus').textContent = 'Opening the prepared plan… nothing is moved.';
+                    ApiClient.ajax({ type: 'GET', url: apiUrl('Organization/Plans/' + encodeURIComponent(planId)), dataType: 'json' }).then(function (result) {
+                        showPlan(result, 'Plan prepared for new items in ' + label + ' ' + formatTime(result.CreatedAt) + '. Nothing has moved yet.');
+                        renderInboxReview();
+                        renderLibraryReview();
+                    }, function (error) {
+                        return readError(error, 'The prepared plan could not be opened.').then(function (problem) {
+                            el('jsPlanStatus').textContent = problem.status === 404
+                                ? 'The prepared plan is no longer available. Make a new plan for ' + label + '.'
+                                : problem.message;
+                            return loadLibraryReview();
+                        });
+                    });
+                }
 
                 function renderInboxReview() {
                     var box = el('jsInboxReview');
@@ -865,6 +953,7 @@
                     ApiClient.ajax({ type: 'GET', url: apiUrl('Organization/Plans/' + encodeURIComponent(inboxReview.PlanId)), dataType: 'json' }).then(function (result) {
                         showPlan(result, 'Plan prepared by automatic mode ' + formatTime(result.CreatedAt) + '. Nothing has moved yet.');
                         renderInboxReview();
+                        renderLibraryReview();
                     }, function (error) {
                         return readError(error, 'The prepared plan could not be opened.').then(function (problem) {
                             el('jsPlanStatus').textContent = problem.status === 404
@@ -1154,6 +1243,7 @@
                     }).then(function (result) {
                         showPlan(result, 'Plan made ' + formatTime(result.CreatedAt) + '. Nothing has moved yet.');
                         renderInboxReview();
+                        renderLibraryReview();
                     }, function (error) {
                         return readError(error, 'The plan could not be made.').then(function (problem) {
                             el('jsPlanStatus').textContent = problem.message;

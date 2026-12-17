@@ -41,33 +41,22 @@ public class OrganizationPlanner
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The read-only plan.</returns>
     public virtual Task<OrganizationPlan> PlanConfiguredRootAsync(OrganizerRootKind rootKind, CancellationToken cancellationToken)
+        => PlanConfiguredAsync(rootKind, null, cancellationToken);
+
+    /// <summary>
+    /// Plans only the given videos of a configured root, for example items Jellyfin has just added. The root is
+    /// scanned as usual so sidecars and collisions are found, but other videos are left out and not identified.
+    /// Never touches files.
+    /// </summary>
+    /// <param name="rootKind">The configured root to scan.</param>
+    /// <param name="videoPaths">The videos to plan; paths outside the root are ignored.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The read-only plan.</returns>
+    public virtual Task<OrganizationPlan> PlanConfiguredRootItemsAsync(OrganizerRootKind rootKind, IReadOnlyCollection<string> videoPaths, CancellationToken cancellationToken)
     {
-        var configuration = _configuration.Current;
-        if (!configuration.EnableManualOrganization)
-        {
-            throw new InvalidOperationException("Manual organization is disabled in the plugin configuration.");
-        }
-
-        var root = rootKind switch
-        {
-            OrganizerRootKind.Movies => configuration.MoviesRootPath,
-            OrganizerRootKind.Tv => configuration.TvRootPath,
-            OrganizerRootKind.Anime => configuration.AnimeRootPath,
-            OrganizerRootKind.Inbox => configuration.InboxRootPath,
-            _ => throw new ArgumentOutOfRangeException(nameof(rootKind)),
-        };
-        if (string.IsNullOrWhiteSpace(root))
-        {
-            throw new InvalidOperationException("The selected organizer root has not been configured.");
-        }
-
-        var libraryRoots = new Dictionary<OrganizerRootKind, string>
-        {
-            [OrganizerRootKind.Movies] = configuration.MoviesRootPath,
-            [OrganizerRootKind.Tv] = configuration.TvRootPath,
-            [OrganizerRootKind.Anime] = configuration.AnimeRootPath,
-        };
-        return PlanAsync(root, rootKind, configuration.MaxScanFiles, configuration.MinimumConfidence, configuration.GetNamingTemplateSet(), cancellationToken, libraryRoots);
+        ArgumentNullException.ThrowIfNull(videoPaths);
+        var only = new HashSet<string>(videoPaths.Select(PathValidator.Canonicalize).OfType<string>(), PathValidator.Comparer);
+        return PlanConfiguredAsync(rootKind, only, cancellationToken);
     }
 
     /// <summary>Scans and plans a root. This method never creates, renames, moves, or deletes files.</summary>
@@ -78,6 +67,7 @@ public class OrganizationPlanner
     /// <param name="templates">The naming templates.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <param name="libraryRoots">Movies, TV and anime roots; inbox items are planned into them.</param>
+    /// <param name="onlyPaths">When set, only these videos are planned; the rest of the scan is left out.</param>
     /// <returns>The read-only plan.</returns>
     internal async Task<OrganizationPlan> PlanAsync(
         string root,
@@ -86,7 +76,8 @@ public class OrganizationPlanner
         int minimumConfidence,
         NamingTemplateSet templates,
         CancellationToken cancellationToken,
-        IReadOnlyDictionary<OrganizerRootKind, string>? libraryRoots = null)
+        IReadOnlyDictionary<OrganizerRootKind, string>? libraryRoots = null,
+        IReadOnlySet<string>? onlyPaths = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
         ArgumentNullException.ThrowIfNull(templates);
@@ -118,6 +109,11 @@ public class OrganizationPlanner
         foreach (var video in scan.Videos)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (onlyPaths is not null && !onlyPaths.Contains(video.File.Path))
+            {
+                continue;
+            }
+
             planned.Add(await PlanVideoAsync(video, canonicalRoot, rootKind, minimumConfidence, templates, destinations, libraryRoots, outage, cancellationToken).ConfigureAwait(false));
         }
 
@@ -231,6 +227,36 @@ public class OrganizationPlanner
 
     private static string? Render(NamingTemplate template, TemplateValues values, bool fileStem)
         => FilenameSanitizer.SanitizeComponent(ComponentRenderer.Render(template, values, fileStem), isFileStem: fileStem);
+
+    private Task<OrganizationPlan> PlanConfiguredAsync(OrganizerRootKind rootKind, IReadOnlySet<string>? onlyPaths, CancellationToken cancellationToken)
+    {
+        var configuration = _configuration.Current;
+        if (!configuration.EnableManualOrganization)
+        {
+            throw new InvalidOperationException("Manual organization is disabled in the plugin configuration.");
+        }
+
+        var root = rootKind switch
+        {
+            OrganizerRootKind.Movies => configuration.MoviesRootPath,
+            OrganizerRootKind.Tv => configuration.TvRootPath,
+            OrganizerRootKind.Anime => configuration.AnimeRootPath,
+            OrganizerRootKind.Inbox => configuration.InboxRootPath,
+            _ => throw new ArgumentOutOfRangeException(nameof(rootKind)),
+        };
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            throw new InvalidOperationException("The selected organizer root has not been configured.");
+        }
+
+        var libraryRoots = new Dictionary<OrganizerRootKind, string>
+        {
+            [OrganizerRootKind.Movies] = configuration.MoviesRootPath,
+            [OrganizerRootKind.Tv] = configuration.TvRootPath,
+            [OrganizerRootKind.Anime] = configuration.AnimeRootPath,
+        };
+        return PlanAsync(root, rootKind, configuration.MaxScanFiles, configuration.MinimumConfidence, configuration.GetNamingTemplateSet(), cancellationToken, libraryRoots, onlyPaths);
+    }
 
     private async Task<PlanItem> PlanVideoAsync(
         ScannedVideo video,

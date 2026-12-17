@@ -3,10 +3,10 @@
 > Read this file and inspect the source tree before continuing work in a new session. A feature counts as implemented only if its code and tests exist; documentation alone does not count. The rules for working in this repository are in [AGENTS.md](AGENTS.md).
 
 **Last updated:** 2026-12-18
-**Current phase:** Phase 8 (automatic processing), in progress. Phase 9 (dashboard) started at the owner's request on 2026-12-18. Phases 1–5 and 7 are done; Phase 6 is done except for the live checks listed under Known issues.
-**Being merged:** branch `claude/jumpstart-phase6-skpccx`: soak test with simulated slow downloads.
-**Next task:** the rest of Phase 9 (dashboard). Phase 8 is complete except `ItemAdded`, which the owner deferred. See [Next actions](#next-actions).
-**Latest on `main`:** PR #16 (scheduled task "Plan the inbox").
+**Current phase:** Phase 8 (automatic processing) is complete once this branch merges. Phase 9 (dashboard) started at the owner's request on 2026-12-18. Phases 1–5 and 7 are done; Phase 6 is done except for the live checks listed under Known issues.
+**Being merged:** branch `claude/jumpstart-phase6-skpccx`: plans for films and episodes Jellyfin adds to a library (`ItemAdded`), off by default.
+**Next task:** the other unfinished items under Known issues, at the owner's request on 2026-12-18 ("nothing deferred"), then the rest of Phase 9 (dashboard). See [Next actions](#next-actions).
+**Latest on `main`:** PR #17 (soak test with slow downloads and a restart).
 
 ## Project identity
 
@@ -131,7 +131,7 @@ The read-only planner and its current corpus are implemented. Same-media collisi
 
 Media files move only through the executor. Two API endpoints reach it, execute and rollback; both require `approved=true`, manual organization enabled, dry run off, a currently configured root, and fingerprint verification of every file. Startup recovery reconciles only clearly proven outcomes in the journal. During an interrupted execution its only filesystem change is removing Jump Start's own unpublished staging copy when the source is proven intact; the operation still becomes `NeedsAttention`. An interrupted rollback whose every file step is proven restored is finished by recovery (empty created folders removed, `RolledBack`); anything ambiguous stays `RollingBack` for an approved retry. A successful filesystem move is not rolled back when Jellyfin refresh fails; it remains `SyncPending` for a background retry after startup. Cross-volume source removal is not implemented, even when the setting requests it. Watched state for items without shared provider IDs is now snapshotted and restored ([docs/WATCHED_STATE_CONTINUITY.md](docs/WATCHED_STATE_CONTINUITY.md)). Still open in Phase 6: a live repeat of S5/S6 with the no-provider-ID control item, and restoring watch data for executions or rollbacks interrupted by a crash.
 
-### Phase 8 — Automatic processing (in progress)
+### Phase 8 — Automatic processing (complete with this branch)
 
 | Item | Where | Tested |
 |---|---|---|
@@ -145,9 +145,9 @@ Media files move only through the executor. Two API endpoints reach it, execute 
 | Approval gate (owner decision: automatic mode only plans). `InboxReviewService` collects finished downloads, prepares one inbox plan once the inbox has been quiet for 30 s, keeps it for the Organize tab, skips a file that is unchanged since its last plan, and retries a failed plan after 10 minutes. `GET Organization/Inbox/Review` and `GET Organization/Plans/{id}`; the Organize tab shows the prepared plan | `MediaOrganizer/Automation/InboxReviewService.cs`, `Api/OrganizationController.cs`, `configPage.html` | ✅ 8 unit tests; ✅ live on Jellyfin 12.4: three inbox files were planned about a minute after they were found, the plan opened with 200, the files were unchanged (SHA-256) |
 | Scheduled task "Plan the inbox" (plan only, no default schedule). It prepares an inbox plan on demand or on a schedule the administrator adds, and shows a failed plan as a failed run | `BackgroundJobs/InboxPlanTask.cs`, `InboxReviewService.PrepareNowAsync` | ✅ 2 unit tests; ✅ live on Jellyfin 12.4: listed under Jump Start with no trigger, a manual run completed, prepared a plan for the three inbox files, and left them unchanged (SHA-256) |
 | Soak test (the phase's exit criterion): 24 simulated downloads over 10 hours with stalls of up to 45 minutes, repeated change events and the 10-minute rescan, through the real queue, stability monitor, pipeline and approval service. No download reaches the approval service before it has finished, and each is planned once. Three random seeds. A second test restarts the server after 3 hours, with downloads running and checks queued: the restart forgets the queue and the prepared plan, the startup scan finds every file again, and nothing is handed on early | `tests/.../Automation/InboxSoakTests.cs` | ✅ passes; checked that it fails when a download without a marker or open handle pauses longer than the settle delay, and that the restart test fails without the startup scan |
-| `ItemAdded` handling for files already inside a library | — | ❌ deferred by the owner to a later PR, off by default |
+| `ItemAdded` handling (plan only, off by default: `EnableLibraryItemPlanning`). `LibraryItemAddedListener` passes each file-backed film or episode Jellyfin adds to `LibraryReviewService`, which keeps those inside the Movies, TV or Anime root (never the inbox) and, once no item has arrived for 60 s, prepares one plan per root that covers only the added files. A plan with nothing to do (for example a film Jump Start just moved) does not replace one that still waits. A failed plan is retried after 10 minutes. `GET Organization/Library/Review`; the Organize tab shows each prepared plan with a button to open it | `Jellyfin/LibraryItemAddedListener.cs`, `MediaOrganizer/Automation/LibraryReviewService.cs`, `OrganizationPlanner.PlanConfiguredRootItemsAsync`, `Api/OrganizationController.cs`, `configPage.html` | ✅ 16 unit tests and 1 planner test; ✅ live on Jellyfin 12.4: a generated film added to a Movies library was planned about a minute later, the plan held only that film, and the file and the inbox were unchanged |
 
-An inbox item moves only when an administrator approves it on the dashboard's Organize tab (or through the API). With automatic organization on, Jump Start prepares the plan by itself; it never moves a file on its own.
+An inbox item, or a film Jellyfin added to a library, moves only when an administrator approves it on the dashboard's Organize tab (or through the API). With automatic organization or library item planning on, Jump Start prepares the plan by itself; it never moves a file on its own.
 
 ### Phase 9 — Dashboard (started)
 
@@ -161,7 +161,7 @@ An inbox item moves only when an administrator approves it on the dashboard's Or
 
 - `dotnet build JumpStart.slnx -c Release --no-restore`: succeeded, 0 warnings, 0 errors (Jellyfin 12.0.0).
 - `dotnet format JumpStart.slnx --verify-no-changes --no-restore`: clean.
-- `dotnet test JumpStart.slnx -c Release --no-build`: 400 passed, 0 failed, 0 skipped (Linux).
+- `dotnet test JumpStart.slnx -c Release --no-build`: 417 passed, 0 failed, 0 skipped (Linux).
 - Provider tests use **synthetic** fixtures written from the TMDB and OMDb API references (`tests/fixtures/providers/README.md`), not recorded responses. They will be compared with real responses during the live smoke test.
 - Live check on Jellyfin 12.4.0 built from the `v12.4` source tag (2026-12-18, no web client): the plugin loads, migrations 1–4 apply, `Health`, `Secrets`, `Providers` and the configuration page answer; without a token the API returns 401; a saved key shows only as set and appears in no log or configuration file; `Providers/{source}/Test` returns a plain message without a key and on a connection failure. TMDB and OMDb were not reachable from the build environment, so no live provider call and no live move were made. This check found the plan failure fixed under Fixed in the changelog, and that approving an item of a plan just made returned 404 because the plan was never stored (also fixed).
 - Live spikes on Jellyfin 12.4.0: S1–S6 passed for items with a shared provider ID. See [JELLYFIN_INTEGRATION.md §7](docs/JELLYFIN_INTEGRATION.md#7-phase-2-spike-verify-before-building-on-it). Inbox moves have not been tried on a live server.
@@ -180,6 +180,7 @@ Phase 2 correction: Dependabot ignores `Jellyfin.*` and `Microsoft.Data.Sqlite` 
 - **Approved items stay in a prepared plan.** The Organize tab opens the plan as it was prepared; items moved since then fail with a plain message when approved again. Making a new plan shows the current inbox.
 - **Settings without effect.** These are stored and shown on the dashboard, but no code acts on them: `EnableAutomaticRenameMove` and `RequireApproval` (automatic mode never moves, ADR-015), `MaxConcurrentFileOperations`, `MaxConcurrentProviderRequests`, `PreserveExistingMetadata`. `CrossVolumeSourcePolicy = RemoveSourceAfterVerification` makes a cross-volume move fail instead of removing the source.
 - **Inbox on another volume.** The verified copy leaves the original in the inbox (`KeepSource`), so the next plan lists it again as a collision. Harmless for manual use; automatic mode must handle it (see Next actions).
+- **A new library's first scan adds every film.** With "Plan new library items" on, adding a whole library to Jellyfin makes one large plan for it (at most 10,000 waiting items are kept). Nothing moves without approval.
 - **Anime in the inbox** goes to the TV or Movies root. The inbox never targets the Anime root.
 - **A download that pauses with no sign of activity can look finished.** If a download client keeps no partial-download marker (`.part` and similar) and does not hold the file open, a pause longer than the stability checks plus the settle delay (about a minute with the default settings) makes the file look finished. Automatic mode then only plans it; nothing moves without approval, and the executor checks the file's fingerprint before a move. The soak test shows this case.
 - **Preview before the first run.** FILE_OPERATION_SAFETY §3 requires a reviewed preview for a root before dry run can be turned off. No code enforces this.
@@ -211,7 +212,8 @@ Newest first. Older ones are in [PRD §5](docs/PRD.md#5-confirmed-product-decisi
 |---|---|
 | 2026-12-18 | Automatic mode only prepares a plan; every move waits for approval on the Organize tab (ADR-015) |
 | 2026-12-18 | Inbox files move into the Movies and TV roots, not within the inbox (ADR-014) |
-| 2026-12-18 | `ItemAdded` handling comes after the inbox pipeline and is off by default |
+| 2026-12-18 | Nothing stays deferred: finish the deferred items (starting with `ItemAdded`) before the rest of Phase 9 |
+| 2026-12-18 | `ItemAdded` handling comes after the inbox pipeline and is off by default; like automatic mode it only plans |
 | 2026-12-17 | Watched status without a shared provider ID: snapshot and restore (option A) |
 | 2026-12-07 | GPL-3.0-or-later; public repository |
 
@@ -231,6 +233,8 @@ Goal: a finished download in the inbox is planned and moved without a person, bu
 6. ~~**Scheduled task.**~~ Done as "Plan the inbox": it prepares an inbox plan for approval and never moves a file. It has no default schedule.
 7. **Tests:** ~~soak test with simulated slow downloads~~ done (`InboxSoakTests`); it also covers growing files and duplicate events. Restart with queued work is done too: a restart forgets the queue and the prepared plan, and the startup scan finds the files again.
 
+8. ~~**`ItemAdded`.**~~ Done: `LibraryReviewService` plans films and episodes Jellyfin adds to a library root, off by default. It only plans.
+
 A retained source (inbox on another volume) stays in the inbox and is planned again after a change or a restart. `InboxReviewService` skips a file that is unchanged since its last plan, which covers the scan every 10 minutes.
 
 ### 2. Live checks on the dev server
@@ -247,9 +251,20 @@ Can run at any time. Use a throwaway library with generated files.
 - Upload the social preview by hand.
 - Open the Organize and History tabs on a Jellyfin server and say whether they read clearly.
 
-### 4. Later
+### 4. Unfinished items (owner, 2026-12-18: finish these before the rest of Phase 9)
 
-- `ItemAdded` handling, off by default (end of Phase 8).
+One PR each, in this order. A change to a safe default, or anything that deletes a source file, needs the owner's approval first.
+
+- `MaxConcurrentFileOperations` and `MaxConcurrentProviderRequests` (stored, no effect yet).
+- `PreserveExistingMetadata` (stored, no effect yet).
+- Preview before the first run (FILE_OPERATION_SAFETY §3).
 - Restore watch data for executions and rollbacks interrupted by a crash.
+- Provider cache: 30-day lifetime for ended series, purge when a provider is disabled, bypass on "Replace all metadata".
+- Runtime, episode and air-date matching signals.
+- The `(Parameter 'value')` ending on a rejected credential.
+- Ask the owner about `CrossVolumeSourcePolicy = RemoveSourceAfterVerification` (deletes a source) and credential encryption before building them.
+
+### 5. Later
+
 - Phase 9 dashboard: the accessibility pass (step 5 of [DASHBOARD_ORGANIZER_PLAN.md](docs/DASHBOARD_ORGANIZER_PLAN.md)), then the remaining sections from the brief.
 - Absolute-number anime ordering, which needs an authorized provider (Phase 10).

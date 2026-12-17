@@ -194,6 +194,24 @@ public sealed class OrganizationPlannerTests
     }
 
     [Fact]
+    public async Task ConfiguredRootItems_PlansOnlyTheNamedVideos()
+    {
+        using var temp = new TempDirectory();
+        var added = temp.Combine("The.Matrix.1999.mkv");
+        await File.WriteAllTextAsync(added, "video", TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(temp.Combine("Other.Film.2001.mkv"), "video", TestContext.Current.CancellationToken);
+        var planner = new OrganizationPlanner(
+            new FixedEnricher(Record("The Matrix", 1999, "603"), 100),
+            new FakeConfigurationAccessor(new PluginConfiguration { MoviesRootPath = temp.Path }));
+
+        var plan = await planner.PlanConfiguredRootItemsAsync(OrganizerRootKind.Movies, [added, temp.Combine("missing.mkv")], TestContext.Current.CancellationToken);
+
+        var item = Assert.Single(plan.Items);
+        Assert.Equal(added, item.SourcePath);
+        Assert.Equal(OrganizerRootKind.Movies, plan.RootKind);
+    }
+
+    [Fact]
     public async Task DifferentQualityVersionsPlanToSeparateNamesWithoutCollision()
     {
         using var temp = new TempDirectory();

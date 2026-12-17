@@ -134,7 +134,7 @@ Publishing a public release always requires the owner's explicit go-ahead.
 | **5. Organizer foundation** ✅ | Scanner, classification, template engine, sanitizer, planner, collision detector (all read-only) | Corpus tests; hostile-input tests |
 | **6. Safe Rename + Move** ✅ (live repeat of the watched-state check pending) | `SafeFileOperationService`, journal, rollback, recovery, cross-volume protocol, library sync | Full fault-injection suite green |
 | **7. Sidecars** ✅ | Detection, association, renaming, NFO/artwork/chapter handling | Sidecar matrix tests |
-| **8. Automatic processing** 🟡 (inbox-to-library moves built; automatic pipeline next) | Inbox watcher, stability monitor, `ItemAdded`, queues, scheduled tasks | Soak test with simulated slow downloads |
+| **8. Automatic processing** ✅ (inbox watcher, stability monitor, queue, approval gate, `ItemAdded` and the "Plan the inbox" task; everything only plans) | Inbox watcher, stability monitor, `ItemAdded`, queues, scheduled tasks | Soak test with simulated slow downloads |
 | **9. Dashboard** 🟡 (Organize and History tabs built; accessibility pass and live walkthrough open) | All sections from the brief, admin API, confirmation flows, accessibility pass | Manual walkthrough + keyboard-only check |
 | **10. Advanced** | TVDB, Trakt, AniList, Fanart.tv, quality score, duplicates, artwork management (the Unified Score calculator was built early, in Phase 4; the IMDb dataset import was built on 2026-12-18 at the owner's request) | Per-feature tests |
 | **11. GitHub automation** | Remaining workflows, Dependabot, templates, community docs, Pages manifest | Workflows validated by `actionlint` and a dry-run tag on a fork or test tag |
