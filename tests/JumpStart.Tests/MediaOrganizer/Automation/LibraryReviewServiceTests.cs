@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Threading;
@@ -25,8 +26,9 @@ namespace JumpStart.Tests.MediaOrganizer.Automation;
 
 public sealed class LibraryReviewServiceTests
 {
-    private const string Movies = "/media/movies";
-    private const string Tv = "/media/tv";
+    private static readonly string _media = Path.Combine(Path.GetTempPath(), "jumpstart-library-review");
+    private static readonly string _movies = Path.Combine(_media, "movies");
+    private static readonly string _tv = Path.Combine(_media, "tv");
     private static readonly DateTimeOffset _start = new(2026, 12, 18, 10, 0, 0, TimeSpan.Zero);
     private readonly ManualClock _clock = new(_start);
     private readonly PlanRegistry _plans = new();
@@ -35,9 +37,9 @@ public sealed class LibraryReviewServiceTests
 
     public LibraryReviewServiceTests()
     {
-        _configuration.Current.MoviesRootPath = Movies;
-        _configuration.Current.TvRootPath = Tv;
-        _configuration.Current.InboxRootPath = Movies + "/incoming";
+        _configuration.Current.MoviesRootPath = _movies;
+        _configuration.Current.TvRootPath = _tv;
+        _configuration.Current.InboxRootPath = Path.Combine(_movies, "incoming");
         _configuration.Current.EnableLibraryItemPlanning = true;
         _planner = new FakePlanner(_configuration);
     }
@@ -49,19 +51,29 @@ public sealed class LibraryReviewServiceTests
         _configuration.Current.EnableLibraryItemPlanning = false;
         var service = Create();
 
-        Assert.False(service.Add(Movies + "/a.mkv"));
+        Assert.False(service.Add(Path.Combine(_movies, "a.mkv")));
         Assert.Equal(0, service.WaitingCount);
     }
 
     [Theory]
-    [InlineData("/elsewhere/a.mkv")]
-    [InlineData(Movies + "/incoming/a.mkv")]
-    [InlineData(Movies)]
-    [InlineData("")]
-    [InlineData(null)]
-    public void ItemOutsideALibraryRoot_OrInTheInbox_IsIgnored(string? path)
+    [InlineData("elsewhere")]
+    [InlineData("inbox")]
+    [InlineData("root")]
+    [InlineData("relative")]
+    [InlineData("empty")]
+    [InlineData("null")]
+    public void ItemOutsideALibraryRoot_OrInTheInbox_IsIgnored(string kind)
     {
         var service = Create();
+        var path = kind switch
+        {
+            "elsewhere" => Path.Combine(_media, "elsewhere", "a.mkv"),
+            "inbox" => Path.Combine(_movies, "incoming", "a.mkv"),
+            "root" => _movies,
+            "relative" => Path.Combine("movies", "a.mkv"),
+            "empty" => string.Empty,
+            _ => null,
+        };
 
         Assert.False(service.Add(path));
         Assert.Equal(0, service.WaitingCount);
@@ -71,10 +83,10 @@ public sealed class LibraryReviewServiceTests
     public async Task AddedItems_ArePlannedAfterTheScanIsQuiet_OnlyThoseItems_OnePlanPerRoot()
     {
         var service = Create();
-        Assert.True(service.Add(Movies + "/A.2001.mkv"));
+        Assert.True(service.Add(Path.Combine(_movies, "A.2001.mkv")));
         _clock.Advance(TimeSpan.FromSeconds(20));
-        Assert.True(service.Add(Tv + "/Show/S01E01.mkv"));
-        Assert.True(service.Add(Movies + "/B.2002.mkv"));
+        Assert.True(service.Add(Path.Combine(_tv, "Show", "S01E01.mkv")));
+        Assert.True(service.Add(Path.Combine(_movies, "B.2002.mkv")));
         Assert.Equal(3, service.WaitingCount);
 
         _clock.Advance(LibraryReviewService.QuietPeriod - TimeSpan.FromSeconds(1));
@@ -87,7 +99,7 @@ public sealed class LibraryReviewServiceTests
         Assert.Equal(0, service.WaitingCount);
         Assert.Equal(2, _planner.Calls.Count);
         var movies = Assert.Single(_planner.Calls, call => call.Kind == OrganizerRootKind.Movies);
-        Assert.Equal([Movies + "/A.2001.mkv", Movies + "/B.2002.mkv"], movies.Paths.Order(StringComparer.Ordinal));
+        Assert.Equal([Path.Combine(_movies, "A.2001.mkv"), Path.Combine(_movies, "B.2002.mkv")], movies.Paths.Order(StringComparer.Ordinal));
         var latest = service.GetLatest();
         Assert.Equal([OrganizerRootKind.Movies, OrganizerRootKind.Tv], latest.Select(state => state.RootKind));
         Assert.All(latest, state => Assert.NotNull(_plans.Get(state.PlanId)));
@@ -98,14 +110,14 @@ public sealed class LibraryReviewServiceTests
     public async Task PlanWithNothingToDo_DoesNotReplaceAPlanThatStillWaits()
     {
         var service = Create();
-        service.Add(Movies + "/A.2001.mkv");
+        service.Add(Path.Combine(_movies, "A.2001.mkv"));
         _clock.Advance(LibraryReviewService.QuietPeriod);
         await service.PrepareIfDueAsync(CancellationToken.None);
         var first = Assert.Single(service.GetLatest());
 
         // For example the new path of a film Jump Start has just moved.
         _planner.Statuses = [PlanItemStatus.AlreadyOrganized];
-        service.Add(Movies + "/A (2001)/A (2001).mkv");
+        service.Add(Path.Combine(_movies, "A (2001)", "A (2001).mkv"));
         _clock.Advance(LibraryReviewService.QuietPeriod);
         Assert.True(await service.PrepareIfDueAsync(CancellationToken.None));
 
@@ -118,7 +130,7 @@ public sealed class LibraryReviewServiceTests
     {
         var service = Create();
         _planner.Statuses = [PlanItemStatus.Ready, PlanItemStatus.RequiresReview, PlanItemStatus.Blocked, PlanItemStatus.AlreadyOrganized];
-        service.Add(Movies + "/A.2001.mkv");
+        service.Add(Path.Combine(_movies, "A.2001.mkv"));
         _clock.Advance(LibraryReviewService.QuietPeriod);
         await service.PrepareIfDueAsync(CancellationToken.None);
 
@@ -131,7 +143,7 @@ public sealed class LibraryReviewServiceTests
     {
         var service = Create();
         _planner.Failure = new InvalidOperationException("Manual organization is disabled in the plugin configuration.");
-        service.Add(Movies + "/A.2001.mkv");
+        service.Add(Path.Combine(_movies, "A.2001.mkv"));
         _clock.Advance(LibraryReviewService.QuietPeriod);
 
         Assert.False(await service.PrepareIfDueAsync(CancellationToken.None));
@@ -154,7 +166,7 @@ public sealed class LibraryReviewServiceTests
     {
         var service = Create();
         _planner.Failure = new UnauthorizedAccessException("secret path detail");
-        service.Add(Movies + "/A.2001.mkv");
+        service.Add(Path.Combine(_movies, "A.2001.mkv"));
         _clock.Advance(LibraryReviewService.QuietPeriod);
 
         await service.PrepareIfDueAsync(CancellationToken.None);
@@ -176,7 +188,7 @@ public sealed class LibraryReviewServiceTests
     {
         var service = Create();
         var controller = new OrganizationController(_planner, null!, _configuration, _plans, null, service);
-        service.Add(Movies + "/A.2001.mkv");
+        service.Add(Path.Combine(_movies, "A.2001.mkv"));
 
         var before = Assert.IsType<LibraryReviewResponse>(controller.GetLibraryReview().Value);
         Assert.True(before.Enabled);
@@ -221,9 +233,9 @@ public sealed class LibraryReviewServiceTests
 
         await listener.StartAsync(CancellationToken.None);
         await listener.StartAsync(CancellationToken.None);
-        listener.OnItemAdded(null, new ItemChangeEventArgs { Item = new Movie { Path = Movies + "/A.2001.mkv" } });
-        listener.OnItemAdded(null, new ItemChangeEventArgs { Item = new Folder { Path = Movies + "/Folder" } });
-        listener.OnItemAdded(null, new ItemChangeEventArgs { Item = new Movie { Path = Movies + "/Virtual.mkv", IsVirtualItem = true } });
+        listener.OnItemAdded(null, new ItemChangeEventArgs { Item = new Movie { Path = Path.Combine(_movies, "A.2001.mkv") } });
+        listener.OnItemAdded(null, new ItemChangeEventArgs { Item = new Folder { Path = Path.Combine(_movies, "Folder") } });
+        listener.OnItemAdded(null, new ItemChangeEventArgs { Item = new Movie { Path = Path.Combine(_movies, "Virtual.mkv"), IsVirtualItem = true } });
         listener.OnItemAdded(null, new ItemChangeEventArgs());
         listener.OnItemAdded(null, null!);
         await listener.StopAsync(CancellationToken.None);
@@ -240,7 +252,7 @@ public sealed class LibraryReviewServiceTests
         var service = new LibraryReviewService(_planner, _plans, throwing, _clock, NullLogger<LibraryReviewService>.Instance);
         using var listener = new LibraryItemAddedListener(library, service, NullLogger<LibraryItemAddedListener>.Instance);
 
-        listener.OnItemAdded(null, new ItemChangeEventArgs { Item = new Movie { Path = Movies + "/A.2001.mkv" } });
+        listener.OnItemAdded(null, new ItemChangeEventArgs { Item = new Movie { Path = Path.Combine(_movies, "A.2001.mkv") } });
 
         Assert.Equal(0, service.WaitingCount);
     }
@@ -268,12 +280,12 @@ public sealed class LibraryReviewServiceTests
             {
                 Id = Guid.NewGuid(),
                 RootKind = rootKind,
-                RootPath = Movies,
+                RootPath = _movies,
                 CreatedAt = DateTimeOffset.UtcNow,
                 Items = [.. Statuses.Select((status, index) => new PlanItem
                 {
-                    SourcePath = $"{Movies}/{index}.mkv",
-                    DestinationPath = $"{Movies}/{index}/{index}.mkv",
+                    SourcePath = Path.Combine(_movies, $"{index}.mkv"),
+                    DestinationPath = Path.Combine(_movies, $"{index}", $"{index}.mkv"),
                     Class = MediaClass.Movie,
                     Status = status,
                 })],
