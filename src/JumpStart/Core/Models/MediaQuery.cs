@@ -47,6 +47,13 @@ public sealed record MediaQuery
     /// </summary>
     public bool RefreshCache { get; init; }
 
+    /// <summary>
+    /// Gets a value indicating whether the length of the movie file at <see cref="Path"/> may be compared with each
+    /// candidate's runtime when the search alone is not confident. Set by the organizer for a movie file that is not
+    /// one part of a movie split into several files.
+    /// </summary>
+    public bool CompareRuntime { get; init; }
+
     /// <summary>Gets the language tag for providers that accept one, such as <c>en-US</c>.</summary>
     public string LanguageTag => string.IsNullOrEmpty(Country) ? Language : Language + "-" + Country;
 

@@ -63,6 +63,7 @@ public class ServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<IRatingSourceAdapter, ImdbDatasetRatingAdapter>();
 
         serviceCollection.AddSingleton<IEnrichmentSettingsSource, EnrichmentSettingsSource>();
+        serviceCollection.AddSingleton<IMediaLengthReader, JellyfinMediaLengthReader>();
         serviceCollection.AddSingleton<IMetadataEnricher, MetadataAggregationEngine>();
         serviceCollection.AddSingleton<OrganizationPlanner>();
         serviceCollection.AddSingleton<IFileProbe, FileSystemFileProbe>();

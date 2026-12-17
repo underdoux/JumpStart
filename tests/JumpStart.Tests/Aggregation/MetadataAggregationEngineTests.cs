@@ -18,6 +18,7 @@ public class MetadataAggregationEngineTests
     private readonly InMemoryEnrichmentStore _store = new();
     private readonly FakeAdapter _tmdb = new(MetadataSource.Tmdb);
     private readonly FakeAdapter _omdb = new(MetadataSource.Omdb);
+    private readonly FakeLengthReader _lengths = new();
 
     public MetadataAggregationEngineTests()
     {
@@ -233,6 +234,49 @@ public class MetadataAggregationEngineTests
     }
 
     [Fact]
+    public async Task Enrich_UncertainMovie_TheFileLengthPicksTheCandidateWithTheSameRuntime()
+    {
+        UseTwoMoviesNamedDune();
+
+        var result = await Engine(EnrichmentSettings.Default with { MinimumConfidence = 60 }).EnrichAsync(DuneFile(), CancellationToken.None);
+
+        Assert.Equal("movie:tmdb:438631", result!.SubjectKey);
+        Assert.Equal(65, result.Confidence.Value); // 45 title + 10 kind + 10 runtime; the other one gets -10
+        Assert.Equal(["/media/inbox/Dune.mkv"], _lengths.Reads);
+    }
+
+    [Fact]
+    public async Task Enrich_ConfidentMovie_DoesNotReadTheFileLength()
+    {
+        await Engine().EnrichAsync(Movie("The Matrix", 1999) with { Path = "/media/inbox/matrix.mkv", CompareRuntime = true }, CancellationToken.None);
+
+        Assert.Empty(_lengths.Reads);
+    }
+
+    [Fact]
+    public async Task Enrich_WithoutPermissionToCompareRuntime_DoesNotReadTheFileLength()
+    {
+        UseTwoMoviesNamedDune();
+
+        var result = await Engine(EnrichmentSettings.Default with { MinimumConfidence = 60 }).EnrichAsync(DuneFile() with { CompareRuntime = false }, CancellationToken.None);
+
+        Assert.Null(result);
+        Assert.Empty(_lengths.Reads);
+    }
+
+    [Fact]
+    public async Task Enrich_UnreadableFileLength_LeavesTheMatchUncertain()
+    {
+        UseTwoMoviesNamedDune();
+        _lengths.Length = null;
+
+        var result = await Engine(EnrichmentSettings.Default with { MinimumConfidence = 60 }).EnrichAsync(DuneFile(), CancellationToken.None);
+
+        Assert.Null(result);
+        Assert.DoesNotContain(_store.Identifications.Single().Candidates[0].Signals, s => s.StartsWith("runtime", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task Search_ReturnsRankedCandidates()
     {
         var results = await Engine().SearchAsync(Movie("The Matrix", 1999), CancellationToken.None);
@@ -251,7 +295,7 @@ public class MetadataAggregationEngineTests
     public async Task Enrich_PrefersTheImdbRatingsFileOverOmdb()
     {
         var file = new FixedRatings(MetadataSource.ImdbDataset, new ProviderRating(RatingSource.Imdb, MetadataSource.ImdbDataset, 8.6, 10) { Votes = 2_100_000 });
-        var engine = new MetadataAggregationEngine([_tmdb, _omdb], [_omdb, file], _store, new FixedSettings(EnrichmentSettings.Default), new CapturingLogger<MetadataAggregationEngine>());
+        var engine = new MetadataAggregationEngine([_tmdb, _omdb], [_omdb, file], _store, new FixedSettings(EnrichmentSettings.Default), _lengths, new CapturingLogger<MetadataAggregationEngine>());
 
         var result = await engine.EnrichAsync(Movie(ids: new ExternalIds { Tmdb = "603" }), CancellationToken.None);
 
@@ -260,6 +304,17 @@ public class MetadataAggregationEngineTests
         Assert.Equal(2_100_000, imdb.Votes);
         Assert.Equal(8.6f, result.CommunityRating);
         Assert.Contains(result.Ratings, r => r.Source == RatingSource.RottenTomatoes);
+    }
+
+    private static MediaQuery DuneFile()
+        => new() { Kind = MediaKind.Movie, Title = "Dune", Path = "/media/inbox/Dune.mkv", CompareRuntime = true };
+
+    private void UseTwoMoviesNamedDune()
+    {
+        _tmdb.Search = [new MatchCandidate(MetadataSource.Tmdb, "841", "Dune"), new MatchCandidate(MetadataSource.Tmdb, "438631", "Dune")];
+        _tmdb.Details["841"] = new ProviderRecord { Source = MetadataSource.Tmdb, Kind = MediaKind.Movie, Title = "Dune", RuntimeMinutes = 90 };
+        _tmdb.Details["438631"] = new ProviderRecord { Source = MetadataSource.Tmdb, Kind = MediaKind.Movie, Title = "Dune", RuntimeMinutes = 155 };
+        _lengths.Length = TimeSpan.FromMinutes(155.4);
     }
 
     private static MediaQuery OfficeEpisodeFile()
@@ -277,7 +332,20 @@ public class MetadataAggregationEngineTests
         => new() { Kind = MediaKind.Movie, Title = title, Year = year, Ids = ids ?? ExternalIds.Empty };
 
     private MetadataAggregationEngine Engine(EnrichmentSettings? settings = null)
-        => new([_tmdb, _omdb], [_omdb], _store, new FixedSettings(settings ?? EnrichmentSettings.Default), new CapturingLogger<MetadataAggregationEngine>());
+        => new([_tmdb, _omdb], [_omdb], _store, new FixedSettings(settings ?? EnrichmentSettings.Default), _lengths, new CapturingLogger<MetadataAggregationEngine>());
+
+    private sealed class FakeLengthReader : IMediaLengthReader
+    {
+        public TimeSpan? Length { get; set; }
+
+        public List<string> Reads { get; } = [];
+
+        public Task<TimeSpan?> ReadAsync(string path, CancellationToken cancellationToken)
+        {
+            Reads.Add(path);
+            return Task.FromResult(Length);
+        }
+    }
 
     private sealed class FixedSettings(EnrichmentSettings settings) : IEnrichmentSettingsSource
     {
