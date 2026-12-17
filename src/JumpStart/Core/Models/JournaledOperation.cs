@@ -36,4 +36,9 @@ public sealed record JournaledOperation
 
     /// <summary>Gets the per-user watch data captured before the operation moved its primary file.</summary>
     public IReadOnlyList<UserDataSnapshot> UserData { get; init; } = [];
+
+    /// <summary>
+    /// Gets the path whose Jellyfin item still has to receive <see cref="UserData"/>, or null when no restore is owed.
+    /// </summary>
+    public string? UserDataRestorePath { get; init; }
 }

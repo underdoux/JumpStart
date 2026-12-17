@@ -38,7 +38,10 @@ public sealed partial class OperationRecoveryService
         }
     }
 
-    /// <summary>Retries Jellyfin synchronization for operations left pending by a previous process.</summary>
+    /// <summary>
+    /// Retries Jellyfin synchronization for operations left pending by a previous process, and restores watch data that
+    /// crash recovery or an unfinished rollback still owes.
+    /// </summary>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A task representing the asynchronous retry pass.</returns>
     public async Task RetryPendingLibrarySynchronizationAsync(CancellationToken cancellationToken)
@@ -51,6 +54,15 @@ public sealed partial class OperationRecoveryService
                 LogSyncPending(_logger, operationId);
             }
         }
+
+        var restoreIds = await _journal.GetUserDataRestoreIdsAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var operationId in restoreIds)
+        {
+            if (!await _operations.RetryOwedUserDataRestoreAsync(operationId, cancellationToken).ConfigureAwait(false))
+            {
+                LogUserDataRestorePending(_logger, operationId);
+            }
+        }
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Operation {OperationId} was interrupted by a process restart and requires manual inspection")]
@@ -58,4 +70,7 @@ public sealed partial class OperationRecoveryService
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Operation {OperationId} is still waiting for Jellyfin to rediscover its destination")]
     private static partial void LogSyncPending(ILogger logger, Guid operationId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Operation {OperationId} still has watch data to restore once Jellyfin finds its file")]
+    private static partial void LogUserDataRestorePending(ILogger logger, Guid operationId);
 }

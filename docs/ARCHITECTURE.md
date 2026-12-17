@@ -251,7 +251,7 @@ Why SQLite and not JSON files: the operation journal needs atomic, durable state
 | Table | Purpose |
 |---|---|
 | `schema_version` | Single row; current migration number |
-| `operations` ✅ | Journal: operation_id, root_path, destination_root_path (NULL = same as root_path), state, error, timestamps |
+| `operations` ✅ | Journal: operation_id, root_path, destination_root_path (NULL = same as root_path), user_data_restore_path (NULL = no watch-data restore owed), state, error, timestamps |
 | `operation_steps` ✅ | Ordered steps per operation with paths, fingerprint and their own state (write-ahead intents) |
 | `operation_user_data` ✅ | Per-user watch data captured before a move |
 | `plans`, `plan_items` | Pending organization plans and per-item approval status |
@@ -265,7 +265,7 @@ Why SQLite and not JSON files: the operation journal needs atomic, durable state
 | `metadata_history` | item_id, field, old/new hash, source, timestamp |
 | `scan_index` | path, size, mtime, last parse result |
 
-✅ = exists. Migrations: 1 metadata tables (Phase 4), 2 operation journal, 3 `operation_user_data` (Phase 6), 4 `operations.destination_root_path` (Phase 8), 5 the IMDb ratings file (two slots of about 45 MB each for 1.6 million titles). The other tables are planned. Metadata tables are keyed by a **subject key** derived from provider IDs (`movie:tmdb:603`, `series:tmdb:1399`, `season:tmdb:1399:1`, `episode:tmdb:1399:1:1`) rather than a Jellyfin item ID: the data belongs to the title, so it survives a library rescan that assigns new item IDs, and Jellyfin's `GetMetadata` call does not provide an item ID.
+✅ = exists. Migrations: 1 metadata tables (Phase 4), 2 operation journal, 3 `operation_user_data` (Phase 6), 4 `operations.destination_root_path` (Phase 8), 5 the IMDb ratings file (two slots of about 45 MB each for 1.6 million titles), 6 `operations.user_data_restore_path` (watch data still to restore after a crash). The other tables are planned. Metadata tables are keyed by a **subject key** derived from provider IDs (`movie:tmdb:603`, `series:tmdb:1399`, `season:tmdb:1399:1`, `episode:tmdb:1399:1:1`) rather than a Jellyfin item ID: the data belongs to the title, so it survives a library rescan that assigns new item IDs, and Jellyfin's `GetMetadata` call does not provide an item ID.
 
 - `PRAGMA journal_mode=WAL; synchronous=FULL` for the journal; every state transition is one transaction.
 - Forward-only numbered migrations in code; before each migration the DB file is copied to `jumpstart.db.bak-<version>`.
