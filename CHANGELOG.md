@@ -30,6 +30,8 @@ All notable changes to Jump Start are documented here. The format follows [Keep 
 - Crash-safe rollbacks: the rollback intent (`RollingBack` state) and each step's start are journaled before any file moves, startup recovery reconciles an interrupted rollback from fingerprints without touching ambiguous files, and a repeated approved call finishes the restore.
 - Organization API: `POST /JumpStart/Organization/{rootKind}/Plan` generates a read-only plan for a configured root, and `POST /JumpStart/Organization/Execute?planId=&sourcePath=&approved=true` executes one approved item through the journaled executor.
 - Sidecars (Phase 7): folder-level artwork attaches to the folder's single video and keeps its own name at the destination, `<stem>.trickplay/` folders are skipped with a clear reason, and videos, subtitles, NFO files and artwork all move in one journaled, rollback-safe operation.
+- Crash-matrix hardening (Phase 6): folder-creation intent is journaled before a folder is made and plans carry one folder step per missing level, so rollback and recovery remove exactly the empty folders Jump Start created; a failed execution's rollback is journaled as `RollingBack` and survives a crash; a retained cross-volume copy is deleted rather than moved back on rollback; startup recovery removes Jump Start's own unpublished staging copy when the source is proven intact and finishes an interrupted rollback whose files are all proven restored.
+- Design notes: `docs/WATCHED_STATE_CONTINUITY.md` (options for keeping watched state on items without shared provider IDs; decision pending) and `docs/DASHBOARD_ORGANIZER_PLAN.md` (plan review, approval and history/rollback screens).
 
 ### Notes
 

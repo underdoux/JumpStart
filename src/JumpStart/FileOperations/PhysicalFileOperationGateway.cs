@@ -78,6 +78,21 @@ internal sealed class PhysicalFileOperationGateway : IFileOperationGateway
         }
     }
 
+    /// <inheritdoc />
+    public void DeleteFile(string path) => File.Delete(path);
+
+    /// <inheritdoc />
+    public bool DeleteEmptyDirectory(string path)
+    {
+        if (!Directory.Exists(path) || Directory.EnumerateFileSystemEntries(path).Any())
+        {
+            return false;
+        }
+
+        Directory.Delete(path);
+        return true;
+    }
+
     private static bool IsCrossDevice(IOException exception)
     {
         var code = exception.HResult & 0xFFFF;
