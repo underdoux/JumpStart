@@ -98,9 +98,6 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Gets or sets the minimum video size in megabytes for automatic processing (0–102400).</summary>
     public int MinimumVideoSizeMegabytes { get; set; } = 50;
 
-    /// <summary>Gets or sets the maximum concurrent file operations (1–8).</summary>
-    public int MaxConcurrentFileOperations { get; set; } = 2;
-
     /// <summary>Gets or sets the maximum concurrent provider requests (1–16).</summary>
     public int MaxConcurrentProviderRequests { get; set; } = 4;
 
@@ -186,7 +183,6 @@ public class PluginConfiguration : BasePluginConfiguration
         FileStabilityIntervalSeconds = Clamp(nameof(FileStabilityIntervalSeconds), FileStabilityIntervalSeconds, 5, 600, changes);
         FileSettleDelaySeconds = Clamp(nameof(FileSettleDelaySeconds), FileSettleDelaySeconds, 0, 3600, changes);
         MinimumVideoSizeMegabytes = Clamp(nameof(MinimumVideoSizeMegabytes), MinimumVideoSizeMegabytes, 0, 102_400, changes);
-        MaxConcurrentFileOperations = Clamp(nameof(MaxConcurrentFileOperations), MaxConcurrentFileOperations, 1, 8, changes);
         MaxConcurrentProviderRequests = Clamp(nameof(MaxConcurrentProviderRequests), MaxConcurrentProviderRequests, 1, 16, changes);
         MetadataMinimumConfidence = Clamp(nameof(MetadataMinimumConfidence), MetadataMinimumConfidence, MinimumConfidenceFloor, 100, changes);
         UnifiedScoreImdbWeight = Clamp(nameof(UnifiedScoreImdbWeight), UnifiedScoreImdbWeight, 0, 1, changes);
