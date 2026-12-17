@@ -9,9 +9,12 @@ namespace JumpStart.FileOperations;
 internal sealed class NoOpFileLibrarySynchronizer : IFileLibrarySynchronizer
 {
     /// <inheritdoc />
+    public IReadOnlyList<UserDataSnapshot> CaptureUserData(string mediaPath) => [];
+
+    /// <inheritdoc />
     public bool ReportChangeBeginning(IReadOnlyList<PlanStep> steps) => true;
 
     /// <inheritdoc />
-    public Task<bool> ReportChangeCompleteAsync(IReadOnlyList<PlanStep> steps, string? primaryDestination, CancellationToken cancellationToken)
+    public Task<bool> ReportChangeCompleteAsync(IReadOnlyList<PlanStep> steps, string? primaryDestination, IReadOnlyList<UserDataSnapshot> userData, CancellationToken cancellationToken)
         => Task.FromResult(true);
 }

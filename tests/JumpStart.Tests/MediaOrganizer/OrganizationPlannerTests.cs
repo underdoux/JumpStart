@@ -120,6 +120,37 @@ public sealed class OrganizationPlannerTests
     }
 
     [Fact]
+    public async Task EpisodePlanCreatesEachMissingFolderLevelOutermostFirst()
+    {
+        using var temp = new TempDirectory();
+        var source = temp.Combine("Breaking.Bad.S01E01.mkv");
+        await File.WriteAllTextAsync(source, "episode", TestContext.Current.CancellationToken);
+        var episode = new ProviderRecord
+        {
+            Source = MetadataSource.Tmdb,
+            Kind = MediaKind.Episode,
+            Title = "Pilot",
+            Ids = new ExternalIds { Tmdb = "1399" },
+        };
+        var planner = new OrganizationPlanner(new FixedEnricher(episode, 100), new FakeConfigurationAccessor());
+
+        var plan = await planner.PlanAsync(temp.Path, OrganizerRootKind.Tv, 100, 95, NamingTemplateSet.Default, TestContext.Current.CancellationToken);
+
+        var item = Assert.Single(plan.Items);
+        Assert.NotNull(item.DestinationPath);
+        var expected = new List<string>();
+        for (var folder = Path.GetDirectoryName(item.DestinationPath)!; !string.Equals(folder, temp.Path, StringComparison.Ordinal); folder = Path.GetDirectoryName(folder)!)
+        {
+            expected.Insert(0, folder);
+        }
+
+        Assert.True(expected.Count >= 2, "The episode destination should be at least two folders below the root.");
+        var created = item.Steps.Where(step => step.Kind == PlanStepKind.CreateDirectory).Select(step => step.DestinationPath).ToList();
+        Assert.Equal(expected, created);
+        Assert.False(Directory.Exists(expected[0]));
+    }
+
+    [Fact]
     public async Task ConfiguredRootUsesSavedTemplatesAndScanLimit()
     {
         using var temp = new TempDirectory();

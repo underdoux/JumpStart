@@ -87,10 +87,11 @@ public sealed class JumpStartDatabaseTests : IDisposable
         using var current = new JumpStartDatabase(DbPath, SchemaMigrations.All, NullLogger.Instance, TimeProvider.System);
         await current.InitializeAsync(TestContext.Current.CancellationToken);
 
-        Assert.Equal(2, current.SchemaVersion);
+        Assert.Equal(SchemaMigrations.All[^1].Version, current.SchemaVersion);
         Assert.True(File.Exists(DbPath + ".bak-v1"));
         Assert.True(await TableExistsAsync(current, "operations"));
         Assert.True(await TableExistsAsync(current, "operation_steps"));
+        Assert.True(await TableExistsAsync(current, "operation_user_data"));
     }
 
     [Fact]

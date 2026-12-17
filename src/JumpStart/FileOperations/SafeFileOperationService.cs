@@ -188,6 +188,10 @@ public sealed class SafeFileOperationService : IDisposable
                 throw new InvalidOperationException("The operation has steps that were never verified; inspect its journal and files manually.");
             }
 
+            // Read the watch data recorded since the move, so it can follow the file back to its original path.
+            var primaryMove = operation.Steps.FirstOrDefault(step => step.Kind == PlanStepKind.MoveFile);
+            var rollbackUserData = primaryMove is null ? [] : CaptureUserDataForRollback(primaryMove.DestinationPath, operation.UserData);
+
             // Persist the rollback intent before touching any file so a crash here is recoverable.
             await _journal.UpdateOperationAsync(operationId, OperationState.RollingBack, null, cancellationToken).ConfigureAwait(false);
 
@@ -230,7 +234,8 @@ public sealed class SafeFileOperationService : IDisposable
             {
                 _ = await _librarySynchronizer.ReportChangeCompleteAsync(
                     operation.Steps.Select(ToPlanStep).ToArray(),
-                    null,
+                    rolledBack ? primaryMove?.SourcePath : null,
+                    rolledBack ? rollbackUserData : [],
                     CancellationToken.None).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or OperationCanceledException)
@@ -280,8 +285,37 @@ public sealed class SafeFileOperationService : IDisposable
             }
 
             var reconciledSteps = 0;
+            var removedStagingFiles = 0;
             foreach (var stepRecord in operation.Steps)
             {
+                if (stepRecord.State == OperationStepState.Started && stepRecord.Kind == PlanStepKind.CreateDirectory)
+                {
+                    // The folder either exists (the step happened; the Started record carries whether this operation
+                    // created it) or it does not (the step never happened). Nothing on disk is changed here.
+                    try
+                    {
+                        ValidateStep(root, ToPlanStep(stepRecord));
+                        var exists = Directory.Exists(stepRecord.DestinationPath);
+                        await _journal.UpdateStepAsync(
+                            operationId,
+                            stepRecord.Sequence,
+                            exists ? OperationStepState.Done : OperationStepState.Failed,
+                            null,
+                            null,
+                            null,
+                            false,
+                            exists && stepRecord.DirectoryCreated,
+                            cancellationToken).ConfigureAwait(false);
+                        reconciledSteps++;
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or NotSupportedException or SecurityException)
+                    {
+                        // Keep the step Started; the operation is marked NeedsAttention below.
+                    }
+
+                    continue;
+                }
+
                 if (stepRecord.State != OperationStepState.Started || stepRecord.Kind != PlanStepKind.MoveFile)
                 {
                     continue;
@@ -302,9 +336,33 @@ public sealed class SafeFileOperationService : IDisposable
                         continue;
                     }
 
-                    // A staged copy may be partial. Keep it and the operation journal untouched for manual inspection.
                     if (File.Exists(temporaryPath) || Directory.Exists(temporaryPath))
                     {
+                        // Jump Start's own staging file (partial or complete) is removed only when it was never
+                        // published, it is a plain file, and the source still matches its journaled fingerprint, so
+                        // the step provably never applied. Anything else stays untouched for manual inspection.
+                        var staged = new FileInfo(temporaryPath);
+                        var destinationOccupied = File.Exists(step.DestinationPath) || Directory.Exists(step.DestinationPath);
+                        if (staged.Exists
+                            && staged.LinkTarget is null
+                            && !destinationOccupied
+                            && await MatchesJournalFingerprintAsync(step.SourcePath!, stepRecord, cancellationToken).ConfigureAwait(false))
+                        {
+                            _fileOperations.DeleteFile(temporaryPath);
+                            await _journal.UpdateStepAsync(
+                                operationId,
+                                stepRecord.Sequence,
+                                OperationStepState.Failed,
+                                stepRecord.SourceSize,
+                                stepRecord.SourceLastWriteTicks,
+                                stepRecord.Sha256,
+                                false,
+                                false,
+                                cancellationToken).ConfigureAwait(false);
+                            removedStagingFiles++;
+                            reconciledSteps++;
+                        }
+
                         continue;
                     }
 
@@ -364,13 +422,16 @@ public sealed class SafeFileOperationService : IDisposable
                 }
             }
 
+            var stagingNote = removedStagingFiles == 0
+                ? string.Empty
+                : $" {removedStagingFiles} unpublished staging copy(ies) of Jump Start's own were removed because the source was verified intact.";
             var message = reconciledSteps == 0
                 ? "Jump Start restarted while this operation was in progress. No filesystem entries were changed; inspect its journal and files manually."
-                : $"Jump Start restarted while this operation was in progress. {reconciledSteps} move step(s) were reconciled from their journaled fingerprints; no filesystem entries were changed. Inspect the operation before proceeding.";
+                : $"Jump Start restarted while this operation was in progress. {reconciledSteps} step(s) were reconciled from the journal and the files on disk; no media file was moved or changed.{stagingNote} Inspect the operation before proceeding.";
             await _journal.UpdateOperationAsync(operationId, OperationState.NeedsAttention, message, cancellationToken).ConfigureAwait(false);
             try
             {
-                _ = await _librarySynchronizer.ReportChangeCompleteAsync(operation.Steps.Select(ToPlanStep).ToArray(), null, CancellationToken.None).ConfigureAwait(false);
+                _ = await _librarySynchronizer.ReportChangeCompleteAsync(operation.Steps.Select(ToPlanStep).ToArray(), null, [], CancellationToken.None).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or OperationCanceledException)
             {
@@ -396,7 +457,7 @@ public sealed class SafeFileOperationService : IDisposable
 
             var steps = operation.Steps.Select(ToPlanStep).ToArray();
             var primaryDestination = steps.FirstOrDefault(step => step.Kind == PlanStepKind.MoveFile)?.DestinationPath;
-            var synced = await _librarySynchronizer.ReportChangeCompleteAsync(steps, primaryDestination, cancellationToken).ConfigureAwait(false);
+            var synced = await _librarySynchronizer.ReportChangeCompleteAsync(steps, primaryDestination, operation.UserData, cancellationToken).ConfigureAwait(false);
             if (synced)
             {
                 await _journal.UpdateOperationAsync(operationId, OperationState.Completed, null, cancellationToken).ConfigureAwait(false);
@@ -411,9 +472,9 @@ public sealed class SafeFileOperationService : IDisposable
     }
 
     /// <summary>
-    /// Finishes a rollback that a process restart interrupted. Steps already verified as restored (`Reverted`) and
-    /// folders already removed are skipped; remaining `Started` steps are verified and moved back, and steps whose
-    /// restore is ambiguous stay untouched and force `NeedsAttention`.
+    /// Finishes a rollback that a process restart interrupted, or that a failed execution started. Steps already
+    /// restored (`Reverted`) and steps that never applied (`Pending`, `Failed`) are skipped; every other file step is
+    /// verified and moved back, and a step whose restore is ambiguous refuses the retry without touching files.
     /// </summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA3003:Review code for file path injection vulnerabilities", Justification = "Every path comes from the internal write-ahead journal, is confined to a configured root, and is re-validated by ValidateStep before any filesystem access.")]
     private async Task<OperationExecutionResult> ResumeInterruptedRollbackAsync(Guid operationId, JournaledOperation operation, PluginConfiguration settings, CancellationToken cancellationToken)
@@ -422,33 +483,37 @@ public sealed class SafeFileOperationService : IDisposable
         var applied = new List<AppliedStep>();
         foreach (var stepRecord in operation.Steps)
         {
-            if (stepRecord.State is OperationStepState.Reverted or OperationStepState.Done)
+            if (stepRecord.State is OperationStepState.Reverted or OperationStepState.Pending or OperationStepState.Failed)
             {
-                if (stepRecord.Kind == PlanStepKind.CreateDirectory && stepRecord.DirectoryCreated && stepRecord.State == OperationStepState.Done)
+                continue;
+            }
+
+            var step = ToPlanStep(stepRecord);
+            ValidateStep(root, step);
+            if (step.Kind == PlanStepKind.CreateDirectory)
+            {
+                // A folder this operation created is removed later if it is empty; a folder already removed (or
+                // never created) has nothing left to restore.
+                if (stepRecord.DirectoryCreated && Directory.Exists(step.DestinationPath))
                 {
-                    applied.Add(new AppliedStep(stepRecord.Sequence, ToPlanStep(stepRecord), false, [stepRecord.DestinationPath]));
+                    applied.Add(new AppliedStep(stepRecord.Sequence, step, false, [step.DestinationPath]));
+                }
+                else
+                {
+                    await _journal.UpdateStepAsync(operationId, stepRecord.Sequence, OperationStepState.Reverted, null, null, null, false, stepRecord.DirectoryCreated, cancellationToken).ConfigureAwait(false);
                 }
 
                 continue;
             }
 
-            if (stepRecord.State != OperationStepState.Started)
-            {
-                throw new InvalidOperationException("The operation has steps that were never verified; inspect its journal and files manually.");
-            }
-
-            var step = ToPlanStep(stepRecord);
-            ValidateStep(root, step);
-            var destinationExists = step.Kind == PlanStepKind.MoveFile
-                ? File.Exists(step.DestinationPath) || Directory.Exists(step.DestinationPath)
-                : Directory.Exists(step.DestinationPath);
+            var destinationExists = File.Exists(step.DestinationPath) || Directory.Exists(step.DestinationPath);
             if (destinationExists)
             {
-                applied.Add(new AppliedStep(stepRecord.Sequence, step, stepRecord.SourceRetained, stepRecord.DirectoryCreated ? [step.DestinationPath] : []));
+                applied.Add(new AppliedStep(stepRecord.Sequence, step, stepRecord.SourceRetained, []));
             }
-            else if (File.Exists(step.SourcePath))
+            else if (await MatchesJournalFingerprintAsync(step.SourcePath!, stepRecord, cancellationToken).ConfigureAwait(false))
             {
-                // The destination is gone and the source is present: this step was already restored.
+                // The destination is gone and the original is back with its journaled content: already restored.
                 await _journal.UpdateStepAsync(
                     operationId,
                     stepRecord.Sequence,
@@ -478,6 +543,7 @@ public sealed class SafeFileOperationService : IDisposable
             _ = await _librarySynchronizer.ReportChangeCompleteAsync(
                 operation.Steps.Select(ToPlanStep).ToArray(),
                 null,
+                [],
                 CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or OperationCanceledException)
@@ -489,9 +555,10 @@ public sealed class SafeFileOperationService : IDisposable
     }
 
     /// <summary>
-    /// Reconciles a manual rollback that a process restart interrupted. Only outcomes proven by the journaled
-    /// fingerprints are recorded; ambiguous files stay untouched. The operation remains `RollingBack` when any
-    /// step is still unresolved so an approved retry can finish the restore.
+    /// Reconciles a rollback that a process restart interrupted (a manual rollback, or the automatic rollback after a
+    /// failed execution). Only outcomes proven by the journaled fingerprints are recorded and no media file is moved.
+    /// When every file step is proven restored, the empty folders the operation created are removed and the
+    /// operation becomes `RolledBack`; otherwise it stays `RollingBack` until an approved retry finishes it.
     /// </summary>
     private async Task ReconcileInterruptedRollbackAsync(Guid operationId, JournaledOperation operation, CancellationToken cancellationToken)
     {
@@ -506,10 +573,9 @@ public sealed class SafeFileOperationService : IDisposable
             return;
         }
 
-        var resolved = 0;
         foreach (var stepRecord in operation.Steps)
         {
-            if (stepRecord.State != OperationStepState.Started || stepRecord.Kind != PlanStepKind.MoveFile)
+            if (stepRecord.State is not (OperationStepState.Started or OperationStepState.Done) || stepRecord.Kind != PlanStepKind.MoveFile)
             {
                 continue;
             }
@@ -544,7 +610,7 @@ public sealed class SafeFileOperationService : IDisposable
                     continue;
                 }
 
-                if (!File.Exists(step.DestinationPath) && sourceMatches)
+                if (!File.Exists(step.DestinationPath) && !Directory.Exists(step.DestinationPath) && sourceMatches)
                 {
                     await _journal.UpdateStepAsync(
                         operationId,
@@ -556,18 +622,19 @@ public sealed class SafeFileOperationService : IDisposable
                         stepRecord.SourceRetained,
                         stepRecord.DirectoryCreated,
                         cancellationToken).ConfigureAwait(false);
-                    resolved++;
                 }
 
-                // Destination present and source absent with no other proof: ambiguous. Leave Started untouched.
+                // Destination present and source absent with no other proof: ambiguous. Leave it for the approved retry.
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException or InvalidOperationException or ArgumentException or NotSupportedException or SecurityException)
             {
-                // Keep ambiguous steps Started; the retry pass decides below.
+                // Keep ambiguous steps as they are; the approved retry decides.
             }
         }
 
-        var unresolved = operation.Steps.Count(step => step.State is OperationStepState.Pending or OperationStepState.Started or OperationStepState.Failed);
+        // Decide from the journal as it is now, after the proven outcomes above were recorded.
+        var current = await _journal.GetAsync(operationId, cancellationToken).ConfigureAwait(false) ?? operation;
+        var unresolved = current.Steps.Count(step => step.Kind == PlanStepKind.MoveFile && step.State is OperationStepState.Started or OperationStepState.Done);
         if (unresolved > 0)
         {
             await _journal.UpdateOperationAsync(
@@ -578,21 +645,27 @@ public sealed class SafeFileOperationService : IDisposable
             return;
         }
 
-        var directorySteps = operation.Steps
-            .Where(step => step.Kind == PlanStepKind.CreateDirectory && step.DirectoryCreated && step.State == OperationStepState.Done)
+        var directorySteps = current.Steps
+            .Where(step => step.Kind == PlanStepKind.CreateDirectory && step.DirectoryCreated && step.State is OperationStepState.Started or OperationStepState.Done)
             .Select(step => new AppliedStep(step.Sequence, ToPlanStep(step), false, [step.DestinationPath]))
             .ToList();
-        var removedFolders = await RemoveCreatedDirectoriesAsync(root, directorySteps).ConfigureAwait(false);
+        var foldersRemoved = RemoveCreatedDirectories(directorySteps);
+        foreach (var directoryStep in directorySteps.Where(step => !Directory.Exists(step.Step.DestinationPath)))
+        {
+            await _journal.UpdateStepAsync(operationId, directoryStep.Sequence, OperationStepState.Reverted, null, null, null, false, true, cancellationToken).ConfigureAwait(false);
+        }
+
         await _journal.UpdateOperationAsync(
             operationId,
             OperationState.RolledBack,
-            null,
+            foldersRemoved ? null : "The files were restored, but a folder Jump Start created could not be removed.",
             cancellationToken).ConfigureAwait(false);
         try
         {
             _ = await _librarySynchronizer.ReportChangeCompleteAsync(
                 operation.Steps.Select(ToPlanStep).ToArray(),
                 null,
+                [],
                 CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or OperationCanceledException)
@@ -601,7 +674,24 @@ public sealed class SafeFileOperationService : IDisposable
         }
     }
 
-    private static async Task<bool> RemoveCreatedDirectoriesAsync(string root, List<AppliedStep> directorySteps)
+    /// <summary>
+    /// Reads the watch data at the moved file's current path for a rollback. When Jellyfin cannot be read, the
+    /// snapshot journaled before the move is used instead, so a rollback is never blocked by a user-data read.
+    /// </summary>
+    private IReadOnlyList<UserDataSnapshot> CaptureUserDataForRollback(string currentPath, IReadOnlyList<UserDataSnapshot> journaled)
+    {
+        try
+        {
+            var current = _librarySynchronizer.CaptureUserData(currentPath);
+            return current.Count > 0 ? current : journaled;
+        }
+        catch (UserDataSnapshotException)
+        {
+            return journaled;
+        }
+    }
+
+    private bool RemoveCreatedDirectories(List<AppliedStep> directorySteps)
     {
         var success = true;
         for (var index = directorySteps.Count - 1; index >= 0; index--)
@@ -611,10 +701,7 @@ public sealed class SafeFileOperationService : IDisposable
             {
                 try
                 {
-                    if (Directory.Exists(directory) && Directory.GetFileSystemEntries(directory).Length == 0)
-                    {
-                        Directory.Delete(directory);
-                    }
+                    _fileOperations.DeleteEmptyDirectory(directory);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
@@ -648,8 +735,13 @@ public sealed class SafeFileOperationService : IDisposable
 
         ValidateSteps(canonicalRoot, item.Steps);
         PreflightDestinationAccess(canonicalRoot, item.Steps, cancellationToken);
+
+        // Read every user's watch data before anything is journaled or moved, so it can be restored even when
+        // Jellyfin has no shared provider ID to reattach it by. A failed read stops the move here.
+        var userData = _librarySynchronizer.CaptureUserData(videoStep.SourcePath!);
         var operationId = Guid.NewGuid();
         await _journal.BeginAsync(operationId, canonicalRoot, item.Steps, cancellationToken).ConfigureAwait(false);
+        await _journal.SaveUserDataSnapshotAsync(operationId, userData, cancellationToken).ConfigureAwait(false);
         var changeBeginningReported = _librarySynchronizer.ReportChangeBeginning(item.Steps);
 
         var applied = new List<AppliedStep>();
@@ -668,7 +760,10 @@ public sealed class SafeFileOperationService : IDisposable
                 {
                     var missingDirectories = GetMissingDirectories(canonicalRoot, step.DestinationPath);
                     var created = missingDirectories.Count > 0;
-                    await _journal.UpdateStepAsync(operationId, sequence, OperationStepState.Started, null, null, null, false, false, cancellationToken).ConfigureAwait(false);
+
+                    // The Started record carries the creation intent, so recovery can tell a folder this operation
+                    // created (and may later remove when empty) from one that already existed.
+                    await _journal.UpdateStepAsync(operationId, sequence, OperationStepState.Started, null, null, null, false, created, cancellationToken).ConfigureAwait(false);
                     if (created)
                     {
                         _fileOperations.CreateDirectory(step.DestinationPath);
@@ -753,7 +848,9 @@ public sealed class SafeFileOperationService : IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException or CryptographicException or InvalidOperationException or ArgumentException or NotSupportedException or SecurityException or Microsoft.Data.Sqlite.SqliteException)
         {
-            if (activeSequence >= 0)
+            // A step whose file work already happened stays Started: the rollback below decides its outcome from the
+            // journaled fingerprint. Only a step that provably never applied is recorded as Failed.
+            if (activeSequence >= 0 && !applied.Any(step => step.Sequence == activeSequence))
             {
                 try
                 {
@@ -776,6 +873,17 @@ public sealed class SafeFileOperationService : IDisposable
                 }
             }
 
+            if (applied.Count > 0)
+            {
+                // Persist the rollback intent before any file moves back, so a crash during this rollback is
+                // reconciled as an interrupted rollback and can be finished by an approved retry.
+                await _journal.UpdateOperationAsync(
+                    operationId,
+                    OperationState.RollingBack,
+                    "The operation failed; Jump Start is restoring the steps it had completed.",
+                    CancellationToken.None).ConfigureAwait(false);
+            }
+
             var rolledBack = await RollBackAppliedAsync(operationId, canonicalRoot, applied).ConfigureAwait(false);
             finalState = rolledBack ? OperationState.RolledBack : OperationState.NeedsAttention;
             finalMessage = ex is InsufficientDestinationSpaceException
@@ -790,6 +898,7 @@ public sealed class SafeFileOperationService : IDisposable
             synchronized = await _librarySynchronizer.ReportChangeCompleteAsync(
                 item.Steps,
                 finalState == OperationState.Completed ? item.DestinationPath : null,
+                finalState == OperationState.Completed ? userData : [],
                 CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or OperationCanceledException)
@@ -826,45 +935,50 @@ public sealed class SafeFileOperationService : IDisposable
                 {
                     foreach (var directory in appliedStep.CreatedDirectories)
                     {
-                        if (Directory.Exists(directory) && Directory.GetFileSystemEntries(directory).Length == 0)
-                        {
-                            Directory.Delete(directory);
-                        }
+                        _fileOperations.DeleteEmptyDirectory(directory);
                     }
+
+                    await _journal.UpdateStepAsync(operationId, appliedStep.Sequence, OperationStepState.Reverted, null, null, null, false, appliedStep.CreatedDirectories.Count > 0, CancellationToken.None).ConfigureAwait(false);
+                    continue;
+                }
+
+                var entry = await _journal.GetAsync(operationId, CancellationToken.None).ConfigureAwait(false);
+                var stepRecord = entry?.Steps[appliedStep.Sequence] ?? throw new IOException("The operation journal entry is missing.");
+                ValidateStep(root, appliedStep.Step);
+                if (stepRecord.SourceSize is not long expectedSize || stepRecord.Sha256 is null)
+                {
+                    throw new IOException("The operation journal has no fingerprint for rollback.");
+                }
+
+                // Journal the restore intent (with the retained-source flag) before touching the files, so recovery can
+                // reconcile this step from fingerprints if the process stops in the middle of the restore.
+                if (stepRecord.State != OperationStepState.Started || stepRecord.SourceRetained != appliedStep.SourceRetained)
+                {
+                    await _journal.UpdateStepAsync(operationId, appliedStep.Sequence, OperationStepState.Started, expectedSize, stepRecord.SourceLastWriteTicks, stepRecord.Sha256, appliedStep.SourceRetained, false, CancellationToken.None).ConfigureAwait(false);
+                }
+
+                await VerifyFileAsync(appliedStep.Step.DestinationPath, expectedSize, stepRecord.Sha256, CancellationToken.None).ConfigureAwait(false);
+                _fileOperations.AfterFileVerified(appliedStep.Step.DestinationPath);
+                if (appliedStep.SourceRetained)
+                {
+                    await VerifyFileAsync(appliedStep.Step.SourcePath!, expectedSize, stepRecord.Sha256, CancellationToken.None).ConfigureAwait(false);
+                    _fileOperations.AfterFileVerified(appliedStep.Step.SourcePath!);
+                    _fileOperations.DeleteFile(appliedStep.Step.DestinationPath);
                 }
                 else
                 {
-                    var entry = await _journal.GetAsync(operationId, CancellationToken.None).ConfigureAwait(false);
-                    var stepRecord = entry?.Steps[appliedStep.Sequence] ?? throw new IOException("The operation journal entry is missing.");
-                    ValidateStep(root, appliedStep.Step);
-                    if (stepRecord.SourceSize is not long expectedSize || stepRecord.Sha256 is null)
+                    if (File.Exists(appliedStep.Step.SourcePath) || Directory.Exists(appliedStep.Step.SourcePath))
                     {
-                        throw new IOException("The operation journal has no fingerprint for rollback.");
+                        throw new IOException("The original path is occupied; rollback will not overwrite it.");
                     }
 
-                    await VerifyFileAsync(appliedStep.Step.DestinationPath, expectedSize, stepRecord.Sha256, CancellationToken.None).ConfigureAwait(false);
-                    _fileOperations.AfterFileVerified(appliedStep.Step.DestinationPath);
-                    if (appliedStep.SourceRetained)
-                    {
-                        await VerifyFileAsync(appliedStep.Step.SourcePath!, expectedSize, stepRecord.Sha256, CancellationToken.None).ConfigureAwait(false);
-                        _fileOperations.AfterFileVerified(appliedStep.Step.SourcePath!);
-                        File.Delete(appliedStep.Step.DestinationPath);
-                    }
-                    else
-                    {
-                        if (File.Exists(appliedStep.Step.SourcePath) || Directory.Exists(appliedStep.Step.SourcePath))
-                        {
-                            throw new IOException("The original path is occupied; rollback will not overwrite it.");
-                        }
-
-                        Directory.CreateDirectory(Path.GetDirectoryName(appliedStep.Step.SourcePath!)!);
-                        _fileOperations.MoveFile(appliedStep.Step.DestinationPath, appliedStep.Step.SourcePath!);
-                        await VerifyFileAsync(appliedStep.Step.SourcePath!, expectedSize, stepRecord.Sha256, CancellationToken.None).ConfigureAwait(false);
-                        _fileOperations.AfterFileVerified(appliedStep.Step.SourcePath!);
-                    }
+                    Directory.CreateDirectory(Path.GetDirectoryName(appliedStep.Step.SourcePath!)!);
+                    _fileOperations.MoveFile(appliedStep.Step.DestinationPath, appliedStep.Step.SourcePath!);
+                    await VerifyFileAsync(appliedStep.Step.SourcePath!, expectedSize, stepRecord.Sha256, CancellationToken.None).ConfigureAwait(false);
+                    _fileOperations.AfterFileVerified(appliedStep.Step.SourcePath!);
                 }
 
-                await _journal.UpdateStepAsync(operationId, appliedStep.Sequence, OperationStepState.Reverted, null, null, null, appliedStep.SourceRetained, appliedStep.CreatedDirectories.Count > 0, CancellationToken.None).ConfigureAwait(false);
+                await _journal.UpdateStepAsync(operationId, appliedStep.Sequence, OperationStepState.Reverted, expectedSize, stepRecord.SourceLastWriteTicks, stepRecord.Sha256, appliedStep.SourceRetained, false, CancellationToken.None).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException or InvalidOperationException)
             {
@@ -1113,6 +1227,7 @@ public sealed class SafeFileOperationService : IDisposable
         }
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA3003:Review code for file path injection vulnerabilities", Justification = "Callers pass only journaled paths that ValidateStep has confined to a configured root.")]
     private static async Task<bool> MatchesJournalFingerprintAsync(string path, JournaledOperationStep step, CancellationToken cancellationToken)
     {
         if (step.SourceSize is not long expectedSize || step.SourceLastWriteTicks is not long expectedTicks || step.Sha256 is null)

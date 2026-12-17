@@ -18,6 +18,13 @@ public interface IOperationJournal
     /// <returns>A task representing the asynchronous operation.</returns>
     Task BeginAsync(Guid operationId, string rootPath, IReadOnlyList<PlanStep> steps, CancellationToken cancellationToken);
 
+    /// <summary>Persists the per-user watch data captured before the operation moves any file.</summary>
+    /// <param name="operationId">The operation ID.</param>
+    /// <param name="userData">The users whose watch data was not empty.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task that completes when the snapshot is durable.</returns>
+    Task SaveUserDataSnapshotAsync(Guid operationId, IReadOnlyList<UserDataSnapshot> userData, CancellationToken cancellationToken);
+
     /// <summary>Persists a step state and its source fingerprint.</summary>
     /// <param name="operationId">The operation identifier.</param>
     /// <param name="sequence">The step's zero-based sequence.</param>

@@ -26,6 +26,15 @@ internal interface IFileOperationGateway
     /// <param name="sourcePath">The existing source file.</param>
     /// <param name="destinationPath">The destination path, which must not exist.</param>
     void MoveFile(string sourcePath, string destinationPath);
+
+    /// <summary>Deletes a file that Jump Start itself created and has verified (a retained-source copy or its own staging file).</summary>
+    /// <param name="path">The file to delete.</param>
+    void DeleteFile(string path);
+
+    /// <summary>Deletes a folder that Jump Start created, only when it is empty.</summary>
+    /// <param name="path">The folder to delete.</param>
+    /// <returns><see langword="true"/> when the folder was removed; <see langword="false"/> when it was absent or not empty.</returns>
+    bool DeleteEmptyDirectory(string path);
 }
 
 /// <summary>Signals the platform's cross-device move error.</summary>

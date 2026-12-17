@@ -30,4 +30,17 @@ public sealed class NoOpFileOperationGateway : IFileOperationGateway
         => new DirectoryInfo(directoryPath).Root is { } root ? new DriveInfo(root.FullName).AvailableFreeSpace : 0;
 
     public void MoveFile(string sourcePath, string destinationPath) => File.Move(sourcePath, destinationPath);
+
+    public void DeleteFile(string path) => File.Delete(path);
+
+    public bool DeleteEmptyDirectory(string path)
+    {
+        if (!Directory.Exists(path) || Directory.GetFileSystemEntries(path).Length > 0)
+        {
+            return false;
+        }
+
+        Directory.Delete(path);
+        return true;
+    }
 }

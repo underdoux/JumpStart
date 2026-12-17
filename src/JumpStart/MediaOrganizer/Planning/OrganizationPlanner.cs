@@ -134,6 +134,29 @@ public class OrganizationPlanner
         return Path.Combine(directory, newName);
     }
 
+    /// <summary>Lists the folders between the root and <paramref name="directory"/> that do not exist yet, outermost first.</summary>
+    private static List<string> MissingDirectoryLevels(string root, string directory)
+    {
+        var missing = new List<string>();
+        var current = directory;
+        while (!Directory.Exists(current)
+            && !string.Equals(current, root, PathValidator.Comparison)
+            && PathValidator.IsBelow(root, current))
+        {
+            missing.Add(current);
+            var parent = Path.GetDirectoryName(current);
+            if (parent is null)
+            {
+                break;
+            }
+
+            current = parent;
+        }
+
+        missing.Reverse();
+        return missing;
+    }
+
     private static bool TryAddSidecarStep(List<PlanStep> steps, ScannedFile sidecar, string sidecarDestination, string root)
     {
         if (PathValidator.CheckInside(root, sidecarDestination) is not null)
@@ -332,9 +355,11 @@ public class OrganizationPlanner
         var steps = new List<PlanStep>();
         if (status is (PlanItemStatus.Ready or PlanItemStatus.RequiresReview) && confidence >= minimumConfidence && collisions.Count == 0)
         {
-            if (!Directory.Exists(directory))
+            // One step per missing folder level (outermost first), so the journal records every folder this
+            // operation creates and a later rollback can remove each of them, not only the innermost one.
+            foreach (var missingDirectory in MissingDirectoryLevels(root, directory))
             {
-                steps.Add(new PlanStep(PlanStepKind.CreateDirectory, null, directory));
+                steps.Add(new PlanStep(PlanStepKind.CreateDirectory, null, missingDirectory));
             }
 
             steps.Add(new PlanStep(PlanStepKind.MoveFile, video.File.Path, destination)
