@@ -41,76 +41,50 @@ public sealed class InboxSoakTests
         var random = new Random(seed);
         var clock = new ManualClock(_start);
         var probe = new SimulatedInbox();
-        var planner = new CountingPlanner();
-        var plans = new PlanRegistry();
-        var review = new InboxReviewService(planner, plans, probe, clock, NullLogger<InboxReviewService>.Instance);
-        var gate = new CheckingHandler(probe, review);
-        var monitor = new FileStabilityMonitor(new FakeConfigurationAccessor(new PluginConfiguration()), probe, clock);
-        var pipeline = new InboxPipeline(monitor, gate, clock);
-        var queue = new InboxWorkChannel(1000);
+        var downloads = CreateDownloads(random, probe);
+        var server = new SimulatedServer(clock, probe);
+
+        await server.RunAsync(downloads, random, _start + _length, TestContext.Current.CancellationToken);
+
+        Assert.All(downloads, d => Assert.True(d.Finished, $"{d.Path} did not finish in the simulation."));
+        Assert.Empty(server.Gate.Early);
+        Assert.Equal(downloads.Select(d => d.Path).Order(), server.Gate.Handed.Distinct().Order());
+        Assert.Equal(downloads.Count, server.NewFilesPlanned);
+        Assert.Equal(0, server.Review.WaitingCount);
+        Assert.Null(server.Review.LastError);
+        Assert.InRange(server.Planner.Calls, 1, downloads.Count);
+        Assert.NotNull(server.Plans.Get(server.LastPlan!.Value));
+    }
+
+    [Theory]
+    [InlineData(20261218)]
+    [InlineData(7)]
+    [InlineData(424242)]
+    public async Task RestartWithQueuedWork_LosesNothing_AndHandsNothingOnEarly(int seed)
+    {
+        var random = new Random(seed);
+        var clock = new ManualClock(_start);
+        var probe = new SimulatedInbox();
         var downloads = CreateDownloads(random, probe);
         var ct = TestContext.Current.CancellationToken;
 
-        var nextScan = _start;
-        var newFilesPlanned = 0;
-        Guid? lastPlan = null;
-        while (clock.GetUtcNow() < _start + _length)
-        {
-            var now = clock.GetUtcNow();
-            foreach (var download in downloads)
-            {
-                for (var writes = download.Advance(now, random); writes > 0; writes--)
-                {
-                    // A real watcher raises several Changed events for one write.
-                    queue.TryEnqueue(download.Path);
-                    queue.TryEnqueue(download.Path);
-                }
-            }
+        // Stop the server mid-way, with downloads running, files waiting for another check and a plan prepared.
+        var before = new SimulatedServer(clock, probe);
+        await before.RunAsync(downloads, random, _start + TimeSpan.FromHours(3), ct);
+        Assert.Contains(downloads, d => !d.Finished);
+        Assert.True(before.Pipeline.PendingCount > 0 || before.Review.WaitingCount > 0, "Nothing was queued at the restart.");
 
-            if (now >= nextScan)
-            {
-                nextScan = now + _scanInterval;
-                foreach (var path in probe.Paths)
-                {
-                    queue.TryEnqueue(path);
-                }
-            }
-
-            foreach (var path in pipeline.TakeDue())
-            {
-                queue.TryEnqueue(path);
-            }
-
-            while (queue.Count > 0)
-            {
-                var path = await queue.DequeueAsync(ct);
-                try
-                {
-                    await pipeline.ProcessAsync(path, ct);
-                }
-                finally
-                {
-                    queue.Release(path);
-                }
-            }
-
-            if (await review.PrepareIfDueAsync(ct) && review.Latest is { } latest && latest.PlanId != lastPlan)
-            {
-                lastPlan = latest.PlanId;
-                newFilesPlanned += latest.NewFiles;
-            }
-
-            clock.Advance(_tick);
-        }
+        // A restart forgets everything held in memory: the queue, the checks in progress and the prepared plan.
+        var after = new SimulatedServer(clock, probe);
+        await after.RunAsync(downloads, random, _start + _length, ct);
 
         Assert.All(downloads, d => Assert.True(d.Finished, $"{d.Path} did not finish in the simulation."));
-        Assert.Empty(gate.Early);
-        Assert.Equal(downloads.Select(d => d.Path).Order(), gate.Handed.Distinct().Order());
-        Assert.Equal(downloads.Count, newFilesPlanned);
-        Assert.Equal(0, review.WaitingCount);
-        Assert.Null(review.LastError);
-        Assert.InRange(planner.Calls, 1, downloads.Count);
-        Assert.NotNull(plans.Get(lastPlan!.Value));
+        Assert.Empty(before.Gate.Early);
+        Assert.Empty(after.Gate.Early);
+        Assert.Equal(downloads.Select(d => d.Path).Order(), after.Gate.Handed.Distinct().Order());
+        Assert.Equal(downloads.Count, after.NewFilesPlanned);
+        Assert.Equal(0, after.Review.WaitingCount);
+        Assert.Null(after.Review.LastError);
     }
 
     private static List<Download> CreateDownloads(Random random, SimulatedInbox probe)
@@ -129,6 +103,95 @@ public sealed class InboxSoakTests
         }
 
         return downloads;
+    }
+
+    /// <summary>
+    /// One run of the server: the real queue, stability monitor, pipeline and approval service, driven the way
+    /// <see cref="InboxWatcherService"/> drives them. A new instance is a restart.
+    /// </summary>
+    private sealed class SimulatedServer
+    {
+        private readonly ManualClock _clock;
+        private readonly SimulatedInbox _probe;
+        private readonly InboxWorkChannel _queue = new(1000);
+
+        public SimulatedServer(ManualClock clock, SimulatedInbox probe)
+        {
+            _clock = clock;
+            _probe = probe;
+            Review = new InboxReviewService(Planner, Plans, probe, clock, NullLogger<InboxReviewService>.Instance);
+            Gate = new CheckingHandler(probe, Review);
+            var monitor = new FileStabilityMonitor(new FakeConfigurationAccessor(new PluginConfiguration()), probe, clock);
+            Pipeline = new InboxPipeline(monitor, Gate, clock);
+        }
+
+        public CountingPlanner Planner { get; } = new();
+
+        public PlanRegistry Plans { get; } = new();
+
+        public InboxReviewService Review { get; }
+
+        public CheckingHandler Gate { get; }
+
+        public InboxPipeline Pipeline { get; }
+
+        public int NewFilesPlanned { get; private set; }
+
+        public Guid? LastPlan { get; private set; }
+
+        public async Task RunAsync(IReadOnlyList<Download> downloads, Random random, DateTimeOffset until, CancellationToken cancellationToken)
+        {
+            // The watcher scans the inbox when it starts, then every 10 minutes.
+            var nextScan = _clock.GetUtcNow();
+            while (_clock.GetUtcNow() < until)
+            {
+                var now = _clock.GetUtcNow();
+                foreach (var download in downloads)
+                {
+                    for (var writes = download.Advance(now, random); writes > 0; writes--)
+                    {
+                        // A real watcher raises several Changed events for one write.
+                        _queue.TryEnqueue(download.Path);
+                        _queue.TryEnqueue(download.Path);
+                    }
+                }
+
+                if (now >= nextScan)
+                {
+                    nextScan = now + _scanInterval;
+                    foreach (var path in _probe.Paths)
+                    {
+                        _queue.TryEnqueue(path);
+                    }
+                }
+
+                foreach (var path in Pipeline.TakeDue())
+                {
+                    _queue.TryEnqueue(path);
+                }
+
+                while (_queue.Count > 0)
+                {
+                    var path = await _queue.DequeueAsync(cancellationToken);
+                    try
+                    {
+                        await Pipeline.ProcessAsync(path, cancellationToken);
+                    }
+                    finally
+                    {
+                        _queue.Release(path);
+                    }
+                }
+
+                if (await Review.PrepareIfDueAsync(cancellationToken) && Review.Latest is { } latest && latest.PlanId != LastPlan)
+                {
+                    LastPlan = latest.PlanId;
+                    NewFilesPlanned += latest.NewFiles;
+                }
+
+                _clock.Advance(_tick);
+            }
+        }
     }
 
     /// <summary>How a download client shows that it is still writing.</summary>
