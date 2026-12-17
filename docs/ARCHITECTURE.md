@@ -220,7 +220,7 @@ Manual and automatic modes differ only in who makes the plan. A person always pa
 
 ## 8. Background processing
 
-> Planned, except that provider requests are rate-limited, the executor runs one operation at a time, and the inbox has its own queue (`InboxWorkChannel`: bounded at 1,000, de-duplicated, one worker; a full queue drops the path and the next scan finds it again, so event handlers never wait). The other queues do not exist yet.
+> Planned, except that provider requests are rate-limited per provider and limited in flight across all providers (`MaxConcurrentProviderRequests`, read on every request; a retry's backoff does not hold a slot), the executor runs one operation at a time, and the inbox has its own queue (`InboxWorkChannel`: bounded at 1,000, de-duplicated, one worker; a full queue drops the path and the next scan finds it again, so event handlers never wait). The other queues do not exist yet.
 
 | Queue | Default concurrency | Notes |
 |---|---|---|

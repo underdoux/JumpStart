@@ -6,6 +6,7 @@ All notable changes to Jump Start are documented here. The format follows [Keep 
 
 ### Added
 
+- The setting "Maximum concurrent provider requests" now works: Jump Start keeps at most that many requests to TMDB, OMDb and other providers in flight at once (default 4). A change takes effect without a restart.
 - New setting "Plan new library items" (off by default): when Jellyfin adds a film or episode to the Movies, TV or Anime folder, Jump Start prepares a plan for it and shows it on the Organize tab with a button to open it. Nothing moves until you approve it there. New API: `GET /JumpStart/Organization/Library/Review`.
 - Automatic mode prepares a plan for finished downloads in the inbox and shows it on the Organize tab ("Show this plan"). It never moves a file: every move still needs your approval there. New API: `GET /JumpStart/Organization/Inbox/Review`, `GET /JumpStart/Organization/Plans/{planId}`.
 - Plugin foundation for Jellyfin 12.x (`net10.0`, `targetAbi 12.0.0.0`) with permanent plugin GUID `869d2f4b-0e87-4de9-b59b-4c4c1fa12ca2`.

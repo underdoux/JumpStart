@@ -66,6 +66,7 @@
 | Field priority policy (defaults from PROVIDER_ANALYSIS §4, per-field overrides), field merger (language, date sanity, de-duplication, provenance hashes) | `Aggregation/` | ✅ |
 | `MetadataAggregationEngine`: TMDB identity (ID → find → search), threshold, secondary adapters, ratings, provenance | `Aggregation/` | ✅ |
 | `ProviderHttpClient`: cache, health block, token bucket, retries with `Retry-After`, safe error messages, no URL logging | `Providers/Http/` | ✅ |
+| Limit on provider requests in flight across all providers (`MaxConcurrentProviderRequests`, default 4, read on every request; a retry's backoff leaves its slot) | `Providers/Http/ConcurrencyGate.cs`, `ProviderHttpClient.cs` | ✅ 4 gate tests and 1 client test; the client test fails without the limit |
 | `ArtworkDownloader` (HTTPS allow-list `image.tmdb.org`) | `Providers/Http/` | ✅ |
 | TMDB adapter (movies, series, seasons, episodes; v3 key or v4 token) | `Providers/Tmdb/` | ✅ synthetic fixtures; ✅ live 401 handling |
 | OMDb adapter (details by IMDb ID; IMDb, Rotten Tomatoes, Metacritic ratings; daily quota and invalid-key handling) | `Providers/Omdb/` | ✅ synthetic fixtures |
@@ -161,7 +162,7 @@ An inbox item, or a film Jellyfin added to a library, moves only when an adminis
 
 - `dotnet build JumpStart.slnx -c Release --no-restore`: succeeded, 0 warnings, 0 errors (Jellyfin 12.0.0).
 - `dotnet format JumpStart.slnx --verify-no-changes --no-restore`: clean.
-- `dotnet test JumpStart.slnx -c Release --no-build`: 418 passed, 0 failed, 0 skipped (Linux).
+- `dotnet test JumpStart.slnx -c Release --no-build`: 423 passed, 0 failed, 0 skipped (Linux).
 - Provider tests use **synthetic** fixtures written from the TMDB and OMDb API references (`tests/fixtures/providers/README.md`), not recorded responses. They will be compared with real responses during the live smoke test.
 - Live check on Jellyfin 12.4.0 built from the `v12.4` source tag (2026-12-18, no web client): the plugin loads, migrations 1–4 apply, `Health`, `Secrets`, `Providers` and the configuration page answer; without a token the API returns 401; a saved key shows only as set and appears in no log or configuration file; `Providers/{source}/Test` returns a plain message without a key and on a connection failure. TMDB and OMDb were not reachable from the build environment, so no live provider call and no live move were made. This check found the plan failure fixed under Fixed in the changelog, and that approving an item of a plan just made returned 404 because the plan was never stored (also fixed).
 - Live spikes on Jellyfin 12.4.0: S1–S6 passed for items with a shared provider ID. See [JELLYFIN_INTEGRATION.md §7](docs/JELLYFIN_INTEGRATION.md#7-phase-2-spike-verify-before-building-on-it). Inbox moves have not been tried on a live server.
@@ -178,7 +179,7 @@ Phase 2 correction: Dependabot ignores `Jellyfin.*` and `Microsoft.Data.Sqlite` 
 - Dashboard JavaScript has been checked only in jsdom against a mocked `ApiClient` (2026-12-18). It has not run in a real browser on a Jellyfin server, so Jellyfin's own `ApiClient`, styles and dialogs are unverified.
 - **A prepared plan is lost on restart.** Automatic mode keeps its inbox plan in memory. After a restart the Organize tab says so, and the next full scan plans the inbox again.
 - **Approved items stay in a prepared plan.** The Organize tab opens the plan as it was prepared; items moved since then fail with a plain message when approved again. Making a new plan shows the current inbox.
-- **Settings without effect.** These are stored and shown on the dashboard, but no code acts on them: `EnableAutomaticRenameMove` and `RequireApproval` (automatic mode never moves, ADR-015), `MaxConcurrentFileOperations`, `MaxConcurrentProviderRequests`, `PreserveExistingMetadata`. `CrossVolumeSourcePolicy = RemoveSourceAfterVerification` makes a cross-volume move fail instead of removing the source.
+- **Settings without effect.** These are stored and shown on the dashboard, but no code acts on them: `EnableAutomaticRenameMove` and `RequireApproval` (automatic mode never moves, ADR-015), `MaxConcurrentFileOperations`, `PreserveExistingMetadata`. `CrossVolumeSourcePolicy = RemoveSourceAfterVerification` makes a cross-volume move fail instead of removing the source.
 - **Inbox on another volume.** The verified copy leaves the original in the inbox (`KeepSource`), so the next plan lists it again as a collision. Harmless for manual use; automatic mode must handle it (see Next actions).
 - **A new library's first scan adds every film.** With "Plan new library items" on, adding a whole library to Jellyfin makes one large plan for it (at most 10,000 waiting items are kept). Nothing moves without approval.
 - **Anime in the inbox** goes to the TV or Movies root. The inbox never targets the Anime root.
@@ -255,7 +256,8 @@ Can run at any time. Use a throwaway library with generated files.
 
 One PR each, in this order. A change to a safe default, or anything that deletes a source file, needs the owner's approval first.
 
-- `MaxConcurrentFileOperations` and `MaxConcurrentProviderRequests` (stored, no effect yet).
+- ~~`MaxConcurrentProviderRequests`~~ done: at most that many provider requests are in flight at once, across all providers.
+- `MaxConcurrentFileOperations` (stored, no effect yet). The executor moves one item at a time on purpose; ask the owner whether to keep that and drop the setting.
 - `PreserveExistingMetadata` (stored, no effect yet).
 - Preview before the first run (FILE_OPERATION_SAFETY §3).
 - Restore watch data for executions and rollbacks interrupted by a crash.

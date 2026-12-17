@@ -144,8 +144,88 @@ public sealed class ProviderHttpClientTests : IDisposable
         Assert.Empty(_host.Handler.Requests);
     }
 
+    [Fact]
+    public async Task RequestsInFlight_StayWithinTheConfiguredLimit_AcrossProviders()
+    {
+        using var handler = new HoldingHandler();
+        var factory = new FakeHttpClientFactory(handler, new System.Collections.Generic.Dictionary<string, Uri>
+        {
+            [ProviderHttpClient.ClientName(MetadataSource.Tmdb)] = new("https://tmdb.test/"),
+            [ProviderHttpClient.ClientName(MetadataSource.Omdb)] = new("https://omdb.test/"),
+        });
+        var configuration = new FakeConfigurationAccessor(new JumpStart.Configuration.PluginConfiguration { MaxConcurrentProviderRequests = 2 });
+        using var http = new ProviderHttpClient(factory, new InMemoryProviderCache(), new JumpStart.Health.ProviderHealthMonitor(TimeProvider.System), configuration, TimeProvider.System, new CapturingLogger<ProviderHttpClient>());
+
+        var requests = Enumerable.Range(0, 6)
+            .Select(i => http.GetAsync(new ProviderRequest(i % 2 == 0 ? MetadataSource.Tmdb : MetadataSource.Omdb, "item/" + i, TimeSpan.Zero), CancellationToken.None))
+            .ToList();
+        await handler.WaitForInFlightAsync(2);
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        Assert.Equal(2, handler.InFlight);
+
+        handler.Release(6);
+        await Task.WhenAll(requests);
+
+        Assert.Equal(2, handler.MostInFlight);
+        Assert.Equal(6, handler.Calls);
+    }
+
     private static ProviderRequest Request() => new(MetadataSource.Tmdb, "movie/1", TimeSpan.FromHours(1))
     {
         Authorize = m => m.RequestUri = new Uri(m.RequestUri!.OriginalString + "?api_key=" + Secret, UriKind.Relative),
     };
+
+    private sealed class HoldingHandler : HttpMessageHandler
+    {
+        private readonly SemaphoreSlim _release = new(0);
+        private int _inFlight;
+        private int _mostInFlight;
+        private int _calls;
+
+        public int InFlight => Volatile.Read(ref _inFlight);
+
+        public int MostInFlight => Volatile.Read(ref _mostInFlight);
+
+        public int Calls => Volatile.Read(ref _calls);
+
+        public void Release(int count) => _release.Release(count);
+
+        public async Task WaitForInFlightAsync(int count)
+        {
+            for (var i = 0; i < 500 && InFlight < count; i++)
+            {
+                await Task.Delay(10, TestContext.Current.CancellationToken);
+            }
+        }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref _calls);
+            var now = Interlocked.Increment(ref _inFlight);
+            int seen;
+            while (now > (seen = Volatile.Read(ref _mostInFlight)) && Interlocked.CompareExchange(ref _mostInFlight, now, seen) != seen)
+            {
+            }
+
+            try
+            {
+                await _release.WaitAsync(cancellationToken);
+                return FakeHttpHandler.Json(HttpStatusCode.OK, "{}");
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _inFlight);
+            }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _release.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
+    }
 }

@@ -24,7 +24,7 @@ internal sealed class ProviderTestHost : IDisposable
             [ProviderHttpClient.ClientName(MetadataSource.Tmdb)] = TmdbAdapter.BaseAddress,
             [ProviderHttpClient.ClientName(MetadataSource.Omdb)] = OmdbAdapter.BaseAddress,
         });
-        Http = new ProviderHttpClient(factory, Cache, Health, TimeProvider.System, Logger) { RetryBaseDelay = TimeSpan.Zero };
+        Http = new ProviderHttpClient(factory, Cache, Health, Configuration, TimeProvider.System, Logger) { RetryBaseDelay = TimeSpan.Zero };
         Tmdb = new TmdbAdapter(Http, Secrets, Configuration);
         Omdb = new OmdbAdapter(Http, Secrets, Configuration, Health, TimeProvider.System);
     }

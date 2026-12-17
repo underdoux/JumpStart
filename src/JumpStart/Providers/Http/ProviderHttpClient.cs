@@ -7,6 +7,7 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.RateLimiting;
 using System.Threading.Tasks;
+using JumpStart.Configuration;
 using JumpStart.Core.Enums;
 using JumpStart.Core.Interfaces;
 using JumpStart.Core.Models;
@@ -16,7 +17,8 @@ using Microsoft.Extensions.Logging;
 namespace JumpStart.Providers.Http;
 
 /// <summary>
-/// Sends provider requests with caching, rate limiting, timeouts and retries (docs/ARCHITECTURE.md §8).
+/// Sends provider requests with caching, rate limiting, a limit on requests in flight
+/// (<see cref="PluginConfiguration.MaxConcurrentProviderRequests"/>), timeouts and retries (docs/ARCHITECTURE.md §8).
 /// Request URLs and credentials are never logged or put into exception messages.
 /// </summary>
 internal sealed partial class ProviderHttpClient : IDisposable
@@ -30,6 +32,8 @@ internal sealed partial class ProviderHttpClient : IDisposable
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly IProviderCache _cache;
     private readonly ProviderHealthMonitor _health;
+    private readonly IPluginConfigurationAccessor _configuration;
+    private readonly ConcurrencyGate _inFlight = new();
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<ProviderHttpClient> _logger;
     private readonly ConcurrentDictionary<MetadataSource, RateLimiter> _limiters = new();
@@ -40,18 +44,21 @@ internal sealed partial class ProviderHttpClient : IDisposable
     /// <param name="httpClientFactory">HTTP client factory; one named client per provider (<see cref="ClientName"/>).</param>
     /// <param name="cache">Response cache.</param>
     /// <param name="health">Provider health.</param>
+    /// <param name="configuration">Plugin configuration; read for the limit on requests in flight.</param>
     /// <param name="timeProvider">Clock.</param>
     /// <param name="logger">Logger.</param>
     public ProviderHttpClient(
         IHttpClientFactory httpClientFactory,
         IProviderCache cache,
         ProviderHealthMonitor health,
+        IPluginConfigurationAccessor configuration,
         TimeProvider timeProvider,
         ILogger<ProviderHttpClient> logger)
     {
         _httpClientFactory = httpClientFactory;
         _cache = cache;
         _health = health;
+        _configuration = configuration;
         _timeProvider = timeProvider;
         _logger = logger;
     }
@@ -161,6 +168,7 @@ internal sealed partial class ProviderHttpClient : IDisposable
             }
 
             TimeSpan delay;
+            using var inFlight = await _inFlight.EnterAsync(() => _configuration.Current.MaxConcurrentProviderRequests, cancellationToken).ConfigureAwait(false);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(_requestTimeout);
             try
@@ -200,6 +208,8 @@ internal sealed partial class ProviderHttpClient : IDisposable
                 delay = Backoff(attempt);
             }
 
+            // Leave the gate before waiting to retry, so a backoff never holds a slot.
+            inFlight.Dispose();
             LogAttemptFailed(_logger, request.Source, attempt, MaxAttempts, failure);
             if (attempt < MaxAttempts)
             {
