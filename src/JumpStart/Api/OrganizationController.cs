@@ -10,6 +10,7 @@ using JumpStart.Core.Enums;
 using JumpStart.Core.Interfaces;
 using JumpStart.Core.Models;
 using JumpStart.FileOperations;
+using JumpStart.MediaOrganizer.Automation;
 using JumpStart.MediaOrganizer.Planning;
 using MediaBrowser.Common.Api;
 using Microsoft.AspNetCore.Authorization;
@@ -30,6 +31,8 @@ public class OrganizationController : ControllerBase
     private readonly OrganizationPlanner _planner;
     private readonly SafeFileOperationService _operations;
     private readonly IPluginConfigurationAccessor _configuration;
+    private readonly PlanRegistry _plans;
+    private readonly InboxReviewService? _review;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="OrganizationController"/> class.
@@ -37,11 +40,15 @@ public class OrganizationController : ControllerBase
     /// <param name="planner">The read-only planner.</param>
     /// <param name="operations">The safe file operation service.</param>
     /// <param name="configuration">Configuration accessor.</param>
-    public OrganizationController(OrganizationPlanner planner, SafeFileOperationService operations, IPluginConfigurationAccessor configuration)
+    /// <param name="plans">The registry that keeps each generated plan until a person approves its items.</param>
+    /// <param name="review">The automatic-mode service that prepares inbox plans for approval.</param>
+    public OrganizationController(OrganizationPlanner planner, SafeFileOperationService operations, IPluginConfigurationAccessor configuration, PlanRegistry plans, InboxReviewService? review = null)
     {
+        _review = review;
         _planner = planner;
         _operations = operations;
         _configuration = configuration;
+        _plans = plans ?? throw new ArgumentNullException(nameof(plans));
     }
 
     /// <summary>
@@ -64,6 +71,9 @@ public class OrganizationController : ControllerBase
         try
         {
             var plan = await _planner.PlanConfiguredRootAsync(kind, cancellationToken).ConfigureAwait(false);
+
+            // Keep the plan so that Execute can find the items a person approves from it.
+            _plans.Store(plan);
             return ToResponse(plan);
         }
         catch (InvalidOperationException ex)
@@ -74,6 +84,46 @@ public class OrganizationController : ControllerBase
         {
             return BadRequest(new ProblemDetails { Title = "The configured root is not accessible.", Detail = ex.Message });
         }
+    }
+
+    /// <summary>
+    /// Returns a plan made earlier, such as the one automatic mode prepared for the inbox. Never touches files.
+    /// </summary>
+    /// <param name="planId">The plan identifier.</param>
+    /// <returns>The plan, or 404 when it is unknown or was lost in a restart.</returns>
+    [HttpGet("Organization/Plans/{planId}")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public ActionResult<OrganizationPlanResponse> GetPlan([FromRoute] Guid planId)
+        => _plans.Get(planId) is { } plan ? ToResponse(plan) : NotFound();
+
+    /// <summary>
+    /// Returns what automatic mode has prepared for the inbox. Automatic mode only plans; every move waits for a
+    /// person's approval.
+    /// </summary>
+    /// <returns>The inbox review state.</returns>
+    [HttpGet("Organization/Inbox/Review")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public ActionResult<InboxReviewResponse> GetInboxReview()
+    {
+        if (_review is null)
+        {
+            return new InboxReviewResponse();
+        }
+
+        var latest = _review.Latest;
+        return new InboxReviewResponse
+        {
+            WaitingFiles = _review.WaitingCount,
+            PlanId = latest?.PlanId,
+            PlanAvailable = latest is not null && _plans.Get(latest.PlanId) is not null,
+            PreparedAt = latest?.PreparedAt,
+            NewFiles = latest?.NewFiles ?? 0,
+            ReadyCount = latest?.ReadyCount ?? 0,
+            ReviewCount = latest?.ReviewCount ?? 0,
+            BlockedCount = latest?.BlockedCount ?? 0,
+            LastError = _review.LastError,
+        };
     }
 
     /// <summary>

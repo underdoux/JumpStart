@@ -42,6 +42,28 @@ public sealed class OrganizationPlannerTests
     }
 
     [Fact]
+    public async Task UnreachableProviderBlocksItemsWithoutFailingThePlan()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(temp.Combine("The.Matrix.1999.mkv"), "video", TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(temp.Combine("Heat.1995.mkv"), "video", TestContext.Current.CancellationToken);
+        var enricher = new UnreachableEnricher();
+        var planner = new OrganizationPlanner(enricher, new FakeConfigurationAccessor());
+
+        var plan = await planner.PlanAsync(temp.Path, OrganizerRootKind.Movies, 100, 95, NamingTemplateSet.Default, TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, plan.Items.Count);
+        Assert.All(plan.Items, item =>
+        {
+            Assert.Equal(PlanItemStatus.Blocked, item.Status);
+            Assert.Empty(item.Steps);
+            Assert.Contains("could not be reached", Assert.Single(item.Reasons), StringComparison.Ordinal);
+        });
+        Assert.Equal(1, enricher.Calls);
+        Assert.Equal(2, Directory.GetFiles(temp.Path).Length);
+    }
+
+    [Fact]
     public async Task MoviePlanRequiresReviewWhenConfidenceIsBelowThreshold()
     {
         using var temp = new TempDirectory();
@@ -390,6 +412,23 @@ public sealed class OrganizationPlannerTests
                 Ratings = [],
                 UnifiedScore = new UnifiedScoreResult(null, [], 0),
             });
+        }
+
+        public Task<IReadOnlyList<ScoredCandidate>> SearchAsync(MediaQuery query, CancellationToken cancellationToken)
+            => Task.FromResult<IReadOnlyList<ScoredCandidate>>([]);
+
+        public Task<IReadOnlyList<ArtworkCandidate>> GetArtworkAsync(MediaQuery query, CancellationToken cancellationToken)
+            => Task.FromResult<IReadOnlyList<ArtworkCandidate>>([]);
+    }
+
+    private sealed class UnreachableEnricher : IMetadataEnricher
+    {
+        public int Calls { get; private set; }
+
+        public Task<EnrichmentResult?> EnrichAsync(MediaQuery query, CancellationToken cancellationToken)
+        {
+            Calls++;
+            throw new ProviderUnavailableException("Tmdb is unavailable: connection failed.");
         }
 
         public Task<IReadOnlyList<ScoredCandidate>> SearchAsync(MediaQuery query, CancellationToken cancellationToken)

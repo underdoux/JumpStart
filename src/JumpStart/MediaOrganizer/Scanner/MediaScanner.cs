@@ -20,8 +20,6 @@ internal sealed class MediaScanner
     /// <summary>Deepest folder level below the root that is read.</summary>
     public const int MaxDepth = 16;
 
-    private static readonly string[] _incompleteExtensions = [".part", ".partial", ".!qb", ".!ut", ".crdownload", ".download", ".tmp", ".bc!", ".aria2"];
-    private static readonly string[] _incompleteFolderPrefixes = ["_UNPACK_", "_FAILED_"];
     private static readonly string[] _ignoredFolders = ["@eaDir", "#recycle", "$RECYCLE.BIN", "lost+found", ".trickplay"];
     private static readonly string[] _subtitleExtensions = [".srt", ".ass", ".ssa", ".sub", ".idx", ".vtt", ".sup", ".smi"];
     private static readonly string[] _artworkExtensions = [".jpg", ".jpeg", ".png", ".webp", ".tbn"];
@@ -102,7 +100,7 @@ internal sealed class MediaScanner
                 }
                 else if (entry is FileInfo file)
                 {
-                    if (IsIncomplete(file, names))
+                    if (IncompleteDownloadMarkers.IsIncomplete(file.Name, names))
                     {
                         skipped.Add(new ScanSkip(file.FullName, ScanSkipReason.IncompleteDownload));
                         continue;
@@ -148,7 +146,7 @@ internal sealed class MediaScanner
             return;
         }
 
-        if (_incompleteFolderPrefixes.Any(p => directory.Name.StartsWith(p, StringComparison.OrdinalIgnoreCase)))
+        if (IncompleteDownloadMarkers.IsMarkerFolder(directory.Name))
         {
             skipped.Add(new ScanSkip(directory.FullName, ScanSkipReason.IncompleteDownload));
         }
@@ -161,11 +159,6 @@ internal sealed class MediaScanner
             pending.Push((directory.FullName, depth + 1));
         }
     }
-
-    // A partial-download extension on the file itself, or a sibling marker such as "movie.mkv.part".
-    private static bool IsIncomplete(FileInfo file, HashSet<string> siblings)
-        => _incompleteExtensions.Contains(file.Extension, StringComparer.OrdinalIgnoreCase)
-           || _incompleteExtensions.Any(e => siblings.Contains(file.Name + e));
 
     private static void Group(List<ScannedFile> files, List<ScannedVideo> videos, List<ScannedFile> orphans, NamingOptions options)
     {

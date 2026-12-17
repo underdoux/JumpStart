@@ -80,14 +80,14 @@
                                 <input id="EnableAutomaticOrganization" type="checkbox" is="emby-checkbox" />
                                 <span>Automatic organization</span>
                             </label>
-                            <div class="fieldDescription checkboxFieldDescription">Detect and plan new media automatically.</div>
+                            <div class="fieldDescription checkboxFieldDescription">Watch the inbox for finished downloads and prepare a plan for them on the Organize tab. Nothing moves until you approve it there.</div>
                         </div>
                         <div class="checkboxContainer checkboxContainer-withDescription">
                             <label class="emby-checkbox-label">
                                 <input id="EnableAutomaticRenameMove" type="checkbox" is="emby-checkbox" />
                                 <span>Automatic rename + move</span>
                             </label>
-                            <div class="fieldDescription checkboxFieldDescription">Let high-confidence plans run without approval. Low-confidence matches always wait for review.</div>
+                            <div class="fieldDescription checkboxFieldDescription">Not used. Jump Start moves a file only after you approve it on the Organize tab, even with this on.</div>
                         </div>
                         <div class="checkboxContainer checkboxContainer-withDescription">
                             <label class="emby-checkbox-label">
@@ -271,6 +271,12 @@
                         Every move is recorded, and you can undo it from History.
                     </p>
                     <div id="jsOrganizeNotice" class="jsNotice" role="status" hidden></div>
+                    <div id="jsInboxReview" class="jsNotice" role="status" hidden>
+                        <p id="jsInboxReviewText"></p>
+                        <div class="jsButtonRow">
+                            <button is="emby-button" type="button" id="jsInboxReviewShow" class="raised emby-button" hidden><span>Show this plan</span></button>
+                        </div>
+                    </div>
                     <div class="selectContainer">
                         <label class="selectLabel" for="jsPlanRoot">Folder to organize</label>
                         <select is="emby-select" id="jsPlanRoot" class="emby-select-withcolor emby-select"></select>
@@ -772,6 +778,65 @@
                     }, function () {
                         el('jsPlanStatus').textContent = 'Jump Start settings could not be loaded.';
                     });
+                    loadInboxReview();
+                }
+
+                var inboxReview = null;
+
+                function renderInboxReview() {
+                    var box = el('jsInboxReview');
+                    var review = inboxReview;
+                    var parts = [];
+                    var canShow = false;
+                    if (review && review.PlanId && review.PlanAvailable) {
+                        parts.push('Automatic mode prepared a plan ' + formatTime(review.PreparedAt) + ' after '
+                            + plural(review.NewFiles, 'new file', 'new files') + ' arrived in the inbox: '
+                            + review.ReadyCount + ' ready, ' + review.ReviewCount + ' to check, ' + review.BlockedCount + ' blocked.'
+                            + ' Nothing has moved. Files move only after you select them and confirm.');
+                        canShow = !(plan && plan.Id === review.PlanId);
+                    } else if (review && review.PlanId) {
+                        parts.push('Automatic mode prepared a plan ' + formatTime(review.PreparedAt)
+                            + ', but it was lost when Jellyfin restarted. Make a new plan for the inbox to see it.');
+                    }
+                    if (review && review.WaitingFiles > 0) {
+                        parts.push(plural(review.WaitingFiles, 'finished download is', 'finished downloads are')
+                            + ' waiting to be planned. This happens shortly after the inbox is quiet.');
+                    }
+                    if (review && review.LastError) {
+                        parts.push('Automatic mode could not plan the inbox: ' + review.LastError);
+                    }
+                    el('jsInboxReviewText').textContent = parts.join(' ');
+                    el('jsInboxReviewShow').hidden = !canShow;
+                    el('jsInboxReviewShow').disabled = applying;
+                    box.hidden = parts.length === 0;
+                }
+
+                function loadInboxReview() {
+                    return ApiClient.ajax({ type: 'GET', url: apiUrl('Organization/Inbox/Review'), dataType: 'json' }).then(function (result) {
+                        inboxReview = result;
+                        renderInboxReview();
+                    }, function () {
+                        inboxReview = null;
+                        renderInboxReview();
+                    });
+                }
+
+                function showInboxReviewPlan() {
+                    if (!inboxReview || !inboxReview.PlanId || applying) {
+                        return;
+                    }
+                    el('jsPlanStatus').textContent = 'Opening the prepared plan… nothing is moved.';
+                    ApiClient.ajax({ type: 'GET', url: apiUrl('Organization/Plans/' + encodeURIComponent(inboxReview.PlanId)), dataType: 'json' }).then(function (result) {
+                        showPlan(result, 'Plan prepared by automatic mode ' + formatTime(result.CreatedAt) + '. Nothing has moved yet.');
+                        renderInboxReview();
+                    }, function (error) {
+                        return readError(error, 'The prepared plan could not be opened.').then(function (problem) {
+                            el('jsPlanStatus').textContent = problem.status === 404
+                                ? 'The prepared plan is no longer available. Make a new plan for the inbox.'
+                                : problem.message;
+                            return loadInboxReview();
+                        });
+                    });
                 }
 
                 function isSelectable(item) {
@@ -1026,6 +1091,20 @@
                     updateApplyButton();
                 }
 
+                function showPlan(result, statusText) {
+                    plan = result;
+                    planRowsShown = rowPageSize;
+                    planSelected = {};
+                    planResults = {};
+                    planExpanded = {};
+                    el('jsPlanFilter').value = 'All';
+                    el('jsPlanStatus').textContent = statusText;
+                    el('jsPlanResult').hidden = false;
+                    renderSummary();
+                    renderPlanRows();
+                    updateOrganizeControls();
+                }
+
                 function generatePlan() {
                     var kind = el('jsPlanRoot').value;
                     if (!kind || applying) {
@@ -1037,17 +1116,8 @@
                     loadSavedConfig().then(function () {
                         return ApiClient.ajax({ type: 'POST', url: apiUrl('Organization/' + encodeURIComponent(kind) + '/Plan'), dataType: 'json' });
                     }).then(function (result) {
-                        plan = result;
-                        planRowsShown = rowPageSize;
-                        planSelected = {};
-                        planResults = {};
-                        planExpanded = {};
-                        el('jsPlanFilter').value = 'All';
-                        el('jsPlanStatus').textContent = 'Plan made ' + formatTime(plan.CreatedAt) + '. Nothing has moved yet.';
-                        el('jsPlanResult').hidden = false;
-                        renderSummary();
-                        renderPlanRows();
-                        updateOrganizeControls();
+                        showPlan(result, 'Plan made ' + formatTime(result.CreatedAt) + '. Nothing has moved yet.');
+                        renderInboxReview();
                     }, function (error) {
                         return readError(error, 'The plan could not be made.').then(function (problem) {
                             el('jsPlanStatus').textContent = problem.message;
@@ -1159,6 +1229,7 @@
                 }
 
                 el('jsGeneratePlan').addEventListener('click', generatePlan);
+                el('jsInboxReviewShow').addEventListener('click', showInboxReviewPlan);
                 el('jsApplySelected').addEventListener('click', applySelected);
                 el('jsPlanFilter').addEventListener('change', function () {
                     planRowsShown = rowPageSize;
@@ -1381,14 +1452,8 @@
 
                 el('JumpStartConfigForm').addEventListener('submit', function (e) {
                     e.preventDefault();
-                    var enablingAutomation = el('EnableAutomaticRenameMove').checked && !el('DryRun').checked;
                     Dashboard.showLoadingMsg();
                     ApiClient.getPluginConfiguration(pluginId).then(function (config) {
-                        if (enablingAutomation && !(config.EnableAutomaticRenameMove && !config.DryRun)
-                            && !window.confirm('Automatic rename + move with dry run off lets Jump Start move files without asking. Continue?')) {
-                            Dashboard.hideLoadingMsg();
-                            return null;
-                        }
                         booleanFields.forEach(function (name) { config[name] = el(name).checked; });
                         numberFields.forEach(function (name) { config[name] = parseInt(el(name).value, 10); });
                         textFields.forEach(function (name) { config[name] = el(name).value; });
