@@ -25,4 +25,7 @@ public enum MetadataSource
 
     /// <summary>Fanart.tv.</summary>
     FanartTv = 6,
+
+    /// <summary>IMDb's official non-commercial ratings file (<c>title.ratings.tsv.gz</c>), imported into the plugin database.</summary>
+    ImdbDataset = 7,
 }

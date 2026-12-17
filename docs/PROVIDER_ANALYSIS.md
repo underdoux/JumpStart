@@ -123,7 +123,7 @@ Unified = Σ (w_i · adj_i) / Σ w_i      over providers that HAVE a rating
 | Ratings | 24 hours | |
 | Search results | 24 hours | Keyed by normalized query |
 | Artwork URLs | 30 days | Images themselves are saved by Jellyfin, not cached by Jump Start |
-| IMDb dataset | Re-downloaded at most daily | Stored as a compact SQLite table (tconst → rating, votes) |
+| IMDb dataset | Re-downloaded at most daily (scheduled task at 04:00; skipped when the stored file is less than 20 hours old) | Stored in two SQLite table slots (title ID → rating, votes); a new file replaces the old one only after its last row is stored |
 
 Cache entries are deleted when a provider is disabled. Size cap (default 200 MB) with least-recently-used eviction.
 

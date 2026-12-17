@@ -103,7 +103,12 @@ public sealed partial class MetadataAggregationEngine : IMetadataEnricher
             ratings.AddRange(extra ?? []);
         }
 
-        var distinctRatings = ratings.Where(r => r.IsValid()).DistinctBy(r => r.Source).ToList();
+        // The IMDb ratings file is updated daily and has exact vote counts, so its IMDb rating wins over OMDb's copy.
+        var distinctRatings = ratings
+            .Where(r => r.IsValid())
+            .OrderBy(r => r.Provider == MetadataSource.ImdbDataset ? 0 : 1)
+            .DistinctBy(r => r.Source)
+            .ToList();
         var unified = UnifiedScoreCalculator.Calculate(distinctRatings, settings.UnifiedScore);
         var subjectKey = query.SubjectKey(tmdbId);
 

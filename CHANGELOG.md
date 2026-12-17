@@ -43,6 +43,8 @@ All notable changes to Jump Start are documented here. The format follows [Keep 
 
 - With automatic organization turned on, Jump Start watches the inbox and checks each download until it has finished arriving (unchanged size over several checks, a settle delay, no `.part` or similar marker, not held open). A finished download is then planned for your approval; it never moves a file automatically.
 
+- Optional IMDb ratings file: with "Use the IMDb ratings file" turned on, Jump Start downloads IMDb's official non-commercial ratings file once a day (scheduled task "Update IMDb ratings", or **Download IMDb ratings now** on the dashboard) and uses it for IMDb ratings without a key. It is preferred over OMDb's copy of the IMDb rating. A failed download or a damaged file keeps the ratings imported earlier. Database migration 5 stores the file (about 90 MB on disk). Administrator-only API: `GET /JumpStart/ImdbDataset`, `POST /JumpStart/ImdbDataset/Import`.
+
 ### Fixed
 
 - The settings page asked for confirmation that automatic rename + move would "move files without asking". That was never true and is now ruled out; the setting's description says it has no effect.

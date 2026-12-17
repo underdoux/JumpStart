@@ -105,6 +105,30 @@ internal static class SchemaMigrations
     // NULL means the destination root equals root_path (every operation journaled before this migration).
     private const string OperationDestinationRootSql = "ALTER TABLE operations ADD COLUMN destination_root_path TEXT;";
 
+    // Two slots: an import fills the slot not in use and then points imdb_dataset_state at it, so readers never see a
+    // half-imported file. No state row means no file was imported.
+    private const string ImdbDatasetSql =
+        """
+        CREATE TABLE imdb_ratings_0 (
+            title_id TEXT    NOT NULL PRIMARY KEY,
+            rating   REAL    NOT NULL,
+            votes    INTEGER NOT NULL
+        ) WITHOUT ROWID;
+
+        CREATE TABLE imdb_ratings_1 (
+            title_id TEXT    NOT NULL PRIMARY KEY,
+            rating   REAL    NOT NULL,
+            votes    INTEGER NOT NULL
+        ) WITHOUT ROWID;
+
+        CREATE TABLE imdb_dataset_state (
+            id          INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+            active_slot INTEGER NOT NULL CHECK (active_slot IN (0, 1)),
+            imported_at INTEGER NOT NULL,
+            title_count INTEGER NOT NULL
+        );
+        """;
+
     /// <summary>Gets all migrations in version order.</summary>
     public static IReadOnlyList<SchemaMigration> All { get; } =
     [
@@ -115,5 +139,6 @@ internal static class SchemaMigrations
         new SchemaMigration(2, "Media organizer: operation journal", OperationJournalSql),
         new SchemaMigration(3, "Media organizer: watched-state snapshots", OperationUserDataSql),
         new SchemaMigration(4, "Media organizer: destination root for inbox moves", OperationDestinationRootSql),
+        new SchemaMigration(5, "Metadata engine: IMDb ratings file", ImdbDatasetSql),
     ];
 }

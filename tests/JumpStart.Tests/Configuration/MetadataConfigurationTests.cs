@@ -17,6 +17,7 @@ public class MetadataConfigurationTests
 
         Assert.True(config.EnableTmdb);
         Assert.True(config.EnableOmdb);
+        Assert.False(config.EnableImdbDataset);
         Assert.Equal(80, config.MetadataMinimumConfidence);
         Assert.Equal((RatingChoice.Imdb, RatingChoice.Tmdb), (config.CommunityRatingSource, config.CommunityRatingFallback));
         Assert.Equal((RatingChoice.RottenTomatoes, RatingChoice.Metacritic), (config.CriticRatingSource, config.CriticRatingFallback));

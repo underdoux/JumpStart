@@ -181,6 +181,13 @@
                             </label>
                             <div class="fieldDescription checkboxFieldDescription">IMDb, Rotten Tomatoes and Metacritic ratings. Needs an OMDb key below; the free key allows 1,000 requests a day.</div>
                         </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input id="EnableImdbDataset" type="checkbox" is="emby-checkbox" />
+                                <span>Use the IMDb ratings file</span>
+                            </label>
+                            <div class="fieldDescription checkboxFieldDescription">Downloads IMDb's official ratings file (about 8 MB) once a day and uses it for IMDb ratings, without a key. IMDb allows it for personal, non-commercial use only.</div>
+                        </div>
                         <div class="inputContainer">
                             <label class="inputLabel inputLabelUnfocused" for="MetadataMinimumConfidence">Minimum confidence for a title search</label>
                             <input id="MetadataMinimumConfidence" type="number" is="emby-input" min="60" max="100" step="1" required />
@@ -252,6 +259,11 @@
                 <section class="verticalSection" aria-labelledby="jsProvidersTitle">
                     <h3 id="jsProvidersTitle" class="sectionTitle">Providers</h3>
                     <div id="jsProviders" aria-live="polite"></div>
+                    <div class="inputContainer">
+                        <div id="jsImdbDatasetState" aria-live="polite"></div>
+                        <button id="jsImdbDatasetImport" type="button" is="emby-button" class="raised emby-button">Download IMDb ratings now</button>
+                        <div id="jsImdbDatasetResult" class="fieldDescription" aria-live="polite"></div>
+                    </div>
                     <p class="fieldDescription">This product uses the TMDB API but is not endorsed or certified by TMDB. Ratings data from OMDb (omdbapi.com) is licensed under CC BY-NC 4.0.</p>
                 </section>
 
@@ -375,7 +387,7 @@
 
                 var pluginId = '869d2f4b-0e87-4de9-b59b-4c4c1fa12ca2';
                 var page = document.querySelector('#JumpStartConfigPage');
-                var booleanFields = ['DryRun', 'RequireApproval', 'EnableManualOrganization', 'EnableAutomaticOrganization', 'EnableAutomaticRenameMove', 'PreserveExistingMetadata', 'EnableTmdb', 'EnableOmdb'];
+                var booleanFields = ['DryRun', 'RequireApproval', 'EnableManualOrganization', 'EnableAutomaticOrganization', 'EnableAutomaticRenameMove', 'PreserveExistingMetadata', 'EnableTmdb', 'EnableOmdb', 'EnableImdbDataset'];
                 var numberFields = ['MinimumConfidence', 'MaxScanFiles', 'MetadataMinimumConfidence', 'FileStabilityChecks', 'FileStabilityIntervalSeconds', 'FileSettleDelaySeconds', 'MinimumVideoSizeMegabytes'];
                 var textFields = ['MoviesRootPath', 'TvRootPath', 'AnimeRootPath', 'InboxRootPath', 'MovieFolderTemplate', 'MovieFileTemplate', 'SeriesFolderTemplate', 'SeasonFolderTemplate', 'EpisodeFileTemplate', 'AnimeAbsoluteEpisodeFileTemplate'];
                 var selectFields = ['CrossVolumeSourcePolicy', 'CommunityRatingSource', 'CommunityRatingFallback', 'CriticRatingSource', 'CriticRatingFallback'];
@@ -500,6 +512,30 @@
 
                 function loadProviders() {
                     return ApiClient.getJSON(apiUrl('Providers')).then(renderProviders);
+                }
+
+                function renderImdbDataset(state) {
+                    var text = 'IMDb ratings file: ';
+                    if (!state.Enabled) {
+                        text += 'off';
+                    } else if (state.Running) {
+                        text += 'downloading…';
+                    } else if (state.ImportedAt) {
+                        text += state.TitleCount.toLocaleString() + ' titles, downloaded ' + new Date(state.ImportedAt).toLocaleString();
+                    } else {
+                        text += 'not downloaded yet';
+                    }
+
+                    if (state.LastError) {
+                        text += ' — last error: ' + state.LastError;
+                    }
+
+                    el('jsImdbDatasetState').textContent = text;
+                    el('jsImdbDatasetImport').disabled = !state.Enabled || state.Running;
+                }
+
+                function loadImdbDataset() {
+                    return ApiClient.getJSON(apiUrl('ImdbDataset')).then(renderImdbDataset);
                 }
 
                 function loadCredentials() {
@@ -1430,6 +1466,23 @@
                 el('jsHistoryNewer').addEventListener('click', function () { loadHistory(Math.max(0, historyOffset - historyPageSize)); });
                 el('jsHistoryOlder').addEventListener('click', function () { loadHistory(historyOffset + historyPageSize); });
 
+                el('jsImdbDatasetImport').addEventListener('click', function () {
+                    var button = el('jsImdbDatasetImport');
+                    var result = el('jsImdbDatasetResult');
+                    button.disabled = true;
+                    result.textContent = 'Downloading the IMDb ratings file… This can take a few minutes.';
+                    ApiClient.ajax({ type: 'POST', url: apiUrl('ImdbDataset/Import'), dataType: 'json' })
+                        .then(function (outcome) {
+                            result.textContent = outcome.Message;
+                            renderImdbDataset(outcome);
+                        }, function (error) {
+                            return readError(error, 'The download did not complete.').then(function (failure) {
+                                result.textContent = failure.message;
+                                return loadImdbDataset();
+                            });
+                        });
+                });
+
                 page.addEventListener('pageshow', function () {
                     Dashboard.showLoadingMsg();
                     Promise.all([
@@ -1442,6 +1495,7 @@
                         }),
                         loadStatus(),
                         loadProviders(),
+                        loadImdbDataset(),
                         loadCredentials()
                     ]).then(function () {
                         Dashboard.hideLoadingMsg();
@@ -1461,7 +1515,7 @@
                         return ApiClient.updatePluginConfiguration(pluginId, config).then(function (result) {
                             Dashboard.processPluginConfigurationUpdateResult(result);
                             savedConfig = null;
-                            return Promise.all([loadStatus(), loadProviders()]);
+                            return Promise.all([loadStatus(), loadProviders(), loadImdbDataset()]);
                         });
                     }).catch(function () {
                         showError('Jump Start settings could not be saved.');

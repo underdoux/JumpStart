@@ -77,6 +77,8 @@ Organizer filesystem changes are orchestrated by `SafeFileOperationService`, wit
 | `FileStabilityMonitor` | Decides whether an inbox file has finished arriving (signals 1–5 below); reads only, never changes a file | `IFileProbe` (`FileSystemFileProbe`), `TimeProvider`, configuration |
 | `JobQueue<T>` *(planned)* | Bounded channels, per-key locks, retry | `System.Threading.Channels`, Polly |
 | `ProviderHealthMonitor` | Last success/error, quota state | Adapters |
+| `ImdbDatasetImporter`, `ImdbDatasetTask` | Download IMDb's official `title.ratings.tsv.gz` at most once a day when the setting is on, validate it, and hand it to the store; the scheduled task "Update IMDb ratings" runs daily at 04:00 | `IHttpClientFactory`, `ImdbRatingsReader`, `IImdbRatingStore` (`SqliteImdbRatingStore`) |
+| `ImdbDatasetRatingAdapter` | IMDb rating and votes from the stored file; preferred over OMDb's copy of the IMDb rating | `IImdbRatingStore` |
 | Stores | Journal, plans, identification results, overrides, provenance, ratings, cache | SQLite (`SqliteProviderCache`, `SqliteEnrichmentStore` since Phase 4) |
 
 ---
@@ -256,11 +258,13 @@ Why SQLite and not JSON files: the operation journal needs atomic, durable state
 | `manual_overrides` | User-pinned matches and per-field metadata overrides |
 | `provenance` ✅ | subject, field, provider, value hash, fetched_at |
 | `ratings` ✅ | subject, source, provider, score, max, votes, url, updated_at |
+| `imdb_ratings_0`, `imdb_ratings_1` ✅ | Two slots for IMDb's ratings file: title_id, rating, votes. An import fills the slot not in use in batches of 20,000 rows, so other writers wait at most one batch |
+| `imdb_dataset_state` ✅ | One row: active slot, imported_at, title_count. Written in one short transaction after the last row, so readers never see a half-imported file; no row means no file was imported |
 | `provider_cache` ✅ | provider, key, payload, size, expires_at, last_access |
 | `metadata_history` | item_id, field, old/new hash, source, timestamp |
 | `scan_index` | path, size, mtime, last parse result |
 
-✅ = exists. Migrations: 1 metadata tables (Phase 4), 2 operation journal, 3 `operation_user_data` (Phase 6), 4 `operations.destination_root_path` (Phase 8). The other tables are planned. Metadata tables are keyed by a **subject key** derived from provider IDs (`movie:tmdb:603`, `series:tmdb:1399`, `season:tmdb:1399:1`, `episode:tmdb:1399:1:1`) rather than a Jellyfin item ID: the data belongs to the title, so it survives a library rescan that assigns new item IDs, and Jellyfin's `GetMetadata` call does not provide an item ID.
+✅ = exists. Migrations: 1 metadata tables (Phase 4), 2 operation journal, 3 `operation_user_data` (Phase 6), 4 `operations.destination_root_path` (Phase 8), 5 the IMDb ratings file (two slots of about 45 MB each for 1.6 million titles). The other tables are planned. Metadata tables are keyed by a **subject key** derived from provider IDs (`movie:tmdb:603`, `series:tmdb:1399`, `season:tmdb:1399:1`, `episode:tmdb:1399:1:1`) rather than a Jellyfin item ID: the data belongs to the title, so it survives a library rescan that assigns new item IDs, and Jellyfin's `GetMetadata` call does not provide an item ID.
 
 - `PRAGMA journal_mode=WAL; synchronous=FULL` for the journal; every state transition is one transaction.
 - Forward-only numbered migrations in code; before each migration the DB file is copied to `jumpstart.db.bak-<version>`.

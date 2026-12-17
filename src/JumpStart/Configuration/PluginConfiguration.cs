@@ -104,6 +104,12 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Gets or sets a value indicating whether OMDb is used (it also needs a key).</summary>
     public bool EnableOmdb { get; set; } = true;
 
+    /// <summary>
+    /// Gets or sets a value indicating whether IMDb's official ratings file is downloaded once a day and used for
+    /// IMDb ratings. Off by default: the file is about 8 MB, and IMDb allows it for personal, non-commercial use only.
+    /// </summary>
+    public bool EnableImdbDataset { get; set; }
+
     /// <summary>Gets or sets the minimum confidence (60–100) for a title search to count as identified; lower results are recorded for review.</summary>
     public int MetadataMinimumConfidence { get; set; } = ConfidenceScore.HighThreshold;
 
