@@ -19,6 +19,9 @@ namespace JumpStart.Aggregation;
 /// </summary>
 public sealed partial class MetadataAggregationEngine : IMetadataEnricher
 {
+    /// <summary>How many of the best series candidates are checked for the episode of the file.</summary>
+    private const int EpisodeCheckCandidates = 3;
+
     private readonly IReadOnlyList<IMetadataSourceAdapter> _metadataAdapters;
     private readonly IReadOnlyList<IRatingSourceAdapter> _ratingAdapters;
     private readonly IEnrichmentStore _store;
@@ -193,6 +196,32 @@ public sealed partial class MetadataAggregationEngine : IMetadataEnricher
     private static string LookupKey(MediaQuery query)
         => query.Path ?? string.Create(CultureInfo.InvariantCulture, $"{query.Kind}|{TitleNormalizer.Normalize(query.Title)}|{query.Year}");
 
+    /// <summary>
+    /// For a series looked up for an episode file, asks the provider whether each of the best candidates has
+    /// the file's season and episode. Returns <c>null</c> when the query names no episode.
+    /// </summary>
+    private static async Task<Dictionary<string, bool>?> CheckEpisodeAsync(
+        IMetadataSourceAdapter adapter,
+        MediaQuery query,
+        IReadOnlyList<ScoredCandidate> ranked,
+        CancellationToken cancellationToken)
+    {
+        if (query.Kind != MediaKind.Series || query.SeasonNumber is null || query.EpisodeNumber is null || ranked.Count == 0)
+        {
+            return null;
+        }
+
+        var episodeQuery = query with { Kind = MediaKind.Episode };
+        var checks = new Dictionary<string, bool>(StringComparer.Ordinal);
+        foreach (var scored in ranked.Take(EpisodeCheckCandidates))
+        {
+            var id = scored.Candidate.ProviderItemId;
+            checks[id] = await adapter.GetDetailsAsync(id, episodeQuery, cancellationToken).ConfigureAwait(false) is not null;
+        }
+
+        return checks;
+    }
+
     private static async Task<(string Id, ProviderRecord Record)?> ResolveByIdAsync(IMetadataSourceAdapter adapter, MediaQuery query, CancellationToken cancellationToken)
     {
         // A TMDB ID counts only after TMDB confirms it exists; an unknown ID falls through to the other IDs.
@@ -275,7 +304,14 @@ public sealed partial class MetadataAggregationEngine : IMetadataEnricher
             return null;
         }
 
-        var ranked = MediaIdentificationEngine.Rank(query, await adapter.SearchAsync(query, cancellationToken).ConfigureAwait(false));
+        var candidates = await adapter.SearchAsync(query, cancellationToken).ConfigureAwait(false);
+        var ranked = MediaIdentificationEngine.Rank(query, candidates);
+        var episodeChecks = await CheckEpisodeAsync(adapter, query, ranked, cancellationToken).ConfigureAwait(false);
+        if (episodeChecks is not null)
+        {
+            ranked = MediaIdentificationEngine.Rank(query, candidates, episodeChecks);
+        }
+
         var best = ranked.Count > 0 ? ranked[0] : null;
         var matched = best is not null && best.Confidence.Value >= settings.MinimumConfidence;
 

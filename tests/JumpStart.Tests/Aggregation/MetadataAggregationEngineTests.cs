@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -186,6 +187,52 @@ public class MetadataAggregationEngineTests
     }
 
     [Fact]
+    public async Task Enrich_SeriesForAnEpisodeFile_PicksTheSeriesThatHasTheEpisode()
+    {
+        UseTwoSeriesNamedTheOffice();
+
+        var result = await Engine(EnrichmentSettings.Default with { MinimumConfidence = 60 }).EnrichAsync(OfficeEpisodeFile(), CancellationToken.None);
+
+        Assert.Equal("series:tmdb:2316", result!.SubjectKey);
+        Assert.Equal(65, result.Confidence.Value);
+    }
+
+    [Fact]
+    public async Task Enrich_SeriesWithoutTheEpisodeNumbers_IsNotChecked_AndStaysAmbiguous()
+    {
+        UseTwoSeriesNamedTheOffice();
+
+        var result = await Engine(EnrichmentSettings.Default with { MinimumConfidence = 60 })
+            .EnrichAsync(OfficeEpisodeFile() with { SeasonNumber = null, EpisodeNumber = null }, CancellationToken.None);
+
+        Assert.Null(result);
+        Assert.DoesNotContain(MediaKind.Episode, _tmdb.DetailKinds);
+    }
+
+    [Fact]
+    public async Task Enrich_SeriesThatLacksTheEpisode_NeedsReview()
+    {
+        _tmdb.Details["1399"] = new ProviderRecord { Source = MetadataSource.Tmdb, Kind = MediaKind.Series, Title = "Game of Thrones" };
+        _tmdb.Search = [new MatchCandidate(MetadataSource.Tmdb, "1399", "Game of Thrones") { Year = 2011 }];
+        _tmdb.Episodes["1399:1:1"] = new ProviderRecord { Source = MetadataSource.Tmdb, Kind = MediaKind.Episode, Title = "Winter Is Coming" };
+        var query = new MediaQuery { Kind = MediaKind.Series, Title = "Game of Thrones", Year = 2011, SeasonNumber = 9, EpisodeNumber = 1 };
+
+        Assert.Null(await Engine().EnrichAsync(query, CancellationToken.None)); // 80 - 25 = 55, below 80
+        var outcome = Assert.Single(_store.Identifications);
+        Assert.Contains("episode S09E01 missing -25", outcome.Candidates[0].Signals);
+    }
+
+    [Fact]
+    public async Task Enrich_ChecksTheEpisodeOnTheThreeBestCandidatesOnly()
+    {
+        _tmdb.Search = Enumerable.Range(1, 5).Select(i => new MatchCandidate(MetadataSource.Tmdb, i.ToString(CultureInfo.InvariantCulture), "Show " + i)).ToList();
+
+        await Engine().EnrichAsync(new MediaQuery { Kind = MediaKind.Series, Title = "Show", SeasonNumber = 1, EpisodeNumber = 1 }, CancellationToken.None);
+
+        Assert.Equal(3, _tmdb.DetailKinds.Count(k => k == MediaKind.Episode));
+    }
+
+    [Fact]
     public async Task Search_ReturnsRankedCandidates()
     {
         var results = await Engine().SearchAsync(Movie("The Matrix", 1999), CancellationToken.None);
@@ -213,6 +260,17 @@ public class MetadataAggregationEngineTests
         Assert.Equal(2_100_000, imdb.Votes);
         Assert.Equal(8.6f, result.CommunityRating);
         Assert.Contains(result.Ratings, r => r.Source == RatingSource.RottenTomatoes);
+    }
+
+    private static MediaQuery OfficeEpisodeFile()
+        => new() { Kind = MediaKind.Series, Title = "The Office", SeasonNumber = 5, EpisodeNumber = 1, Path = "/media/inbox/The.Office.S05E01.mkv" };
+
+    private void UseTwoSeriesNamedTheOffice()
+    {
+        _tmdb.Search = [new MatchCandidate(MetadataSource.Tmdb, "2996", "The Office"), new MatchCandidate(MetadataSource.Tmdb, "2316", "The Office")];
+        _tmdb.Details["2996"] = new ProviderRecord { Source = MetadataSource.Tmdb, Kind = MediaKind.Series, Title = "The Office", Ids = new ExternalIds { Tmdb = "2996" } };
+        _tmdb.Details["2316"] = new ProviderRecord { Source = MetadataSource.Tmdb, Kind = MediaKind.Series, Title = "The Office", Ids = new ExternalIds { Tmdb = "2316" } };
+        _tmdb.Episodes["2316:5:1"] = new ProviderRecord { Source = MetadataSource.Tmdb, Kind = MediaKind.Episode, Title = "Weight Loss" };
     }
 
     private static MediaQuery Movie(string? title = null, int? year = null, ExternalIds? ids = null)
@@ -246,6 +304,10 @@ public class MetadataAggregationEngineTests
 
         public List<string> DetailCalls { get; } = [];
 
+        public Dictionary<string, ProviderRecord> Episodes { get; } = [];
+
+        public List<MediaKind> DetailKinds { get; } = [];
+
         public List<MediaQuery> SearchCalls { get; } = [];
 
         public List<ExternalIds> RatingCalls { get; } = [];
@@ -278,8 +340,10 @@ public class MetadataAggregationEngineTests
         public Task<ProviderRecord?> GetDetailsAsync(string providerItemId, MediaQuery query, CancellationToken cancellationToken)
         {
             DetailCalls.Add(providerItemId);
+            DetailKinds.Add(query.Kind);
+            var episodeKey = FormattableString.Invariant($"{providerItemId}:{query.SeasonNumber}:{query.EpisodeNumber}");
             return Failure is null
-                ? Task.FromResult(Details.GetValueOrDefault(providerItemId))
+                ? Task.FromResult(query.Kind == MediaKind.Episode && Episodes.Count > 0 ? Episodes.GetValueOrDefault(episodeKey) : Details.GetValueOrDefault(providerItemId))
                 : Task.FromException<ProviderRecord?>(Failure);
         }
 

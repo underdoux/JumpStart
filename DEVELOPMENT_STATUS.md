@@ -91,6 +91,7 @@ Live checks on Jellyfin 12.4 (2026-12-07): migration 1 applied (schema version 1
 | Confidence threshold review state; unsafe provider title sanitization; existing destination collision | `MediaOrganizer/Planning/`, `FileOperations/` | ✅ |
 | Movie year/title parsing, episode folder parsing, multi-episode endings, specials, and TV-root classification rules | `MediaOrganizer/Parsing/`, `MediaOrganizer/Classification/` | ✅ 7 corpus cases |
 | Series-first lookup and episode destination planning with season/episode title | `MediaOrganizer/Planning/` | ✅ |
+| Episode check while identifying the series of an episode file (2026-12-18): the three best series candidates are asked for the file's season and episode; +10 when it exists, −25 when it does not | `Matching/MatchScorer.cs`, `Matching/MediaIdentificationEngine.cs`, `Aggregation/MetadataAggregationEngine.cs`, `MediaOrganizer/Planning/OrganizationPlanner.cs` | ✅ 6 tests and 1 changed planner test; 4 fail when the check is taken out |
 | Episode planner preserves S00 special numbering; anime absolute numbering without a verified order stays for review | `MediaOrganizer/Planning/` | ✅ |
 | Multiple video qualities target separate filenames; existing versions are not overwritten | `MediaOrganizer/Planning/`, `FileOperations/` | ✅ |
 | Jellyfin stack resolver preserves movie part indices in distinct planned names | `MediaOrganizer/Scanner/`, `MediaOrganizer/Planning/`, `MediaOrganizer/NamingTemplates/` | ✅ |
@@ -164,7 +165,7 @@ An inbox item, or a film Jellyfin added to a library, moves only when an adminis
 
 - `dotnet build JumpStart.slnx -c Release --no-restore`: succeeded, 0 warnings, 0 errors (Jellyfin 12.0.0).
 - `dotnet format JumpStart.slnx --verify-no-changes --no-restore`: clean.
-- `dotnet test JumpStart.slnx -c Release --no-build`: 447 passed, 0 failed, 0 skipped (Linux).
+- `dotnet test JumpStart.slnx -c Release --no-build`: 453 passed, 0 failed, 0 skipped (Linux).
 - Provider tests use **synthetic** fixtures written from the TMDB and OMDb API references (`tests/fixtures/providers/README.md`), not recorded responses. They will be compared with real responses during the live smoke test.
 - Live check on Jellyfin 12.4.0 built from the `v12.4` source tag (2026-12-18, no web client): the plugin loads, migrations 1–4 apply, `Health`, `Secrets`, `Providers` and the configuration page answer; without a token the API returns 401; a saved key shows only as set and appears in no log or configuration file; `Providers/{source}/Test` returns a plain message without a key and on a connection failure. TMDB and OMDb were not reachable from the build environment, so no live provider call and no live move were made. This check found the plan failure fixed under Fixed in the changelog, and that approving an item of a plan just made returned 404 because the plan was never stored (also fixed).
 - Live spikes on Jellyfin 12.4.0: S1–S6 passed for items with a shared provider ID. See [JELLYFIN_INTEGRATION.md §7](docs/JELLYFIN_INTEGRATION.md#7-phase-2-spike-verify-before-building-on-it). Inbox moves have not been tried on a live server.
@@ -190,7 +191,7 @@ Phase 2 correction: Dependabot ignores `Jellyfin.*` and `Microsoft.Data.Sqlite` 
 - Credentials are stored unencrypted (file mode 0600 on Unix). Encryption with ASP.NET Core Data Protection is not implemented; it depends on whether the server registers it.
 - **Live smoke test with real TMDB and OMDb keys not done** (Phase 4 exit criterion). Needs the owner to enter their own keys on the dashboard; keys are never shared in chat.
 - **IMDb ratings file not yet downloaded for real.** The build environment cannot reach `datasets.imdbws.com`, so the import was tested with generated files only. Importing 1.6 million generated rows took about 2.4 seconds and the database grew to about 90 MB (two slots).
-- Not implemented yet: `metadata_history` table (Phase 9), runtime / episode / air-date matching signals (Phase 5 identification work).
+- Not implemented yet: `metadata_history` table (Phase 9), runtime and air-date matching signals (Phase 5 identification work).
 - Jellyfin enforces locked fields; provenance can record a value Jellyfin then kept locked (see JELLYFIN_INTEGRATION §3).
 - repo.jellyfin.org publishes no checksums; the dev-server script pins hashes recorded at first download.
 - Manifest `imageUrl` is not set yet; it needs the public URL of `branding/icons/jumpstart-icon.png` (Phase 11).
@@ -262,7 +263,7 @@ One PR each, in this order. A change to a safe default, or anything that deletes
 - ~~Preview before the first run~~ done: every move already needs a stored plan (the preview) and an explicit approval, which is stricter than one preview per root. FILE_OPERATION_SAFETY §3 now states the rule the code enforces.
 - ~~Restore watch data for executions and rollbacks interrupted by a crash~~ done: recovery records the restore as owed (migration 6) and the background retry finishes it once Jellyfin finds the file.
 - ~~Provider cache: 30-day lifetime for ended series, purge when a provider is disabled, bypass on "Replace all metadata"~~ done: Jellyfin does not tell a provider which refresh mode was chosen, so every refresh started from the dashboard fetches fresh data (PROVIDER_ANALYSIS §6).
-- Runtime, episode and air-date matching signals.
+- Runtime, episode and air-date matching signals. ~~Episode check~~ done. Runtime and air date remain: runtime needs the length of the file, which the organizer does not read yet; air date needs date-named episodes to be looked up by date.
 - ~~The `(Parameter 'value')` ending on a rejected credential~~ done: the dashboard now shows only the plain reason.
 - Ask the owner about `CrossVolumeSourcePolicy = RemoveSourceAfterVerification` (deletes a source) and credential encryption before building them.
 

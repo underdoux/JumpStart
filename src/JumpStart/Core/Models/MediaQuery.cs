@@ -26,10 +26,13 @@ public sealed record MediaQuery
     /// <summary>Gets identifiers of the parent series (seasons and episodes).</summary>
     public ExternalIds SeriesIds { get; init; } = ExternalIds.Empty;
 
-    /// <summary>Gets the season number (seasons and episodes).</summary>
+    /// <summary>
+    /// Gets the season number (seasons and episodes). On a series lookup made for an episode file,
+    /// the season and episode of the file, which the series candidates are checked for.
+    /// </summary>
     public int? SeasonNumber { get; init; }
 
-    /// <summary>Gets the episode number (episodes).</summary>
+    /// <summary>Gets the episode number (episodes, or a series lookup made for an episode file).</summary>
     public int? EpisodeNumber { get; init; }
 
     /// <summary>Gets the preferred metadata language as an ISO 639-1 code, such as <c>en</c>.</summary>

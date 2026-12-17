@@ -134,6 +134,7 @@ public sealed class OrganizationPlannerTests
 
         var item = Assert.Single(plan.Items);
         Assert.Equal(MediaKind.Series, enricher.Queries[0].Kind);
+        Assert.Equal((1, 1), (enricher.Queries[0].SeasonNumber, enricher.Queries[0].EpisodeNumber)); // checked on each series candidate
         Assert.Equal(MediaKind.Episode, enricher.LastQuery!.Kind);
         Assert.Equal(1, enricher.LastQuery.SeasonNumber);
         Assert.Equal(1, enricher.LastQuery.EpisodeNumber);

@@ -137,6 +137,8 @@ Jellyfin refresh ─► JumpStartMovieProvider.GetMetadata(MovieInfo)
 | Air date | Date-named episodes vs. episode air date | exact +15 |
 | Uniqueness | Gap between top and second candidate | top − second < 10 ⇒ −15 (ambiguous) |
 
+*As built (2026-12-18):* external ID, title, year, kind, episode check and uniqueness are applied (`Matching/MatchScorer.cs`). The episode check runs when a series is looked up for an episode file: the three best candidates are asked for the file's season and episode, and a candidate without it loses 25 points, so two series with the same title (for example *The Office* UK and US) are told apart by the episode. Runtime and air date are not applied yet.
+
 The score is clamped to 0–100 and mapped to the bands in the PRD (Exact ≥ 95, High 80–94, Medium 60–79, Review < 60). Weights live in one table, are covered by unit tests, and are tuned against a labeled fixture corpus checked into `tests/fixtures/identification/`.
 
 Same-title remakes (for example *Dune* 1984 vs. 2021) are resolved by year. With no year and two strong candidates, the uniqueness penalty forces manual review.
