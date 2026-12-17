@@ -62,7 +62,7 @@ COLLISIONS:     none
 STATUS:         Ready for execution
 ```
 
-Dry run is on by default. Turning it off requires that at least one preview has been reviewed for that root.
+Dry run is on by default. Every move, not only the first one for a root, needs a reviewed preview: the executor runs only an item of a stored plan, the plan is that preview, and the request must carry `approved=true`. The dashboard moves only items the person has selected in the displayed plan and confirmed in a dialog that names them and lists the items needing review. Turning dry run off is therefore not gated separately; with dry run off, nothing moves until a preview has been made and approved for that root. (An earlier version of this section asked for a reviewed preview before dry run could be turned off. The per-move rule above is stricter and is what the code enforces.)
 
 ## 4. Path validation (`PathValidator`)
 
@@ -206,6 +206,7 @@ The test suite must include, at minimum, using only temporary directories:
 - Automatic mode never executes (ADR-015). `InboxReviewService` only prepares an inbox plan; every move goes through the Organize tab with `approved=true`.
 - A generated plan is kept in memory (`PlanRegistry`, the newest 16) so that an approval can name it; the API and the executor share one registry. After a restart the plan is gone and a new one must be made.
 - Manual execution requires a caller-supplied approval flag, enabled manual organization, dry-run off, a plan item contained in the plan, and the same currently configured root.
+- Preview before a run: every executed item comes from a stored plan (the preview) and an explicit approval, so no move happens without a reviewed preview (§3). There is no separate gate on turning dry run off.
 - **Inbox moves use two roots** (`OperationRoots`). Every step's source must lie in the inbox and every destination, created folder and staging file in the library root. The executor refuses an inbox item that names no library root, an item from a library root that would change root, a library root that is not configured, and an inbox and library root that overlap. The journal stores the second root in `operations.destination_root_path` (NULL: same as `root_path`). Rollback moves the file back into the inbox. Rollback is refused, and an interrupted operation becomes `NeedsAttention`, when either root is no longer configured.
 - The executor rechecks canonical confinement, link escapes, source size and modification time from preview, source type, duplicate paths, and destination occupancy before journaling and again at each step. It fingerprints moved files with full SHA-256 for verification and rollback.
 - Same-volume movement uses `File.Move` without overwrite. Cross-volume movement stages only inside the destination root, flushes and verifies the temp file, publishes without overwrite, and retains the source.
