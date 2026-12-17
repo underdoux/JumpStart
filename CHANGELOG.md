@@ -37,6 +37,9 @@ All notable changes to Jump Start are documented here. The format follows [Keep 
 - Inbox to library: files planned from the inbox root move into the Movies or TV root, with the source confined to the inbox and the destination to the library root. Rollback returns them to the inbox. Database migration 4 records the destination root.
 - `AGENTS.md`: rules, checks and conventions for coding agents.
 
+- Dashboard tabs: **Organize** makes a read-only plan for a configured root, shows each video's new name, type, confidence, status, reasons, collisions and steps, and moves only the rows the administrator selects after a confirmation dialog. **History** lists every move with its state and steps and can undo a finished move (or finish an interrupted undo) after a confirmation dialog.
+- `GET /JumpStart/Operations` entries include `PrimaryDestinationPath`, the destination of the operation's first file move, so the history can name each item.
+
 ### Fixed
 
 - Inbox files named like `Show.S01E02` or `Show.1x05` were not recognized as episodes, and a movie name ending in a year, such as `The.Matrix.1999`, was read as an episode.

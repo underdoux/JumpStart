@@ -305,13 +305,15 @@ public sealed class SqliteOperationJournal : IOperationJournal
             SELECT o.operation_id, o.root_path, o.state, o.created_at, o.updated_at, o.error_message,
                    (SELECT COUNT(*) FROM operation_steps s WHERE s.operation_id = o.operation_id) AS step_count,
                    (SELECT COUNT(*) FROM operation_steps s WHERE s.operation_id = o.operation_id AND s.state IN ($done, $reverted)) AS finished_step_count,
-                   o.destination_root_path
+                   o.destination_root_path,
+                   (SELECT s.destination_path FROM operation_steps s WHERE s.operation_id = o.operation_id AND s.kind = $moveFile ORDER BY s.sequence LIMIT 1) AS primary_destination
             FROM operations o
             ORDER BY o.created_at DESC, o.operation_id DESC
             LIMIT $limit OFFSET $offset;
             """;
         command.Parameters.AddWithValue("$done", OperationStepState.Done.ToString());
         command.Parameters.AddWithValue("$reverted", OperationStepState.Reverted.ToString());
+        command.Parameters.AddWithValue("$moveFile", PlanStepKind.MoveFile.ToString());
         command.Parameters.AddWithValue("$limit", limit);
         command.Parameters.AddWithValue("$offset", offset);
         var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
@@ -335,6 +337,7 @@ public sealed class SqliteOperationJournal : IOperationJournal
                 ErrorMessage = await reader.IsDBNullAsync(5, cancellationToken).ConfigureAwait(false) ? null : reader.GetString(5),
                 StepCount = reader.GetInt64(6) > int.MaxValue ? int.MaxValue : (int)reader.GetInt64(6),
                 FinishedStepCount = reader.GetInt64(7) > int.MaxValue ? int.MaxValue : (int)reader.GetInt64(7),
+                PrimaryDestinationPath = await reader.IsDBNullAsync(9, cancellationToken).ConfigureAwait(false) ? null : reader.GetString(9),
             });
         }
 

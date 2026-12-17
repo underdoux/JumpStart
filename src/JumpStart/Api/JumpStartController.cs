@@ -168,6 +168,7 @@ public class JumpStartController : ControllerBase
                 ErrorMessage = entry.ErrorMessage,
                 StepCount = entry.StepCount,
                 FinishedStepCount = entry.FinishedStepCount,
+                PrimaryDestinationPath = entry.PrimaryDestinationPath,
             })
             .ToList();
     }
