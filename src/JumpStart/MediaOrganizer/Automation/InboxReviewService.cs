@@ -128,8 +128,7 @@ public sealed partial class InboxReviewService : BackgroundService, IStableFileH
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>True when a plan was prepared.</returns>
-    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A failed plan is reported on the dashboard and retried later; it must not stop automatic mode.")]
-    public async Task<bool> PrepareIfDueAsync(CancellationToken cancellationToken)
+    public Task<bool> PrepareIfDueAsync(CancellationToken cancellationToken)
     {
         Dictionary<string, FileSnapshot> batch;
         var now = _timeProvider.GetUtcNow();
@@ -137,12 +136,70 @@ public sealed partial class InboxReviewService : BackgroundService, IStableFileH
         {
             if (_waiting.Count == 0 || now < _lastArrival + QuietPeriod || now < _retryAt)
             {
-                return false;
+                return Task.FromResult(false);
             }
 
             batch = new Dictionary<string, FileSnapshot>(_waiting, PathValidator.Comparer);
         }
 
+        return PrepareAsync(batch, now, cancellationToken);
+    }
+
+    /// <summary>
+    /// Prepares an inbox plan now, whether or not downloads are waiting, for the scheduled task. Never moves anything.
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The prepared plan's summary.</returns>
+    /// <exception cref="InvalidOperationException">The inbox could not be planned; the message is safe to show.</exception>
+    public async Task<InboxReviewState> PrepareNowAsync(CancellationToken cancellationToken)
+    {
+        Dictionary<string, FileSnapshot> batch;
+        lock (_gate)
+        {
+            batch = new Dictionary<string, FileSnapshot>(_waiting, PathValidator.Comparer);
+        }
+
+        if (!await PrepareAsync(batch, _timeProvider.GetUtcNow(), cancellationToken).ConfigureAwait(false))
+        {
+            throw new InvalidOperationException(LastError ?? "The inbox could not be planned.");
+        }
+
+        return Latest!;
+    }
+
+    /// <inheritdoc />
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "The loop must survive any single failure.")]
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            while (!stoppingToken.IsCancellationRequested)
+            {
+                await PrepareIfDueAsync(stoppingToken).ConfigureAwait(false);
+                await Task.Delay(_tick, _timeProvider, stoppingToken).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // Server shutdown.
+        }
+    }
+
+    private static bool SameFile(FileSnapshot a, FileSnapshot b)
+        => a.Length == b.Length && a.LastWriteTimeUtc == b.LastWriteTimeUtc;
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Inbox file {Path} has finished arriving and will be planned for your approval; it was not moved")]
+    private static partial void LogWaiting(ILogger logger, string path);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Prepared an inbox plan for {NewFiles} new file(s): {Ready} ready, {Review} to review, {Blocked} blocked. Nothing moves until it is approved on the Organize tab")]
+    private static partial void LogPrepared(ILogger logger, int newFiles, int ready, int review, int blocked);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Preparing the inbox plan failed; it will be tried again later")]
+    private static partial void LogPlanFailed(ILogger logger, Exception exception);
+
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A failed plan is reported on the dashboard and retried later; it must not stop automatic mode.")]
+    private async Task<bool> PrepareAsync(Dictionary<string, FileSnapshot> batch, DateTimeOffset now, CancellationToken cancellationToken)
+    {
         Core.Models.OrganizationPlan plan;
         try
         {
@@ -196,34 +253,4 @@ public sealed partial class InboxReviewService : BackgroundService, IStableFileH
         LogPrepared(_logger, batch.Count, state.ReadyCount, state.ReviewCount, state.BlockedCount);
         return true;
     }
-
-    /// <inheritdoc />
-    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "The loop must survive any single failure.")]
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        try
-        {
-            while (!stoppingToken.IsCancellationRequested)
-            {
-                await PrepareIfDueAsync(stoppingToken).ConfigureAwait(false);
-                await Task.Delay(_tick, _timeProvider, stoppingToken).ConfigureAwait(false);
-            }
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-            // Server shutdown.
-        }
-    }
-
-    private static bool SameFile(FileSnapshot a, FileSnapshot b)
-        => a.Length == b.Length && a.LastWriteTimeUtc == b.LastWriteTimeUtc;
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "Inbox file {Path} has finished arriving and will be planned for your approval; it was not moved")]
-    private static partial void LogWaiting(ILogger logger, string path);
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "Prepared an inbox plan for {NewFiles} new file(s): {Ready} ready, {Review} to review, {Blocked} blocked. Nothing moves until it is approved on the Organize tab")]
-    private static partial void LogPrepared(ILogger logger, int newFiles, int ready, int review, int blocked);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Preparing the inbox plan failed; it will be tried again later")]
-    private static partial void LogPlanFailed(ILogger logger, Exception exception);
 }

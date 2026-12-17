@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using JumpStart.Aggregation;
 using JumpStart.Api;
+using JumpStart.BackgroundJobs;
 using JumpStart.Configuration;
 using JumpStart.Core.Enums;
 using JumpStart.Core.Interfaces;
@@ -133,6 +134,37 @@ public sealed class InboxReviewServiceTests
     }
 
     [Fact]
+    public async Task ScheduledTask_PlansTheInboxEvenWithNothingWaiting()
+    {
+        var service = Create();
+        var task = new InboxPlanTask(service);
+        var progress = new List<double>();
+
+        await task.ExecuteAsync(new Progress(progress), CancellationToken.None);
+
+        Assert.Equal(1, _planner.Calls);
+        var latest = Assert.IsType<InboxReviewState>(service.Latest);
+        Assert.NotNull(_plans.Get(latest.PlanId));
+        Assert.Equal(0, latest.NewFiles);
+        Assert.Equal([100d], progress);
+        Assert.Empty(task.GetDefaultTriggers());
+        Assert.Equal("Jump Start", task.Category);
+    }
+
+    [Fact]
+    public async Task ScheduledTask_ReportsAFailedPlanAsAFailedRun()
+    {
+        var service = Create();
+        _planner.Failure = new InvalidOperationException("The selected organizer root has not been configured.");
+        var task = new InboxPlanTask(service);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => task.ExecuteAsync(new Progress([]), CancellationToken.None));
+
+        Assert.Equal("The selected organizer root has not been configured.", error.Message);
+        Assert.Null(service.Latest);
+    }
+
+    [Fact]
     public void Service_HasNoWayToMoveFiles()
     {
         var parameters = typeof(InboxReviewService).GetConstructors().SelectMany(c => c.GetParameters()).Select(p => p.ParameterType).ToList();
@@ -166,6 +198,11 @@ public sealed class InboxReviewServiceTests
 
     private InboxReviewService Create()
         => new(_planner, _plans, _probe, _clock, NullLogger<InboxReviewService>.Instance);
+
+    private sealed class Progress(List<double> values) : IProgress<double>
+    {
+        public void Report(double value) => values.Add(value);
+    }
 
     private sealed class FakePlanner : OrganizationPlanner
     {
