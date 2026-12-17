@@ -1,0 +1,229 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using JumpStart.Core.Enums;
+using JumpStart.FileOperations;
+using JumpStart.MediaOrganizer.Planning;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+
+namespace JumpStart.MediaOrganizer.Automation;
+
+/// <summary>
+/// The approval gate of automatic mode. Finished downloads are collected, and once the inbox has been quiet for a
+/// short while one plan is prepared for it and kept for the Organize tab. Nothing is moved here: this class has no
+/// way to move a file, and every move still needs a person's approval through the executor.
+/// </summary>
+public sealed partial class InboxReviewService : BackgroundService, IStableFileHandler
+{
+    /// <summary>How long the inbox must be quiet after the last finished download before a plan is made.</summary>
+    internal static readonly TimeSpan QuietPeriod = TimeSpan.FromSeconds(30);
+
+    /// <summary>How long to wait before trying again after planning failed.</summary>
+    internal static readonly TimeSpan RetryDelay = TimeSpan.FromMinutes(10);
+
+    private const int MaxRememberedFiles = 10_000;
+    private static readonly TimeSpan _tick = TimeSpan.FromSeconds(5);
+
+    private readonly OrganizationPlanner _planner;
+    private readonly PlanRegistry _plans;
+    private readonly IFileProbe _probe;
+    private readonly TimeProvider _timeProvider;
+    private readonly ILogger<InboxReviewService> _logger;
+    private readonly object _gate = new();
+    private readonly Dictionary<string, FileSnapshot> _waiting = new(PathValidator.Comparer);
+    private readonly Dictionary<string, FileSnapshot> _planned = new(PathValidator.Comparer);
+    private DateTimeOffset _lastArrival;
+    private DateTimeOffset _retryAt;
+    private InboxReviewState? _latest;
+    private string? _lastError;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="InboxReviewService"/> class.
+    /// </summary>
+    /// <param name="planner">The read-only planner.</param>
+    /// <param name="plans">The registry the Organize tab approves items from.</param>
+    /// <param name="probe">Reads a file's size and modification time.</param>
+    /// <param name="timeProvider">Clock.</param>
+    /// <param name="logger">Logger.</param>
+    public InboxReviewService(OrganizationPlanner planner, PlanRegistry plans, IFileProbe probe, TimeProvider timeProvider, ILogger<InboxReviewService> logger)
+    {
+        _planner = planner ?? throw new ArgumentNullException(nameof(planner));
+        _plans = plans ?? throw new ArgumentNullException(nameof(plans));
+        _probe = probe ?? throw new ArgumentNullException(nameof(probe));
+        _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+    }
+
+    /// <summary>Gets how many finished downloads are not yet in a prepared plan.</summary>
+    public int WaitingCount
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _waiting.Count;
+            }
+        }
+    }
+
+    /// <summary>Gets the newest prepared plan, or null before the first one.</summary>
+    public InboxReviewState? Latest
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _latest;
+            }
+        }
+    }
+
+    /// <summary>Gets a user-safe reason why the last attempt to prepare a plan failed, or null.</summary>
+    public string? LastError
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _lastError;
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public Task HandleAsync(string path, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        var snapshot = _probe.Probe(path);
+        if (snapshot is null)
+        {
+            return Task.CompletedTask;
+        }
+
+        lock (_gate)
+        {
+            // The full inbox scan offers every file again; one already in a prepared plan and unchanged since
+            // does not need another plan.
+            if (_planned.TryGetValue(path, out var planned) && SameFile(planned, snapshot))
+            {
+                return Task.CompletedTask;
+            }
+
+            _waiting[path] = snapshot;
+            _lastArrival = _timeProvider.GetUtcNow();
+            _retryAt = DateTimeOffset.MinValue;
+        }
+
+        LogWaiting(_logger, path);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Prepares one plan for the inbox when finished downloads are waiting and the inbox has been quiet for
+    /// <see cref="QuietPeriod"/>. Never moves anything.
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>True when a plan was prepared.</returns>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A failed plan is reported on the dashboard and retried later; it must not stop automatic mode.")]
+    public async Task<bool> PrepareIfDueAsync(CancellationToken cancellationToken)
+    {
+        Dictionary<string, FileSnapshot> batch;
+        var now = _timeProvider.GetUtcNow();
+        lock (_gate)
+        {
+            if (_waiting.Count == 0 || now < _lastArrival + QuietPeriod || now < _retryAt)
+            {
+                return false;
+            }
+
+            batch = new Dictionary<string, FileSnapshot>(_waiting, PathValidator.Comparer);
+        }
+
+        Core.Models.OrganizationPlan plan;
+        try
+        {
+            plan = await _planner.PlanConfiguredRootAsync(OrganizerRootKind.Inbox, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            var message = ex is InvalidOperationException or System.IO.IOException
+                ? ex.Message
+                : "The inbox could not be planned. See the server log for details.";
+            lock (_gate)
+            {
+                _lastError = message;
+                _retryAt = now + RetryDelay;
+            }
+
+            LogPlanFailed(_logger, ex);
+            return false;
+        }
+
+        _plans.Store(plan);
+        var state = new InboxReviewState(
+            plan.Id,
+            plan.CreatedAt,
+            batch.Count,
+            plan.Items.Count(item => item.Status == PlanItemStatus.Ready),
+            plan.Items.Count(item => item.Status == PlanItemStatus.RequiresReview),
+            plan.Items.Count(item => item.Status == PlanItemStatus.Blocked));
+        lock (_gate)
+        {
+            if (_planned.Count + batch.Count > MaxRememberedFiles)
+            {
+                _planned.Clear();
+            }
+
+            foreach (var (path, snapshot) in batch)
+            {
+                // A file that changed while the plan was being made waits for the next plan.
+                if (_waiting.TryGetValue(path, out var current) && SameFile(current, snapshot))
+                {
+                    _waiting.Remove(path);
+                }
+
+                _planned[path] = snapshot;
+            }
+
+            _latest = state;
+            _lastError = null;
+        }
+
+        LogPrepared(_logger, batch.Count, state.ReadyCount, state.ReviewCount, state.BlockedCount);
+        return true;
+    }
+
+    /// <inheritdoc />
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "The loop must survive any single failure.")]
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            while (!stoppingToken.IsCancellationRequested)
+            {
+                await PrepareIfDueAsync(stoppingToken).ConfigureAwait(false);
+                await Task.Delay(_tick, _timeProvider, stoppingToken).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // Server shutdown.
+        }
+    }
+
+    private static bool SameFile(FileSnapshot a, FileSnapshot b)
+        => a.Length == b.Length && a.LastWriteTimeUtc == b.LastWriteTimeUtc;
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Inbox file {Path} has finished arriving and will be planned for your approval; it was not moved")]
+    private static partial void LogWaiting(ILogger logger, string path);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Prepared an inbox plan for {NewFiles} new file(s): {Ready} ready, {Review} to review, {Blocked} blocked. Nothing moves until it is approved on the Organize tab")]
+    private static partial void LogPrepared(ILogger logger, int newFiles, int ready, int review, int blocked);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Preparing the inbox plan failed; it will be tried again later")]
+    private static partial void LogPlanFailed(ILogger logger, Exception exception);
+}

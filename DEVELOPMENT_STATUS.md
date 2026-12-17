@@ -4,9 +4,9 @@
 
 **Last updated:** 2026-12-18
 **Current phase:** Phase 8 (automatic processing), in progress. Phase 9 (dashboard) started at the owner's request on 2026-12-18. Phases 1–5 and 7 are done; Phase 6 is done except for the live checks listed under Known issues.
-**Being merged:** branch `claude/jumpstart-phase6-skpccx`: dashboard Organize and History tabs.
-**Next task:** the automatic inbox pipeline. See [Next actions](#next-actions).
-**Latest on `main`:** PR #12 (inbox items move into the Movies and TV roots).
+**Being merged:** PR #14 (branch `claude/jumpstart-phase6-skpccx`): inbox watcher and two organizer fixes.
+**Next task:** the scheduled "Organize library" task and the soak test (Phase 8). See [Next actions](#next-actions).
+**Latest on `main`:** PR #13 (dashboard Organize and History tabs).
 
 ## Project identity
 
@@ -141,10 +141,11 @@ Media files move only through the executor. Two API endpoints reach it, execute 
 | `destinationRootKind` in plan responses and `destinationRootPath` in operation details | `Api/` | ✅ operation detail; no test asserts the plan field |
 | File stability monitor: unchanged size and time over the configured checks and interval, settle delay, minimum size, partial-download markers (shared with the scanner), open test (sharing nothing on Windows). Registered but not yet called by anything | `MediaOrganizer/Automation/FileStabilityMonitor.cs` | ✅ `FileStabilityMonitorTests`, `IncompleteDownloadMarkersTests` |
 | Inbox watcher and queue: runs only while `EnableAutomaticOrganization` is on and an inbox is set. `FileSystemWatcher` plus a full scan every 10 minutes and after lost events; a bounded channel (1,000) that drops a path already queued or in progress; one worker re-checks each file with the stability monitor at the time it names. A stable file is only logged, never planned or moved | `MediaOrganizer/Automation/InboxWatcherService.cs`, `InboxPipeline.cs`, `InboxWorkChannel.cs` | ✅ `InboxPipelineTests`, `InboxWatcherServiceTests` (real folder); live on Jellyfin 12.4: a file with a `.part` sibling was held back and reported once the marker went |
-| Automatic approval gate, execution, scheduled task | — | ❌ not started |
+| Approval gate (owner decision: automatic mode only plans). `InboxReviewService` collects finished downloads, prepares one inbox plan once the inbox has been quiet for 30 s, keeps it for the Organize tab, skips a file that is unchanged since its last plan, and retries a failed plan after 10 minutes. `GET Organization/Inbox/Review` and `GET Organization/Plans/{id}`; the Organize tab shows the prepared plan | `MediaOrganizer/Automation/InboxReviewService.cs`, `Api/OrganizationController.cs`, `configPage.html` | ✅ 8 unit tests; ✅ live on Jellyfin 12.4: three inbox files were planned about a minute after they were found, the plan opened with 200, the files were unchanged (SHA-256) |
+| Scheduled task "Organize library" (plan only) | — | ❌ not started |
 | `ItemAdded` handling for files already inside a library | — | ❌ deferred by the owner to a later PR, off by default |
 
-Today an inbox item moves only when an administrator plans the `Inbox` root and moves the item from the dashboard's Organize tab (or the API). Nothing runs automatically.
+An inbox item moves only when an administrator approves it on the dashboard's Organize tab (or through the API). With automatic organization on, Jump Start prepares the plan by itself; it never moves a file on its own.
 
 ### Phase 9 — Dashboard (started)
 
@@ -158,7 +159,7 @@ Today an inbox item moves only when an administrator plans the `Inbox` root and 
 
 - `dotnet build JumpStart.slnx -c Release --no-restore`: succeeded, 0 warnings, 0 errors (Jellyfin 12.0.0).
 - `dotnet format JumpStart.slnx --verify-no-changes --no-restore`: clean.
-- `dotnet test JumpStart.slnx -c Release --no-build`: 356 passed, 0 failed, 0 skipped (Linux).
+- `dotnet test JumpStart.slnx -c Release --no-build`: 364 passed, 0 failed, 0 skipped (Linux).
 - Provider tests use **synthetic** fixtures written from the TMDB and OMDb API references (`tests/fixtures/providers/README.md`), not recorded responses. They will be compared with real responses during the live smoke test.
 - Live check on Jellyfin 12.4.0 built from the `v12.4` source tag (2026-12-18, no web client): the plugin loads, migrations 1–4 apply, `Health`, `Secrets`, `Providers` and the configuration page answer; without a token the API returns 401; a saved key shows only as set and appears in no log or configuration file; `Providers/{source}/Test` returns a plain message without a key and on a connection failure. TMDB and OMDb were not reachable from the build environment, so no live provider call and no live move were made. This check found the plan failure fixed under Fixed in the changelog, and that approving an item of a plan just made returned 404 because the plan was never stored (also fixed).
 - Live spikes on Jellyfin 12.4.0: S1–S6 passed for items with a shared provider ID. See [JELLYFIN_INTEGRATION.md §7](docs/JELLYFIN_INTEGRATION.md#7-phase-2-spike-verify-before-building-on-it). Inbox moves have not been tried on a live server.
@@ -173,8 +174,9 @@ Phase 2 correction: Dependabot ignores `Jellyfin.*` and `Microsoft.Data.Sqlite` 
 
 - **S5/S6 limitation:** a generated movie with a shared TMDb ID was rediscovered at its new path and retained `Played=true`/`PlayCount=1` after the move. A control item without a provider ID became unwatched; Jellyfin has no shared user-data key for `ReattachUserDataAsync` in that case. Jump Start now snapshots and restores watch data itself for that case (2026-12-17); this has unit coverage and still needs a live repeat of S5/S6. See [JELLYFIN_INTEGRATION.md §5](docs/JELLYFIN_INTEGRATION.md#5-library-synchronization-after-rename--move).
 - Dashboard JavaScript has been checked only in jsdom against a mocked `ApiClient` (2026-12-18). It has not run in a real browser on a Jellyfin server, so Jellyfin's own `ApiClient`, styles and dialogs are unverified.
-- **Automatic organization only watches.** `EnableAutomaticOrganization` starts the inbox watcher and the stability checks (`FileStabilityChecks`, `FileStabilityIntervalSeconds`, `FileSettleDelaySeconds`, `MinimumVideoSizeMegabytes`), but a finished download is only logged until the approval gate exists.
-- **Settings without effect.** These are stored and shown on the dashboard, but no code acts on them: `EnableAutomaticRenameMove`, `RequireApproval`, `MaxConcurrentFileOperations`, `MaxConcurrentProviderRequests`, `PreserveExistingMetadata`. `CrossVolumeSourcePolicy = RemoveSourceAfterVerification` makes a cross-volume move fail instead of removing the source.
+- **A prepared plan is lost on restart.** Automatic mode keeps its inbox plan in memory. After a restart the Organize tab says so, and the next full scan plans the inbox again.
+- **Approved items stay in a prepared plan.** The Organize tab opens the plan as it was prepared; items moved since then fail with a plain message when approved again. Making a new plan shows the current inbox.
+- **Settings without effect.** These are stored and shown on the dashboard, but no code acts on them: `EnableAutomaticRenameMove` and `RequireApproval` (automatic mode never moves, ADR-015), `MaxConcurrentFileOperations`, `MaxConcurrentProviderRequests`, `PreserveExistingMetadata`. `CrossVolumeSourcePolicy = RemoveSourceAfterVerification` makes a cross-volume move fail instead of removing the source.
 - **Inbox on another volume.** The verified copy leaves the original in the inbox (`KeepSource`), so the next plan lists it again as a collision. Harmless for manual use; automatic mode must handle it (see Next actions).
 - **Anime in the inbox** goes to the TV or Movies root. The inbox never targets the Anime root.
 - **Preview before the first run.** FILE_OPERATION_SAFETY §3 requires a reviewed preview for a root before dry run can be turned off. No code enforces this.
@@ -204,6 +206,7 @@ Newest first. Older ones are in [PRD §5](docs/PRD.md#5-confirmed-product-decisi
 
 | Date | Decision |
 |---|---|
+| 2026-12-18 | Automatic mode only prepares a plan; every move waits for approval on the Organize tab (ADR-015) |
 | 2026-12-18 | Inbox files move into the Movies and TV roots, not within the inbox (ADR-014) |
 | 2026-12-18 | `ItemAdded` handling comes after the inbox pipeline and is off by default |
 | 2026-12-17 | Watched status without a shared provider ID: snapshot and restore (option A) |
@@ -220,15 +223,12 @@ Goal: a finished download in the inbox is planned and moved without a person, bu
 1. ~~**Stability monitor.**~~ Done: `FileStabilityMonitor` (see the Phase 8 table). The `.jumpstart-ready` marker and retry with backoff belong to the watcher and queue.
 2. ~~**Inbox watcher.**~~ Done: `InboxWatcherService`.
 3. ~~**Queue.**~~ Done: `InboxWorkChannel` and `InboxPipeline`. The gate replaces `LoggingStableFileHandler` as the `IStableFileHandler`.
-4. **Approval gate.** Pass only if **all** hold: `EnableAutomaticOrganization` and `EnableAutomaticRenameMove` on, `DryRun` off, status `Ready` (not `RequiresReview`, which the executor would accept), confidence at least `MinimumConfidence`, no collision, no ambiguous sidecar, file stable. Anything else waits for a person.
-5. **Execution** through `SafeFileOperationService.ExecuteAsync`. No second move path. It currently also requires `EnableManualOrganization`; separate the two modes without weakening either check.
+4. ~~**Approval gate.**~~ Done as the owner decided (ADR-015): automatic mode prepares a plan with `InboxReviewService`, and a person approves every move on the Organize tab.
+5. ~~**Execution.**~~ Not needed: automatic mode never executes.
 6. **Scheduled task** "Jump Start: Organize library", which runs the same pipeline.
 7. **Tests:** every gate refuses on its own; a file that is still growing is not moved; duplicate events cause one move; restart with queued work; a soak test with simulated slow downloads (the phase's exit criterion).
 
-Settle with the owner before coding the gate:
-
-- `RequireApproval` is on by default and has no defined meaning in automatic mode. Proposed: while it is on, automatic mode only plans and never moves.
-- A retained source (inbox on another volume) would be planned again on every scan. Proposed: skip a file whose path, size and modification time match a journaled step with `source_retained`.
+A retained source (inbox on another volume) stays in the inbox and is planned again after a change or a restart. `InboxReviewService` skips a file that is unchanged since its last plan, which covers the scan every 10 minutes.
 
 ### 2. Live checks on the dev server
 

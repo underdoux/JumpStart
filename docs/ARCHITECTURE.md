@@ -72,7 +72,8 @@ Organizer filesystem changes are orchestrated by `SafeFileOperationService`, wit
 | `OperationRecoveryService` | On startup, reconcile non-terminal journal entries | Journal, `SafeFileOperationService` |
 | `JellyfinFileLibrarySynchronizer` | Suppress watcher, targeted refresh, confirm item, capture and restore watch data | `ILibraryMonitor`, `ILibraryManager`, `IUserDataManager` |
 | `LibrarySynchronizationRecoveryService` | Retry `SyncPending` operations in the background after startup | `OperationRecoveryService` |
-| `InboxWatcherService` | Inbox watching (watcher plus a 10-minute scan) while automatic organization is on; queues paths and re-checks them until stable | `InboxWorkChannel`, `InboxPipeline`, `FileStabilityMonitor`, `IStableFileHandler` (today `LoggingStableFileHandler`, which only logs) |
+| `InboxWatcherService` | Inbox watching (watcher plus a 10-minute scan) while automatic organization is on; queues paths and re-checks them until stable | `InboxWorkChannel`, `InboxPipeline`, `FileStabilityMonitor`, `IStableFileHandler` (`InboxReviewService`) |
+| `InboxReviewService` | Approval gate of automatic mode (ADR-015): collects finished downloads, and once the inbox has been quiet for 30 s prepares one inbox plan and keeps it in `PlanRegistry` for the Organize tab. Retries a failed plan after 10 minutes. Has no way to move a file | `OrganizationPlanner`, `PlanRegistry`, `IFileProbe` |
 | `FileStabilityMonitor` | Decides whether an inbox file has finished arriving (signals 1–5 below); reads only, never changes a file | `IFileProbe` (`FileSystemFileProbe`), `TimeProvider`, configuration |
 | `JobQueue<T>` *(planned)* | Bounded channels, per-key locks, retry | `System.Threading.Channels`, Polly |
 | `ProviderHealthMonitor` | Last success/error, quota state | Adapters |
@@ -183,22 +184,18 @@ A file is **never** classified as a movie merely because it is a video.
                                 ▼
                       Plan stored (Pending)
                                 ▼
-         Approval gate ── manual: user approves items in Preview
-                      └─ automatic: policy approves if ALL hold:
-                           automatic mode on, dry-run off,
-                           confidence ≥ threshold, no collision,
-                           all sidecars associated with high confidence,
-                           file stable
-                         otherwise ─► stays Pending ("Requires review")
+         Approval gate ── a person approves items on the Organize tab,
+                          in both modes (ADR-015). Automatic mode only
+                          prepares the plan and waits.
                                 ▼
           OrganizePipeline.ExecuteAsync(plan)   ← SafeFileOperationService
                                 ▼
                 LibrarySynchronizer ─► journal Completed
 ```
 
-*(The automatic branch is planned. The manual branch exists through the admin API; plans are held in memory by `PlanRegistry`, not stored.)*
+*(Both branches exist. Plans are held in memory by `PlanRegistry`, not stored, and are lost on restart. The automatic branch ends at the plan: `InboxReviewService` prepares it after finished downloads, and the Organize tab shows it with a "Show this plan" button.)*
 
-Manual and automatic modes differ **only** in who passes the approval gate. There is no second code path.
+Manual and automatic modes differ only in who makes the plan. A person always passes the approval gate, and there is no second code path.
 
 **Dry run is mandatory before the first execution:** a scope (root folder) cannot execute until at least one preview has been generated for it, and the global "Dry run" switch is on by default. *(The switch works, and an item can only be executed from a generated plan. Remembering reviewed previews per root is planned.)*
 
@@ -310,6 +307,7 @@ Why SQLite and not JSON files: the operation journal needs atomic, durable state
 | 011 | Dashboard = embedded HTML/JS with Jellyfin's own components and CSS variables; no front-end build chain in 1.0 | Fewer dependencies; consistent look |
 | 012 | License **GPL-3.0-or-later**, copyright Ajie Wibowo *(confirmed by owner 2026-12-07)* | Matches the official template and most Jellyfin plugins |
 | 013 | **Credentials live in a separate secret store** (`secrets.json`, mode 0600 on Unix), never in `PluginConfiguration` | Jellyfin's standard `/Plugins/{id}/Configuration` endpoint returns the whole configuration object to the browser, so anything in it would be exposed to the dashboard. Credentials are set and removed through write-only `/JumpStart/Secrets/{kind}` endpoints |
+| 015 | **Automatic mode only plans; a person approves every move** *(owner, 2026-12-18)*. A finished download is planned, and the plan waits on the Organize tab. This replaces the earlier design in which a policy approved high-confidence items | `EnableAutomaticRenameMove`, `MinimumConfidence` for automatic execution and `RequireApproval` have no effect in automatic mode; nothing moves while nobody is watching |
 | 014 | **Inbox items move into the Movies or TV root** *(owner, 2026-12-18)*. One operation has a source root and a destination root (`OperationRoots`), and they may differ only for an inbox item | Organized files leave the inbox, so Jellyfin sees each file once. The inbox and the library roots must not overlap |
 
 ---

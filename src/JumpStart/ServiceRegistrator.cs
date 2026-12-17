@@ -62,7 +62,9 @@ public class ServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<IFileProbe, FileSystemFileProbe>();
         serviceCollection.AddSingleton<FileStabilityMonitor>();
         serviceCollection.AddSingleton<InboxWorkChannel>();
-        serviceCollection.AddSingleton<IStableFileHandler, LoggingStableFileHandler>();
+        serviceCollection.AddSingleton<InboxReviewService>();
+        serviceCollection.AddSingleton<IStableFileHandler>(services => services.GetRequiredService<InboxReviewService>());
+        serviceCollection.AddHostedService(services => services.GetRequiredService<InboxReviewService>());
         serviceCollection.AddSingleton<InboxPipeline>();
         serviceCollection.AddHostedService<InboxWatcherService>();
         serviceCollection.AddSingleton<PlanRegistry>();

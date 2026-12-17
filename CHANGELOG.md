@@ -6,6 +6,7 @@ All notable changes to Jump Start are documented here. The format follows [Keep 
 
 ### Added
 
+- Automatic mode prepares a plan for finished downloads in the inbox and shows it on the Organize tab ("Show this plan"). It never moves a file: every move still needs your approval there. New API: `GET /JumpStart/Organization/Inbox/Review`, `GET /JumpStart/Organization/Plans/{planId}`.
 - Plugin foundation for Jellyfin 12.x (`net10.0`, `targetAbi 12.0.0.0`) with permanent plugin GUID `869d2f4b-0e87-4de9-b59b-4c4c1fa12ca2`.
 - Configuration with safe defaults: dry run on, approval required, automatic organization off, minimum confidence 95, cross-volume sources kept.
 - Dashboard page with status, safety settings and write-only provider credential fields.
@@ -40,10 +41,11 @@ All notable changes to Jump Start are documented here. The format follows [Keep 
 - Dashboard tabs: **Organize** makes a read-only plan for a configured root, shows each video's new name, type, confidence, status, reasons, collisions and steps, and moves only the rows the administrator selects after a confirmation dialog. **History** lists every move with its state and steps and can undo a finished move (or finish an interrupted undo) after a confirmation dialog.
 - `GET /JumpStart/Operations` entries include `PrimaryDestinationPath`, the destination of the operation's first file move, so the history can name each item.
 
-- With automatic organization turned on, Jump Start watches the inbox and checks each download until it has finished arriving (unchanged size over several checks, a settle delay, no `.part` or similar marker, not held open). It only logs a finished download for now; it never moves a file automatically.
+- With automatic organization turned on, Jump Start watches the inbox and checks each download until it has finished arriving (unchanged size over several checks, a settle delay, no `.part` or similar marker, not held open). A finished download is then planned for your approval; it never moves a file automatically.
 
 ### Fixed
 
+- The settings page asked for confirmation that automatic rename + move would "move files without asking". That was never true and is now ruled out; the setting's description says it has no effect.
 - Approving a move on the Organize tab always failed with "plan has expired", because a generated plan was never kept for the approval to find. Plans are now kept until the server restarts (the newest 16).
 - Planning a root failed with a server error when TMDB could not be reached (no internet, outage, quota). Each item is now marked Blocked with a plain reason, and the rest of that plan stops asking the provider.
 - Inbox files named like `Show.S01E02` or `Show.1x05` were not recognized as episodes, and a movie name ending in a year, such as `The.Matrix.1999`, was read as an episode.

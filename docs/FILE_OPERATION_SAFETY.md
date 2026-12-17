@@ -203,6 +203,7 @@ The test suite must include, at minimum, using only temporary directories:
 
 ## 12. Current implementation boundary
 
+- Automatic mode never executes (ADR-015). `InboxReviewService` only prepares an inbox plan; every move goes through the Organize tab with `approved=true`.
 - A generated plan is kept in memory (`PlanRegistry`, the newest 16) so that an approval can name it; the API and the executor share one registry. After a restart the plan is gone and a new one must be made.
 - Manual execution requires a caller-supplied approval flag, enabled manual organization, dry-run off, a plan item contained in the plan, and the same currently configured root.
 - **Inbox moves use two roots** (`OperationRoots`). Every step's source must lie in the inbox and every destination, created folder and staging file in the library root. The executor refuses an inbox item that names no library root, an item from a library root that would change root, a library root that is not configured, and an inbox and library root that overlap. The journal stores the second root in `operations.destination_root_path` (NULL: same as `root_path`). Rollback moves the file back into the inbox. Rollback is refused, and an interrupted operation becomes `NeedsAttention`, when either root is no longer configured.
