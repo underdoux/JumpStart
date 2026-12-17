@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using JumpStart.Configuration;
+using JumpStart.FileOperations;
 
 namespace JumpStart.MediaOrganizer.Automation;
 
@@ -34,7 +35,7 @@ public sealed class FileStabilityMonitor
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
         _probe = probe ?? throw new ArgumentNullException(nameof(probe));
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
-        _observations = new Dictionary<string, Observation>(OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        _observations = new Dictionary<string, Observation>(PathValidator.Comparer);
     }
 
     /// <summary>Gets the number of files currently being watched.</summary>

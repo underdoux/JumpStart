@@ -40,6 +40,8 @@ All notable changes to Jump Start are documented here. The format follows [Keep 
 - Dashboard tabs: **Organize** makes a read-only plan for a configured root, shows each video's new name, type, confidence, status, reasons, collisions and steps, and moves only the rows the administrator selects after a confirmation dialog. **History** lists every move with its state and steps and can undo a finished move (or finish an interrupted undo) after a confirmation dialog.
 - `GET /JumpStart/Operations` entries include `PrimaryDestinationPath`, the destination of the operation's first file move, so the history can name each item.
 
+- With automatic organization turned on, Jump Start watches the inbox and checks each download until it has finished arriving (unchanged size over several checks, a settle delay, no `.part` or similar marker, not held open). It only logs a finished download for now; it never moves a file automatically.
+
 ### Fixed
 
 - Planning a root failed with a server error when TMDB could not be reached (no internet, outage, quota). Each item is now marked Blocked with a plain reason, and the rest of that plan stops asking the provider.

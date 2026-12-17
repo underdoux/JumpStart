@@ -61,6 +61,10 @@ public class ServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<OrganizationPlanner>();
         serviceCollection.AddSingleton<IFileProbe, FileSystemFileProbe>();
         serviceCollection.AddSingleton<FileStabilityMonitor>();
+        serviceCollection.AddSingleton<InboxWorkChannel>();
+        serviceCollection.AddSingleton<IStableFileHandler, LoggingStableFileHandler>();
+        serviceCollection.AddSingleton<InboxPipeline>();
+        serviceCollection.AddHostedService<InboxWatcherService>();
         serviceCollection.AddSingleton<PlanRegistry>();
         serviceCollection.AddSingleton<IOperationJournal, SqliteOperationJournal>();
         serviceCollection.AddSingleton<IFileOperationGateway, PhysicalFileOperationGateway>();

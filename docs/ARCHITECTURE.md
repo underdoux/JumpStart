@@ -72,7 +72,7 @@ Organizer filesystem changes are orchestrated by `SafeFileOperationService`, wit
 | `OperationRecoveryService` | On startup, reconcile non-terminal journal entries | Journal, `SafeFileOperationService` |
 | `JellyfinFileLibrarySynchronizer` | Suppress watcher, targeted refresh, confirm item, capture and restore watch data | `ILibraryMonitor`, `ILibraryManager`, `IUserDataManager` |
 | `LibrarySynchronizationRecoveryService` | Retry `SyncPending` operations in the background after startup | `OperationRecoveryService` |
-| `AutomaticOrganizationService` *(planned)* | Inbox watching, stability checks, enqueue | `FileStabilityMonitor`, queues |
+| `InboxWatcherService` | Inbox watching (watcher plus a 10-minute scan) while automatic organization is on; queues paths and re-checks them until stable | `InboxWorkChannel`, `InboxPipeline`, `FileStabilityMonitor`, `IStableFileHandler` (today `LoggingStableFileHandler`, which only logs) |
 | `FileStabilityMonitor` | Decides whether an inbox file has finished arriving (signals 1–5 below); reads only, never changes a file | `IFileProbe` (`FileSystemFileProbe`), `TimeProvider`, configuration |
 | `JobQueue<T>` *(planned)* | Bounded channels, per-key locks, retry | `System.Threading.Channels`, Polly |
 | `ProviderHealthMonitor` | Last success/error, quota state | Adapters |
@@ -220,7 +220,7 @@ Manual and automatic modes differ **only** in who passes the approval gate. Ther
 
 ## 8. Background processing
 
-> Planned, except that provider requests are rate-limited and the executor runs one operation at a time. None of these queues exists yet.
+> Planned, except that provider requests are rate-limited, the executor runs one operation at a time, and the inbox has its own queue (`InboxWorkChannel`: bounded at 1,000, de-duplicated, one worker; a full queue drops the path and the next scan finds it again, so event handlers never wait). The other queues do not exist yet.
 
 | Queue | Default concurrency | Notes |
 |---|---|---|
