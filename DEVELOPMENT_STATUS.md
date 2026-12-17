@@ -3,10 +3,10 @@
 > Read this file and inspect the source tree before continuing work in a new session. A feature counts as implemented only if its code and tests exist; documentation alone does not count. The rules for working in this repository are in [AGENTS.md](AGENTS.md).
 
 **Last updated:** 2026-12-18
-**Current phase:** Phase 8 (automatic processing) is complete once this branch merges. Phase 9 (dashboard) started at the owner's request on 2026-12-18. Phases 1–5 and 7 are done; Phase 6 is done except for the live checks listed under Known issues.
-**Being merged:** branch `claude/jumpstart-phase6-skpccx`: plans for films and episodes Jellyfin adds to a library (`ItemAdded`), off by default.
+**Current phase:** Phase 8 (automatic processing) is complete. Phase 9 (dashboard) started at the owner's request on 2026-12-18. Phases 1–5 and 7 are done; Phase 6 is done except for the live checks listed under Known issues.
+**Being merged:** branch `claude/jumpstart-phase6-skpccx`: the provider request limit (`MaxConcurrentProviderRequests`) now takes effect, and a rejected API key shows its reason without the parameter name.
 **Next task:** the other unfinished items under Known issues, at the owner's request on 2026-12-18 ("nothing deferred"), then the rest of Phase 9 (dashboard). See [Next actions](#next-actions).
-**Latest on `main`:** PR #17 (soak test with slow downloads and a restart).
+**Latest on `main`:** PR #18 (plans for films and episodes Jellyfin adds to a library).
 
 ## Project identity
 
