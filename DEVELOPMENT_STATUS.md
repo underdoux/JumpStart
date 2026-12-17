@@ -162,7 +162,7 @@ An inbox item, or a film Jellyfin added to a library, moves only when an adminis
 
 - `dotnet build JumpStart.slnx -c Release --no-restore`: succeeded, 0 warnings, 0 errors (Jellyfin 12.0.0).
 - `dotnet format JumpStart.slnx --verify-no-changes --no-restore`: clean.
-- `dotnet test JumpStart.slnx -c Release --no-build`: 423 passed, 0 failed, 0 skipped (Linux).
+- `dotnet test JumpStart.slnx -c Release --no-build`: 425 passed, 0 failed, 0 skipped (Linux).
 - Provider tests use **synthetic** fixtures written from the TMDB and OMDb API references (`tests/fixtures/providers/README.md`), not recorded responses. They will be compared with real responses during the live smoke test.
 - Live check on Jellyfin 12.4.0 built from the `v12.4` source tag (2026-12-18, no web client): the plugin loads, migrations 1–4 apply, `Health`, `Secrets`, `Providers` and the configuration page answer; without a token the API returns 401; a saved key shows only as set and appears in no log or configuration file; `Providers/{source}/Test` returns a plain message without a key and on a connection failure. TMDB and OMDb were not reachable from the build environment, so no live provider call and no live move were made. This check found the plan failure fixed under Fixed in the changelog, and that approving an item of a plan just made returned 404 because the plan was never stored (also fixed).
 - Live spikes on Jellyfin 12.4.0: S1–S6 passed for items with a shared provider ID. See [JELLYFIN_INTEGRATION.md §7](docs/JELLYFIN_INTEGRATION.md#7-phase-2-spike-verify-before-building-on-it). Inbox moves have not been tried on a live server.
@@ -187,7 +187,6 @@ Phase 2 correction: Dependabot ignores `Jellyfin.*` and `Microsoft.Data.Sqlite` 
 - **Preview before the first run.** FILE_OPERATION_SAFETY §3 requires a reviewed preview for a root before dry run can be turned off. No code enforces this.
 - **One unexplained test failure.** `RecoveryService_CrashAfterRollbackStepJournalCommitFinishesTheProvenRestore` failed once on 2026-12-18 in a full run and then passed in 29 further full runs. The error message was not captured, so the cause is unknown. If it fails again, save the output first. One thing to check: `TempDirectory.Dispose` calls `SqliteConnection.ClearAllPools()`, which affects every test running in parallel. On 2026-12-18 another full run (397 tests, while adding `InboxSoakTests`) had one failure whose name was not captured; the next 29 full runs passed. Save the whole test output of every run.
 - Credentials are stored unencrypted (file mode 0600 on Unix). Encryption with ASP.NET Core Data Protection is not implemented; it depends on whether the server registers it.
-- A rejected credential returns a message ending in `(Parameter 'value')`; cosmetic.
 - **Live smoke test with real TMDB and OMDb keys not done** (Phase 4 exit criterion). Needs the owner to enter their own keys on the dashboard; keys are never shared in chat.
 - **IMDb ratings file not yet downloaded for real.** The build environment cannot reach `datasets.imdbws.com`, so the import was tested with generated files only. Importing 1.6 million generated rows took about 2.4 seconds and the database grew to about 90 MB (two slots).
 - Not implemented yet: `metadata_history` table (Phase 9), runtime / episode / air-date matching signals (Phase 5 identification work), 30-day cache for ended series, cache purge when a provider is disabled, cache bypass on "Replace all metadata".
@@ -263,7 +262,7 @@ One PR each, in this order. A change to a safe default, or anything that deletes
 - Restore watch data for executions and rollbacks interrupted by a crash.
 - Provider cache: 30-day lifetime for ended series, purge when a provider is disabled, bypass on "Replace all metadata".
 - Runtime, episode and air-date matching signals.
-- The `(Parameter 'value')` ending on a rejected credential.
+- ~~The `(Parameter 'value')` ending on a rejected credential~~ done: the dashboard now shows only the plain reason.
 - Ask the owner about `CrossVolumeSourcePolicy = RemoveSourceAfterVerification` (deletes a source) and credential encryption before building them.
 
 ### 5. Later

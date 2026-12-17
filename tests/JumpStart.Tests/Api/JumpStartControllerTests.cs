@@ -81,6 +81,17 @@ public sealed class JumpStartControllerTests : IDisposable
 
         var bad = Assert.IsType<BadRequestObjectResult>(result);
         Assert.DoesNotContain("secret with space", bad.Value?.ToString() ?? string.Empty, StringComparison.Ordinal);
+        Assert.Equal("The value contains whitespace or control characters.", bad.Value);
+    }
+
+    [Theory]
+    [InlineData("", "The value is empty.")]
+    [InlineData("   ", "The value is empty.")]
+    public async Task SetSecret_EmptyValue_GivesAPlainReason(string value, string reason)
+    {
+        var result = await _controller.SetSecret("TmdbApiKey", new SecretUpdateRequest { Value = value }, CancellationToken.None);
+
+        Assert.Equal(reason, Assert.IsType<BadRequestObjectResult>(result).Value);
     }
 
     [Fact]

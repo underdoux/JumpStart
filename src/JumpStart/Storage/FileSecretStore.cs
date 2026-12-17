@@ -111,29 +111,42 @@ public sealed partial class FileSecretStore : ISecretStore, IDisposable
     public void Dispose() => _writeLock.Dispose();
 
     /// <summary>
+    /// Describes what is wrong with a secret value, without repeating the value.
+    /// </summary>
+    /// <param name="value">The raw value.</param>
+    /// <returns>A user-safe reason, or null when the value can be stored.</returns>
+    internal static string? Problem(string? value)
+    {
+        var trimmed = value?.Trim() ?? string.Empty;
+        if (trimmed.Length == 0)
+        {
+            return "The value is empty.";
+        }
+
+        if (trimmed.Length > MaxSecretLength)
+        {
+            return string.Create(CultureInfo.InvariantCulture, $"The value is longer than {MaxSecretLength} characters.");
+        }
+
+        return trimmed.Any(c => char.IsWhiteSpace(c) || char.IsControl(c))
+            ? "The value contains whitespace or control characters."
+            : null;
+    }
+
+    /// <summary>
     /// Trims and validates a secret value. The value itself never appears in the exception message.
     /// </summary>
     /// <param name="value">The raw value.</param>
     /// <returns>The trimmed value.</returns>
     internal static string Validate(string? value)
     {
-        var trimmed = value?.Trim() ?? string.Empty;
-        if (trimmed.Length == 0)
+        var problem = Problem(value);
+        if (problem is not null)
         {
-            throw new ArgumentException("The value is empty.", nameof(value));
+            throw new ArgumentException(problem, nameof(value));
         }
 
-        if (trimmed.Length > MaxSecretLength)
-        {
-            throw new ArgumentException($"The value is longer than {MaxSecretLength} characters.", nameof(value));
-        }
-
-        if (trimmed.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)))
-        {
-            throw new ArgumentException("The value contains whitespace or control characters.", nameof(value));
-        }
-
-        return trimmed;
+        return value?.Trim() ?? string.Empty;
     }
 
     private static void EnsureDefined(SecretKind kind)
