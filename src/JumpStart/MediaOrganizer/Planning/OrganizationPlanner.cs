@@ -114,10 +114,11 @@ public class OrganizationPlanner
         var scan = _scanner.Scan(canonicalRoot, maxFiles, cancellationToken);
         var planned = new List<PlanItem>(scan.Videos.Count);
         var destinations = new Dictionary<string, string>(PathValidator.Comparer);
+        var outage = new ProviderOutage();
         foreach (var video in scan.Videos)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            planned.Add(await PlanVideoAsync(video, canonicalRoot, rootKind, minimumConfidence, templates, destinations, libraryRoots, cancellationToken).ConfigureAwait(false));
+            planned.Add(await PlanVideoAsync(video, canonicalRoot, rootKind, minimumConfidence, templates, destinations, libraryRoots, outage, cancellationToken).ConfigureAwait(false));
         }
 
         return new OrganizationPlan
@@ -239,6 +240,7 @@ public class OrganizationPlanner
         NamingTemplateSet templates,
         Dictionary<string, string> plannedDestinations,
         IReadOnlyDictionary<OrganizerRootKind, string>? libraryRoots,
+        ProviderOutage outage,
         CancellationToken cancellationToken)
     {
         var parsed = _parser.Parse(video.File.Path, root, rootKind, video.StackName, video.Part);
@@ -268,20 +270,37 @@ public class OrganizationPlanner
             EpisodeNumber = parsed.EpisodeNumber ?? parsed.AbsoluteNumber,
             Language = "en",
         };
-        EnrichmentResult? seriesEnrichment = null;
-        if (kind == MediaKind.Episode && query.SeriesIds.IsEmpty)
+        if (outage.Reason is not null)
         {
-            var seriesQuery = query with { Kind = MediaKind.Series, SeriesIds = ExternalIds.Empty, SeasonNumber = null, EpisodeNumber = null };
-            seriesEnrichment = await _enricher.EnrichAsync(seriesQuery, cancellationToken).ConfigureAwait(false);
-            if (seriesEnrichment is null)
-            {
-                return Basic(video, classification.Class, classification.IsAnime, PlanItemStatus.RequiresReview, "The series could not be identified from its title and year.");
-            }
-
-            query = query with { SeriesIds = seriesEnrichment.Metadata.Values.Ids.Merge(parsed.Ids) };
+            // An earlier item found the identity provider unreachable: do not spend more requests on this plan.
+            return Basic(video, classification.Class, classification.IsAnime, PlanItemStatus.Blocked, outage.Reason);
         }
 
-        var enriched = await _enricher.EnrichAsync(query, cancellationToken).ConfigureAwait(false);
+        EnrichmentResult? seriesEnrichment = null;
+        EnrichmentResult? enriched;
+        try
+        {
+            if (kind == MediaKind.Episode && query.SeriesIds.IsEmpty)
+            {
+                var seriesQuery = query with { Kind = MediaKind.Series, SeriesIds = ExternalIds.Empty, SeasonNumber = null, EpisodeNumber = null };
+                seriesEnrichment = await _enricher.EnrichAsync(seriesQuery, cancellationToken).ConfigureAwait(false);
+                if (seriesEnrichment is null)
+                {
+                    return Basic(video, classification.Class, classification.IsAnime, PlanItemStatus.RequiresReview, "The series could not be identified from its title and year.");
+                }
+
+                query = query with { SeriesIds = seriesEnrichment.Metadata.Values.Ids.Merge(parsed.Ids) };
+            }
+
+            enriched = await _enricher.EnrichAsync(query, cancellationToken).ConfigureAwait(false);
+        }
+        catch (ProviderUnavailableException ex)
+        {
+            // Nothing is moved without an identification; the item waits until the provider answers again.
+            outage.Reason = "The metadata provider could not be reached, so this item was not identified. " + ex.Message + " Plan again later.";
+            return Basic(video, classification.Class, classification.IsAnime, PlanItemStatus.Blocked, outage.Reason);
+        }
+
         if (enriched is null)
         {
             return Basic(video, classification.Class, classification.IsAnime, PlanItemStatus.RequiresReview, "No metadata match met the configured confidence threshold.");
@@ -453,5 +472,11 @@ public class OrganizationPlanner
             Steps = steps,
             Collisions = collisions,
         };
+    }
+
+    /// <summary>Remembers, for one plan, that the identity provider could not be reached.</summary>
+    private sealed class ProviderOutage
+    {
+        public string? Reason { get; set; }
     }
 }

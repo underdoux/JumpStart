@@ -42,8 +42,9 @@ All notable changes to Jump Start are documented here. The format follows [Keep 
 
 ### Fixed
 
+- Planning a root failed with a server error when TMDB could not be reached (no internet, outage, quota). Each item is now marked Blocked with a plain reason, and the rest of that plan stops asking the provider.
 - Inbox files named like `Show.S01E02` or `Show.1x05` were not recognized as episodes, and a movie name ending in a year, such as `The.Matrix.1999`, was read as an episode.
 
 ### Notes
 
-- Media organization can be used only through the administrator API; the dashboard has no screens for it and nothing runs automatically. The metadata engine has not yet been tested against the live TMDB and OMDb services with valid keys.
+- Media organization runs only when an administrator approves it on the dashboard's Organize tab or through the API; nothing runs automatically. The metadata engine has not yet been tested against the live TMDB and OMDb services with valid keys.
