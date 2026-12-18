@@ -18,7 +18,7 @@ public sealed class InboxPipelineTests
     private static readonly string _path = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "inbox", "Movie.2020.mkv"));
 
     [Fact]
-    public async Task ChannelDropsAPathAlreadyQueuedOrInProgress()
+    public async Task ChannelDropsAPathAlreadyQueued()
     {
         var channel = new InboxWorkChannel(10);
 
@@ -26,12 +26,30 @@ public sealed class InboxPipelineTests
         Assert.False(channel.TryEnqueue(_path));
         var taken = await channel.DequeueAsync(TestContext.Current.CancellationToken);
         Assert.Equal(_path, taken);
+        channel.Release(taken);
+
+        Assert.Equal(0, channel.Count);
+        Assert.True(channel.TryEnqueue(_path));
+        Assert.Equal(1, channel.Count);
+    }
+
+    [Fact]
+    public async Task ChannelRunsAPathAgain_WhenItIsOfferedWhileBeingProcessed()
+    {
+        // A recheck that falls due while the same file is still being checked must not be lost.
+        var channel = new InboxWorkChannel(10);
+        var ct = TestContext.Current.CancellationToken;
+        Assert.True(channel.TryEnqueue(_path));
+        var taken = await channel.DequeueAsync(ct);
+
+        Assert.True(channel.TryEnqueue(_path));
         Assert.False(channel.TryEnqueue(_path));
+        Assert.Equal(1, channel.Count);
 
         channel.Release(taken);
 
-        Assert.True(channel.TryEnqueue(_path));
         Assert.Equal(1, channel.Count);
+        Assert.Equal(_path, await channel.DequeueAsync(ct));
     }
 
     [Fact]

@@ -55,6 +55,7 @@ All notable changes to Jump Start are documented here. The format follows [Keep 
 
 ### Fixed
 
+- A finished download in the inbox could wait up to 10 minutes before it was noticed, when its recheck fell due while the same file was still being checked. Such a recheck now runs as soon as the check ends.
 - A rejected API key now shows only the reason (for example "The value is empty."), without the technical ending `(Parameter 'value')`.
 - The settings page asked for confirmation that automatic rename + move would "move files without asking". That was never true and is now ruled out; the setting's description says it has no effect.
 - Approving a move on the Organize tab always failed with "plan has expired", because a generated plan was never kept for the approval to find. Plans are now kept until the server restarts (the newest 16).

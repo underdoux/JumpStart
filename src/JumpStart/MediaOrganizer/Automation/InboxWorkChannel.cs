@@ -10,8 +10,9 @@ namespace JumpStart.MediaOrganizer.Automation;
 
 /// <summary>
 /// A bounded queue of inbox file paths waiting for a stability check (ARCHITECTURE §8). A path that is already
-/// queued or being processed is dropped, so repeated watcher events cause one check. When the queue is full a new
-/// path is dropped too; the periodic inbox scan finds it again.
+/// queued is dropped, so repeated watcher events cause one check. A path offered while it is being processed is
+/// queued again once it is released, so a recheck that falls due during a check is not lost. When the queue is full
+/// a new path is dropped; the periodic inbox scan finds it again.
 /// </summary>
 public sealed class InboxWorkChannel
 {
@@ -19,7 +20,9 @@ public sealed class InboxWorkChannel
     public const int DefaultCapacity = 1000;
 
     private readonly Channel<string> _channel;
-    private readonly HashSet<string> _keys = new(PathValidator.Comparer);
+    private readonly HashSet<string> _queued = new(PathValidator.Comparer);
+    private readonly HashSet<string> _inProgress = new(PathValidator.Comparer);
+    private readonly HashSet<string> _again = new(PathValidator.Comparer);
     private readonly object _gate = new();
 
     /// <summary>
@@ -47,49 +50,77 @@ public sealed class InboxWorkChannel
         {
             lock (_gate)
             {
-                return _keys.Count;
+                return _queued.Count + _inProgress.Count;
             }
         }
     }
 
-    /// <summary>Adds a path unless it is already queued or being processed, or the queue is full. Never waits.</summary>
+    /// <summary>
+    /// Adds a path unless it is already queued or the queue is full. A path that is being processed is queued
+    /// again when it is released. Never waits.
+    /// </summary>
     /// <param name="path">The file path.</param>
-    /// <returns>True when the path was added.</returns>
+    /// <returns>True when the path was added or will be queued again after its current check.</returns>
     public bool TryEnqueue(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         var key = Path.GetFullPath(path);
         lock (_gate)
         {
-            if (!_keys.Add(key))
+            if (_queued.Contains(key))
             {
                 return false;
             }
 
-            if (_channel.Writer.TryWrite(key))
+            if (_inProgress.Contains(key))
             {
-                return true;
+                return _again.Add(key);
             }
 
-            _keys.Remove(key);
-            return false;
+            return Write(key);
         }
     }
 
     /// <summary>Waits for the next path. Call <see cref="Release"/> when it has been processed.</summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The path.</returns>
-    public ValueTask<string> DequeueAsync(CancellationToken cancellationToken)
-        => _channel.Reader.ReadAsync(cancellationToken);
+    public async ValueTask<string> DequeueAsync(CancellationToken cancellationToken)
+    {
+        var key = await _channel.Reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+        lock (_gate)
+        {
+            _queued.Remove(key);
+            _inProgress.Add(key);
+        }
 
-    /// <summary>Marks a dequeued path as processed, so it can be queued again.</summary>
+        return key;
+    }
+
+    /// <summary>Marks a dequeued path as processed. If it was offered while being processed, it is queued again.</summary>
     /// <param name="path">The path returned by <see cref="DequeueAsync"/>.</param>
     public void Release(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         lock (_gate)
         {
-            _keys.Remove(Path.GetFullPath(path));
+            var key = Path.GetFullPath(path);
+            _inProgress.Remove(key);
+            if (_again.Remove(key))
+            {
+                Write(key);
+            }
         }
+    }
+
+    private bool Write(string key)
+    {
+        // Called with the gate held.
+        if (!_channel.Writer.TryWrite(key))
+        {
+            return false;
+        }
+
+        _queued.Add(key);
+        return true;
     }
 }
