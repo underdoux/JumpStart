@@ -11,6 +11,7 @@ description: >
   dry run, approval, history and rollback).
 category: "MoviesAndShows"
 owner: "Ajie Wibowo"
+imageUrl: "https://raw.githubusercontent.com/underdoux/JumpStart/main/branding/icons/jumpstart-icon.png"
 artifacts:
   - "JumpStart.dll"
 changelog: >

@@ -3,10 +3,10 @@
 > Read this file and inspect the source tree before continuing work in a new session. A feature counts as implemented only if its code and tests exist; documentation alone does not count. The rules for working in this repository are in [AGENTS.md](AGENTS.md).
 
 **Last updated:** 2026-12-18
-**Current phase:** Phase 10 (advanced providers and checks) is built as planned; absolute-number anime ordering waits for an authorized provider (Later list). Phase 11 (GitHub automation) is next. Phase 9 (dashboard) is built; only the real-browser walkthrough under Live checks is open. Phases 1–5, 7 and 8 are done; Phase 6 is done except for the live checks listed under Known issues.
-**Being merged:** branch `claude/jumpstart-phase6-skpccx`: artwork management (fetch missing images).
-**Next task:** Phase 11: GitHub automation. See [Next actions](#next-actions).
-**Latest on `main`:** PR #40 (duplicate candidates).
+**Current phase:** Phase 10 (advanced providers and checks) is built as planned; absolute-number anime ordering waits for an authorized provider (Later list). Phase 11 (GitHub automation) started on 2026-12-18: the release workflow and plugin manifest are built. Phase 9 (dashboard) is built; only the real-browser walkthrough under Live checks is open. Phases 1–5, 7 and 8 are done; Phase 6 is done except for the live checks listed under Known issues.
+**Being merged:** branch `claude/jumpstart-phase6-skpccx`: release workflow, package and plugin manifest (Phase 11).
+**Next task:** the rest of Phase 11: code-quality and dependency-review workflows, then templates and community documents. See [Next actions](#next-actions).
+**Latest on `main`:** PR #41 (fetch missing images).
 
 ## Project identity
 
@@ -180,6 +180,13 @@ An inbox item, or a film Jellyfin added to a library, moves only when an adminis
 | Duplicate candidates (O-12): `OrganizationPlanner` gives each item identified with at least High confidence (80) a duplicate key (TMDB subject, last episode number, resolution, edition, part) and, after the plan is built, marks items that share it; it also reports a video already in the destination folder with the planned name and another extension. Candidates name each other in `DuplicateCandidates`, get a reason and wait for review (never `Ready`, so automatic mode cannot treat them as ready); their steps stay so a person can approve the copy to keep. Nothing is merged or deleted. The plan response and the Organize tab's item details show the list. Duplicates elsewhere in the library, outside the plan and the destination folder, are not searched | `MediaOrganizer/Planning/OrganizationPlanner.cs`, `Core/Models/PlanItem.cs`, `Api/PlanItemResponse.cs`, `Configuration/configPage.html` | ✅ 5 planner tests (same movie twice, different qualities, below High confidence, same episode twice, same name at the destination), a stacked-parts check and a controller test, on generated files; the item details checked in jsdom |
 | Artwork management: **Fetch missing images** on the Ratings tab asks Jellyfin's own image providers (Jump Start's, TMDB and Fanart.tv among them) for the posters, backdrops and logos that the quality check found missing (thumbnails for episodes). `POST /JumpStart/Metadata/Artwork/FillMissing?kind=&approved=true` (administrator only; 409 without approval, 400 for an unknown kind) takes the incomplete items that lack one of those images, least complete first, and queues at most 200 per request through `IMissingArtworkRefresher`; the response says how many were queued and how many are left. `JellyfinMissingArtworkRefresher` queues a low-priority refresh with metadata mode None, image mode Full and no replacement, so Jellyfin downloads only the image types an item lacks and keeps every existing image and all metadata. No media file moves; if a library saves artwork into media folders, Jellyfin writes the new images there, which the confirmation says. A series refresh also checks its seasons and episodes, as Jellyfin's own refresh does. The quality report now counts `MissingArtwork` | `Api/MetadataController.cs`, `Jellyfin/JellyfinMissingArtworkRefresher.cs`, `Api/ArtworkRefreshResponse.cs`, `Configuration/configPage.html` | ✅ 4 controller tests (no approval, which items and in what order, the 200 cap, unknown kind), a refresh-options test, the report count; the button and its dialog checked in jsdom (cancel, confirm, refusal). Not run on a real library yet |
 
+### Phase 11 — GitHub automation (started 2026-12-18)
+
+| Item | Location | Verified |
+|---|---|---|
+| Release package and manifest: `scripts/release_tools.py` (Python standard library only) builds `jumpstart_X.Y.Z.0.zip` with `meta.json` and the DLLs listed under `artifacts` in `build.yaml` at its root, with a fixed date inside the ZIP so the same inputs give the same MD5; writes the MD5 and SHA-256 files and release notes (the CHANGELOG entry, install steps, checksums); adds a version to a Jellyfin repository manifest without ever replacing a published version; and checks a downloaded ZIP against its MD5. A release needs a `## [X.Y.Z]` CHANGELOG entry that is the newest released one; a dry run uses Unreleased. `build.yaml` now has `imageUrl` (the icon on `raw.githubusercontent.com`). `jprm` is not used: the script is short and needs nothing installed | `scripts/release_tools.py`, `build.yaml` | ✅ 11 unit tests (`scripts/test_release_tools.py`, run in CI on Ubuntu). ✅ Live on Jellyfin 12.4 (2026-12-18): a manifest written by the tool, served locally, was added as a repository; the catalog listed Jump Start 0.1.0.0, the install accepted the MD5 and fetched the icon, and after a restart the plugin was Active and its API answered |
+| `release.yml`: on a tag `vX.Y.Z` it checks the tag is on `main` and matches every version, restores locked, builds, runs all tests and the packaging tests, packages, creates the GitHub Release (pre-release for 0.x) with the ZIP and checksums, downloads the ZIP again and compares its MD5, then adds the version to `manifest.json` on the `gh-pages` branch. Only the publish job has `contents: write`. Started by hand it is a dry run that uploads the package as a workflow artifact and publishes nothing. A re-run after a later step failed keeps the release that exists | `.github/workflows/release.yml` | ✅ `actionlint` clean. Not run on GitHub yet: the dry run can run once it is on `main`; a real tag waits for the owner's go-ahead |
+
 ## Build status and test results (local, 2026-12-18, branch `claude/jumpstart-phase6-skpccx`)
 
 - `dotnet build JumpStart.slnx -c Release --no-restore`: succeeded, 0 warnings, 0 errors (Jellyfin 12.0.0).
@@ -214,7 +221,7 @@ Phase 2 correction: Dependabot ignores `Jellyfin.*` and `Microsoft.Data.Sqlite` 
 - Not implemented yet: `metadata_history` table (Phase 9).
 - Jellyfin enforces locked fields; provenance can record a value Jellyfin then kept locked (see JELLYFIN_INTEGRATION §3).
 - repo.jellyfin.org publishes no checksums; the dev-server script pins hashes recorded at first download.
-- Manifest `imageUrl` is not set yet; it needs the public URL of `branding/icons/jumpstart-icon.png` (Phase 11).
+- GitHub Pages is not switched on yet. Before the first release the owner (or an agent with the owner's go-ahead) sets Pages to publish the `gh-pages` branch; the manifest address is then `https://underdoux.github.io/JumpStart/manifest.json`.
 - The GitHub social preview must be uploaded by hand in the repository settings (no API).
 
 ## Blockers

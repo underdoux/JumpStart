@@ -6,6 +6,7 @@ All notable changes to Jump Start are documented here. The format follows [Keep 
 
 ### Added
 
+- A release package and plugin repository for Jellyfin. Each release will be installable by adding the Jump Start repository address under Repositories in Jellyfin's plugin settings.
 - **Fetch missing images** in the metadata quality check on the Ratings tab. After you confirm, Jellyfin is asked for the posters, backdrops and logos that items lack, at most 200 items each time. Images that are already there and all other metadata stay as they are, and no media file moves.
 - Duplicate warnings when you organize. If two files in a plan are the same movie or episode in the same quality, or the destination folder already has the same video as another file type, both are marked for review and their details on the Organize tab list the other file. Nothing is merged or deleted; you choose which one to move.
 - A metadata quality check on the Ratings tab. **Check the library** scores each movie, series and episode from 0 to 100 and lists the least complete first with what is missing, such as a plot summary, a poster or a TMDB ID. It only reads; refresh an item's metadata to fill the gaps.

@@ -72,6 +72,22 @@ Never add real media folders to this server. Use generated sample files only.
 
 `<jellyfin data>` is `/var/lib/jellyfin` for Linux packages, `/config` in the official Docker image and `%LOCALAPPDATA%\jellyfin` on Windows. (Verified on the portable Linux build; S1 in [JELLYFIN_INTEGRATION.md §7](JELLYFIN_INTEGRATION.md#7-phase-2-spike-verify-before-building-on-it).)
 
+## Releasing
+
+A release is published only with the owner's go-ahead.
+
+1. Move the Unreleased notes in `CHANGELOG.md` under `## [X.Y.Z] - YYYY-MM-DD` and set the version in `Directory.Build.props` and `build.yaml` (`scripts/check-versions.sh` must pass). Merge that through a pull request.
+2. Make sure GitHub Pages publishes the `gh-pages` branch (Settings → Pages). The branch is created by the first release.
+3. Tag the merged commit on `main`: `git tag vX.Y.Z <sha> && git push origin vX.Y.Z`.
+4. `release.yml` builds, tests, packages, publishes the release and adds the version to `https://underdoux.github.io/JumpStart/manifest.json`.
+
+To try the packaging without publishing, run the Release workflow by hand (Actions → Release → Run workflow), or locally:
+
+```bash
+python3 -B scripts/release_tools.py package --binaries src/JumpStart/bin/Release/net10.0 --out dist --dry-run
+(cd scripts && python3 -B -m unittest test_release_tools)
+```
+
 ## Commits and branches
 
 Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `ci:`, `chore:`, `refactor:`). Work happens on `feature/*` or `fix/*` branches and is merged into `main` through pull requests. See [DEVELOPMENT_PLAN.md §2](DEVELOPMENT_PLAN.md#2-repository-strategy).
