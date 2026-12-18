@@ -89,7 +89,7 @@ Two of these settings have no effect, because automatic mode never moves a file 
 | Responsiveness | Built | At most 4 provider requests in flight; files move one at a time (owner decision); `ConcurrencyGateTests` |
 | Reliability | Built | Write-ahead journal and startup recovery; injected-crash tests at every boundary |
 | Security | Built | `PathValidator` confinement, HTTPS allow-list, no credentials in logs or responses; `ArchitectureTests`, `ProviderHttpClientTests` |
-| Compliance | Built | Data sources and credits on the Settings tab, with the TMDB and IMDb notices and the OMDb license ([PROVIDER_ANALYSIS §1](PROVIDER_ANALYSIS.md#1-principles)); users supply their own keys. TMDB's approved logo is shown above its notice (after 0.1.0) |
+| Compliance | Built | Data sources and credits on the Settings tab, with the TMDB and IMDb notices and the OMDb license ([PROVIDER_ANALYSIS §1](PROVIDER_ANALYSIS.md#1-principles)); users supply their own keys. TMDB's approved logo, and IMDb's and Trakt's logos, are shown above their notices (after 0.1.0) |
 | Testability | Built | Domain layers free of Jellyfin, enforced by `ArchitectureTests`; 651 tests |
 | Observability | Built | `LoggerMessage` logging; `ProviderHealthMonitor` per provider |
 

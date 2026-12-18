@@ -108,26 +108,35 @@ public partial class ArchitectureTests
         Assert.DoesNotContain("innerHTML", html, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void ConfigPage_ShowsTheTmdbLogoInTheCredits_SmallerThanJumpStartsLogo()
+    [Theory]
+    [InlineData("<svg id=\"jsTmdbLogo\"", "aria-label=\"TMDB\"", "This product uses the TMDB API but is not endorsed or certified by TMDB")]
+    [InlineData("<svg id=\"jsImdbLogo\"", "aria-label=\"IMDb\"", "Information courtesy of IMDb (https://www.imdb.com). Used with permission.")]
+    [InlineData("<img id=\"jsTraktLogo\"", "alt=\"Trakt\"", "Community ratings from Trakt (trakt.tv).")]
+    public void ConfigPage_ShowsProviderLogosInTheCredits_SmallerThanJumpStartsLogo(string start, string label, string notice)
     {
         var html = ReadConfigPage();
 
         var credits = html[html.IndexOf("id=\"jsCreditsTitle\"", StringComparison.Ordinal)..];
         credits = credits[..credits.IndexOf("</section>", StringComparison.Ordinal)];
-        var logo = credits.IndexOf("<svg id=\"jsTmdbLogo\"", StringComparison.Ordinal);
-        Assert.True(logo >= 0, "The TMDB logo must be in the Data sources and credits section.");
+        var logo = credits.IndexOf(start, StringComparison.Ordinal);
+        Assert.True(logo >= 0, "The logo must be in the Data sources and credits section.");
 
         var tag = credits[logo..credits.IndexOf('>', logo)];
-        Assert.Contains("role=\"img\"", tag, StringComparison.Ordinal);
-        Assert.Contains("aria-label=\"TMDB\"", tag, StringComparison.Ordinal);
+        Assert.Contains(label, tag, StringComparison.Ordinal);
+        if (start.StartsWith("<svg", StringComparison.Ordinal))
+        {
+            Assert.Contains("role=\"img\"", tag, StringComparison.Ordinal);
+        }
 
-        // TMDB's terms ask for its logo to be less prominent than the application's own logo (36 px high).
+        // A provider's logo stays less prominent than the application's own logo (36 px high), as TMDB's terms ask.
         var height = int.Parse(
             System.Text.RegularExpressions.Regex.Match(tag, "height=\"(\\d+)\"").Groups[1].Value,
             System.Globalization.CultureInfo.InvariantCulture);
         Assert.InRange(height, 8, 35);
-        Assert.Contains("This product uses the TMDB API but is not endorsed or certified by TMDB", credits, StringComparison.Ordinal);
+
+        // The logo sits next to the provider's own notice.
+        var item = credits[logo..credits.IndexOf("</li>", logo, StringComparison.Ordinal)];
+        Assert.Contains(notice, item, StringComparison.Ordinal);
     }
 
     private static string ReadConfigPage()
