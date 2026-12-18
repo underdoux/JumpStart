@@ -164,6 +164,7 @@ An inbox item, or a film Jellyfin added to a library, moves only when an adminis
 | Settings, Organize and History tabs. Organize: plan for a saved root, review table with filter, details, selection, confirmation dialog, one-at-a-time moves with per-row results, expired-plan handling, dry-run and manual-organization blocks. History: paged list, operation details, undo and finish-undo with confirmation. See [DASHBOARD_ORGANIZER_PLAN.md §6](docs/DASHBOARD_ORGANIZER_PLAN.md#6-as-implemented) | `Configuration/configPage.html` | scripted jsdom test against a mocked API (not in the repository); not yet in a real browser |
 | `PrimaryDestinationPath` in history entries, so each row names its item | `Storage/SqliteOperationJournal.cs`, `Api/` | ✅ `InboxToLibraryExecutionTests` |
 | Queue: the Organize tab lists files still arriving in the inbox (with the next size check) and finished downloads waiting to be planned, refreshed every 30 s while the tab is open. `GET Organization/Inbox/Review` returns `ArrivingFiles`, `Arriving` and `Waiting` (at most 100 each) | `MediaOrganizer/Automation/InboxPipeline.cs`, `InboxReviewService.cs`, `Api/OrganizationController.cs`, `configPage.html` | ✅ `InboxPipelineTests`, `InboxReviewServiceTests`; scripted jsdom test of the list |
+| Ratings tab (PRD M-11): search the libraries by name (movies, series, seasons, episodes; at least two letters, first 20 by name), then see the stored ratings with votes and provider, the Unified Score, and which provider each field came from. `GET Items?search=` uses the existing `GET Items/{id}/Ratings`. It only reads | `Api/MetadataController.cs`, `configPage.html` | ✅ `MetadataControllerTests`; scripted jsdom test of the tab |
 | Maintenance tab: database state, schema version and size on disk; cached provider answers per provider against the size limit; **Clear cached provider data** with a confirmation dialog. `GET Maintenance` and `POST Maintenance/ProviderCache/Clear?approved=true` (409 without approval, 503 when the database is unavailable). Clearing touches only `provider_cache`, never identifications, ratings, the journal or media | `Api/MaintenanceController.cs`, `Storage/SqliteProviderCache.cs`, `Storage/JumpStartPaths.cs`, `configPage.html` | ✅ `MaintenanceControllerTests`, `SqliteStoresTests`; scripted jsdom test of the tab |
 | Accessibility pass: code review of names, focus and live regions, focus outline, focus after Show more, notice contrast (keyboard-only walkthrough and theme look in a real browser still open) | `Configuration/configPage.html` | 🟡 checked with a scripted DOM test |
 
@@ -171,7 +172,7 @@ An inbox item, or a film Jellyfin added to a library, moves only when an adminis
 
 - `dotnet build JumpStart.slnx -c Release --no-restore`: succeeded, 0 warnings, 0 errors (Jellyfin 12.0.0).
 - `dotnet format JumpStart.slnx --verify-no-changes --no-restore`: clean.
-- `dotnet test JumpStart.slnx -c Release --no-build`: 512 passed, 0 failed, 0 skipped (Linux).
+- `dotnet test JumpStart.slnx -c Release --no-build`: 514 passed, 0 failed, 0 skipped (Linux).
 - Provider tests use **synthetic** fixtures written from the TMDB and OMDb API references (`tests/fixtures/providers/README.md`), not recorded responses. They will be compared with real responses during the live smoke test.
 - Live check on Jellyfin 12.4.0 built from the `v12.4` source tag (2026-12-18, no web client): the plugin loads, migrations 1–4 apply, `Health`, `Secrets`, `Providers` and the configuration page answer; without a token the API returns 401; a saved key shows only as set and appears in no log or configuration file; `Providers/{source}/Test` returns a plain message without a key and on a connection failure. TMDB and OMDb were not reachable from the build environment, so no live provider call and no live move were made. This check found the plan failure fixed under Fixed in the changelog, and that approving an item of a plan just made returned 404 because the plan was never stored (also fixed).
 - Live spikes on Jellyfin 12.4.0: S1–S6 passed for items with a shared provider ID. See [JELLYFIN_INTEGRATION.md §7](docs/JELLYFIN_INTEGRATION.md#7-phase-2-spike-verify-before-building-on-it). Inbox moves have not been tried on a live server.
@@ -255,7 +256,7 @@ Can run at any time. Use a throwaway library with generated files.
 
 - Inbox move and rollback between two folders, with Jellyfin watching the library.
 - Repeat S5/S6 with the item that has no provider ID, to confirm that watched status is restored.
-- Walk through the dashboard's Organize, History and Maintenance tabs in a real browser: plan, move, undo, the dry-run block, the inbox queue, clearing the cache, and keyboard only.
+- Walk through the dashboard's Organize, History, Ratings and Maintenance tabs in a real browser: plan, move, undo, the dry-run block, the inbox queue, an item's ratings, clearing the cache, and keyboard only.
 
 ### 3. Owner tasks
 
@@ -280,5 +281,5 @@ One PR each, in this order. A change to a safe default, or anything that deletes
 
 ### 5. Later
 
-- Phase 9 dashboard: every section of PRD D-1 now has a place (Overview = Status, Providers, Ratings and Organizer settings on the Settings tab; Preview = Organize; Queue on Organize; History; Maintenance). What is left is the real-browser walkthrough under item 2, Live checks.
+- Phase 9 dashboard: every section of PRD D-1 now has a place (Overview = Status, Providers, rating settings and Organizer settings on the Settings tab; Preview = Organize; Queue on Organize; History; per-item ratings and field sources on the Ratings tab; Maintenance). What is left is the real-browser walkthrough under item 2, Live checks.
 - Absolute-number anime ordering, which needs an authorized provider (Phase 10).
