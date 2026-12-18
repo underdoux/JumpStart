@@ -42,6 +42,7 @@
                     <button is="emby-button" type="button" role="tab" id="jsTabSettingsButton" class="emby-button jsTab" aria-controls="jsTabSettings" aria-selected="true">Settings</button>
                     <button is="emby-button" type="button" role="tab" id="jsTabOrganizeButton" class="emby-button jsTab" aria-controls="jsTabOrganize" aria-selected="false" tabindex="-1">Organize</button>
                     <button is="emby-button" type="button" role="tab" id="jsTabHistoryButton" class="emby-button jsTab" aria-controls="jsTabHistory" aria-selected="false" tabindex="-1">History</button>
+                    <button is="emby-button" type="button" role="tab" id="jsTabMaintenanceButton" class="emby-button jsTab" aria-controls="jsTabMaintenance" aria-selected="false" tabindex="-1">Maintenance</button>
                 </div>
 
                 <div id="jsTabSettings" role="tabpanel" aria-labelledby="jsTabSettingsButton">
@@ -385,6 +386,32 @@
                         <div class="jsButtonRow">
                             <button is="emby-button" type="button" id="jsRollback" class="raised emby-button" hidden><span>Undo this move</span></button>
                             <span id="jsRollbackStatus" class="fieldDescription" role="status" aria-live="polite"></span>
+                        </div>
+                    </section>
+                </div>
+
+                <div id="jsTabMaintenance" role="tabpanel" aria-labelledby="jsTabMaintenanceButton" hidden>
+                    <p class="fieldDescription">
+                        Jump Start's own data. Nothing here reads, moves or deletes your media files.
+                    </p>
+                    <div class="jsButtonRow">
+                        <button is="emby-button" type="button" id="jsMaintenanceRefresh" class="emby-button"><span>Refresh</span></button>
+                    </div>
+                    <div id="jsMaintenanceStatus" class="fieldDescription" role="status" aria-live="polite"></div>
+                    <section class="verticalSection" aria-labelledby="jsMaintenanceDatabaseTitle">
+                        <h3 id="jsMaintenanceDatabaseTitle" class="sectionTitle">Database</h3>
+                        <dl id="jsMaintenanceDatabase"></dl>
+                    </section>
+                    <section class="verticalSection" aria-labelledby="jsMaintenanceCacheTitle">
+                        <h3 id="jsMaintenanceCacheTitle" class="sectionTitle">Cached provider data</h3>
+                        <p class="fieldDescription">
+                            Answers from TMDB, OMDb and other providers are kept for a while, so a refresh does not ask them again.
+                            Clearing the cache makes the next refresh ask the providers again. Identified titles, ratings, the move history and your files stay as they are.
+                        </p>
+                        <dl id="jsMaintenanceCache"></dl>
+                        <div class="jsButtonRow">
+                            <button is="emby-button" type="button" id="jsClearCache" class="raised emby-button" disabled><span>Clear cached provider data</span></button>
+                            <span id="jsClearCacheStatus" class="fieldDescription" role="status" aria-live="polite"></span>
                         </div>
                     </section>
                 </div>
@@ -756,7 +783,7 @@
 
                 // ---- Tabs ----
 
-                var tabs = ['Settings', 'Organize', 'History'];
+                var tabs = ['Settings', 'Organize', 'History', 'Maintenance'];
 
                 function stopInboxRefresh() {
                     if (inboxRefreshTimer) {
@@ -787,6 +814,8 @@
                         }, 30000);
                     } else if (name === 'History') {
                         loadHistory(historyOffset);
+                    } else if (name === 'Maintenance') {
+                        loadMaintenance();
                     }
                 }
 
@@ -1493,6 +1522,88 @@
                     list.appendChild(make('dd', value, isPath ? 'jsPath' : null));
                 }
 
+                // ---- Maintenance ----
+
+                var maintenance = null;
+                var clearingCache = false;
+                var databaseStateLabels = { NotInitialized: 'Starting', Ready: 'Working', Failed: 'Not available' };
+
+                function formatBytes(bytes) {
+                    var value = Number(bytes) || 0;
+                    if (value < 1024) {
+                        return plural(value, 'byte', 'bytes');
+                    }
+                    var units = ['KB', 'MB', 'GB'];
+                    var unit = -1;
+                    do {
+                        value /= 1024;
+                        unit++;
+                    } while (value >= 1024 && unit < units.length - 1);
+                    return value.toFixed(value < 10 ? 1 : 0) + ' ' + units[unit];
+                }
+
+                function renderMaintenance() {
+                    var database = el('jsMaintenanceDatabase');
+                    var cache = el('jsMaintenanceCache');
+                    database.textContent = '';
+                    cache.textContent = '';
+                    el('jsClearCache').disabled = clearingCache || !maintenance || maintenance.CacheEntries === 0;
+                    if (!maintenance) {
+                        return;
+                    }
+                    addFact(database, 'State', databaseStateLabels[maintenance.DatabaseState] || String(maintenance.DatabaseState));
+                    addFact(database, 'Schema version', String(maintenance.SchemaVersion));
+                    addFact(database, 'Size on disk', formatBytes(maintenance.DatabaseBytes));
+                    addFact(cache, 'Cached answers', maintenance.CacheEntries.toLocaleString() + ' (' + formatBytes(maintenance.CacheBytes)
+                        + ' of the ' + maintenance.CacheLimitMegabytes + ' MB limit)');
+                    (maintenance.Providers || []).forEach(function (provider) {
+                        addFact(cache, provider.Provider, provider.Entries.toLocaleString() + ' (' + formatBytes(provider.Bytes) + ')');
+                    });
+                }
+
+                function loadMaintenance() {
+                    el('jsMaintenanceStatus').textContent = 'Loading…';
+                    return ApiClient.ajax({ type: 'GET', url: apiUrl('Maintenance'), dataType: 'json' }).then(function (result) {
+                        maintenance = result;
+                        el('jsMaintenanceStatus').textContent = '';
+                        renderMaintenance();
+                    }, function (error) {
+                        maintenance = null;
+                        renderMaintenance();
+                        return readError(error, 'The maintenance facts could not be loaded.').then(function (problem) {
+                            el('jsMaintenanceStatus').textContent = problem.message;
+                        });
+                    });
+                }
+
+                function clearProviderCache() {
+                    if (clearingCache || !maintenance) {
+                        return;
+                    }
+                    confirmDialog('Clear cached provider data?', [
+                        'This removes ' + plural(maintenance.CacheEntries, 'cached answer', 'cached answers') + ' from TMDB, OMDb and the other providers.',
+                        'The next refresh asks the providers again, which can take longer and uses more of their request limits.',
+                        'Identified titles, ratings, the move history and your media files are not changed.'
+                    ], 'Clear cache').then(function (confirmed) {
+                        if (!confirmed) {
+                            return null;
+                        }
+                        clearingCache = true;
+                        renderMaintenance();
+                        el('jsClearCacheStatus').textContent = 'Clearing…';
+                        return ApiClient.ajax({ type: 'POST', url: apiUrl('Maintenance/ProviderCache/Clear', { approved: true }), dataType: 'json' }).then(function (result) {
+                            el('jsClearCacheStatus').textContent = 'Removed ' + plural(result.RemovedEntries, 'cached answer', 'cached answers') + '.';
+                        }, function (error) {
+                            return readError(error, 'The cache could not be cleared.').then(function (problem) {
+                                el('jsClearCacheStatus').textContent = problem.message;
+                            });
+                        }).then(function () {
+                            clearingCache = false;
+                            return loadMaintenance();
+                        });
+                    });
+                }
+
                 function renderOperation(operation) {
                     currentOperationId = operation.Id;
                     var facts = el('jsOperationFacts');
@@ -1620,6 +1731,8 @@
 
                 el('jsRollback').addEventListener('click', rollBack);
                 el('jsHistoryRefresh').addEventListener('click', function () { loadHistory(historyOffset); });
+                el('jsMaintenanceRefresh').addEventListener('click', loadMaintenance);
+                el('jsClearCache').addEventListener('click', clearProviderCache);
                 el('jsHistoryNewer').addEventListener('click', function () { loadHistory(Math.max(0, historyOffset - historyPageSize)); });
                 el('jsHistoryOlder').addEventListener('click', function () { loadHistory(historyOffset + historyPageSize); });
 

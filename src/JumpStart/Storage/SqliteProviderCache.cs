@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using JumpStart.Configuration;
@@ -143,6 +144,76 @@ public sealed partial class SqliteProviderCache : IProviderCache
     }
 
     /// <summary>
+    /// Counts the cached responses and their size for each provider.
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>One entry per provider that has cached responses, ordered by provider; empty when the database is unavailable.</returns>
+    public async Task<IReadOnlyList<ProviderCacheUsage>> GetUsageAsync(CancellationToken cancellationToken)
+    {
+        if (_database.SchemaVersion < 1)
+        {
+            return [];
+        }
+
+        try
+        {
+            var connection = await _database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using (connection.ConfigureAwait(false))
+            {
+                using var command = connection.CreateCommand();
+                command.CommandText = "SELECT provider, COUNT(*), COALESCE(SUM(size), 0) FROM provider_cache GROUP BY provider ORDER BY provider;";
+                var usage = new List<ProviderCacheUsage>();
+                var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+                await using (reader.ConfigureAwait(false))
+                {
+                    while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                    {
+                        usage.Add(new ProviderCacheUsage { Provider = reader.GetString(0), Entries = reader.GetInt64(1), Bytes = reader.GetInt64(2) });
+                    }
+                }
+
+                return usage;
+            }
+        }
+        catch (SqliteException ex)
+        {
+            LogCacheFailed(_logger, ex);
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// Removes every cached provider response. Identifications, ratings and the operation journal are not touched.
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The number of removed responses, or null when the database is unavailable and nothing was removed.</returns>
+    public async Task<long?> ClearAsync(CancellationToken cancellationToken)
+    {
+        if (_database.SchemaVersion < 1)
+        {
+            return null;
+        }
+
+        try
+        {
+            var connection = await _database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using (connection.ConfigureAwait(false))
+            {
+                using var command = connection.CreateCommand();
+                command.CommandText = "DELETE FROM provider_cache;";
+                var removed = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+                LogCacheCleared(_logger, removed);
+                return removed;
+            }
+        }
+        catch (SqliteException ex)
+        {
+            LogCacheFailed(_logger, ex);
+            return null;
+        }
+    }
+
+    /// <summary>
     /// Removes expired entries, then the least recently used ones until the cache fits its size cap.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -158,6 +229,9 @@ public sealed partial class SqliteProviderCache : IProviderCache
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Jump Start provider cache is unavailable; continuing without it")]
     private static partial void LogCacheFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Jump Start provider cache cleared by an administrator: {Removed} responses removed")]
+    private static partial void LogCacheCleared(ILogger logger, int removed);
 
     private async Task EvictAsync(SqliteConnection connection, long now, CancellationToken cancellationToken)
     {
