@@ -1,6 +1,6 @@
 using System;
 using System.IO;
-using Microsoft.Data.Sqlite;
+using JumpStart.Storage;
 
 namespace JumpStart.Tests.TestSupport;
 
@@ -19,11 +19,32 @@ public sealed class TempDirectory : IDisposable
 
     public void Dispose()
     {
-        // Pooled SQLite connections keep file handles open (matters on Windows).
-        SqliteConnection.ClearAllPools();
+        // Pooled SQLite connections keep file handles open (matters on Windows). Only this directory's
+        // pools are cleared: clearing every pool closed connections that tests running in parallel were using.
+        ClearDatabasePools();
         try
         {
             Directory.Delete(Path, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private void ClearDatabasePools()
+    {
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(Path, "*", SearchOption.AllDirectories))
+            {
+                if (file.EndsWith(".db", StringComparison.OrdinalIgnoreCase) || file.EndsWith(".sqlite", StringComparison.OrdinalIgnoreCase))
+                {
+                    JumpStartDatabase.ClearPool(file);
+                }
+            }
         }
         catch (IOException)
         {
