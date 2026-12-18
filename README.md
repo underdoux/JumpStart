@@ -39,7 +39,7 @@ Jump Start is a native plugin for [Jellyfin](https://jellyfin.org) 12.x. It is p
 | 8. Automatic processing | ✅ Done (plans only; moves wait for approval) |
 | 9. Dashboard | 🟡 All sections built; real-browser check open |
 | 10. Advanced | ✅ Built: Trakt ratings, AniList scores, Fanart.tv images, TheTVDB, the metadata quality score, duplicate candidates and missing-image fetching (absolute-number anime ordering waits for an authorized provider) |
-| 11. GitHub automation | 🟡 Started: release workflow and plugin manifest built |
+| 11. GitHub automation | ✅ Built: release workflow, plugin manifest, code checks and contributor templates |
 | 12. QA and release | ⏳ Planned |
 
 ## Documentation
@@ -58,6 +58,9 @@ Jump Start is a native plugin for [Jellyfin](https://jellyfin.org) 12.x. It is p
 | [Development status](DEVELOPMENT_STATUS.md) | Phase progress, build/test results, open issues, next actions |
 | [Agent guide](AGENTS.md) | Rules and conventions for coding agents |
 | [Changelog](CHANGELOG.md) | Notable changes per release |
+| [Contributing](CONTRIBUTING.md) | How to build, test and send a change |
+| [Security policy](SECURITY.md) | How to report a vulnerability privately |
+| [Code of conduct](CODE_OF_CONDUCT.md) | How we treat each other |
 
 ## Compatibility
 
