@@ -109,8 +109,11 @@ These appear in the architecture design but no requirement depends on them: the 
 
 ## Before the first release
 
-1. Add one of TMDB's approved logos to **Data sources and credits**, smaller than Jump Start's own logo.
-2. The owner chooses the version (0.1.0 pre-release recommended) and approves the tag.
-3. Switch on GitHub Pages for the `gh-pages` branch, so the plugin repository address works.
-4. Move the CHANGELOG's Unreleased entries under the release version and date.
-5. After the release, install from the repository address on a Jellyfin 12 server and check that the plugin loads. That closes the last release criterion.
+Status on 2026-12-18:
+
+1. ~~The owner chooses the version and approves the tag~~ done: the owner chose **0.1.0 as a pre-release** (GitHub marks every 0.x release as a pre-release).
+2. ~~Move the CHANGELOG's Unreleased entries under the release version and date~~ done: `## [0.1.0] - 2026-12-18`.
+3. Tag `v0.1.0` on `main`, so `release.yml` publishes the release and writes `manifest.json` to the new `gh-pages` branch.
+4. Switch on GitHub Pages for the `gh-pages` branch (the owner agreed), so the plugin repository address works. The branch exists only after step 3.
+5. Add one of TMDB's approved logos to **Data sources and credits**, smaller than Jump Start's own logo. The file has to come from themoviedb.org, which the build environment cannot reach, so it waits for the owner to supply it and ships in the next version. TMDB's text notice is already there.
+6. After the release, install from the repository address on a Jellyfin 12 server and check that the plugin loads. That closes the last release criterion.

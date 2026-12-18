@@ -4,6 +4,10 @@ All notable changes to Jump Start are documented here. The format follows [Keep 
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-18
+
+First pre-release, for trying out. Every feature has automatic tests, but it has not yet been tried on a real library with real provider keys. Dry run is on and nothing moves without an administrator's approval.
+
 ### Added
 
 - A **Data sources and credits** section on the Settings tab names every provider Jump Start uses, with the notices their terms ask for, including IMDb's "Information courtesy of IMDb".
@@ -94,4 +98,4 @@ All notable changes to Jump Start are documented here. The format follows [Keep 
 ### Notes
 
 - API keys are not encrypted on disk, by decision: an encryption key on the same disk would not protect them, and a key lost on restart would make every saved key unreadable. They stay in a separate file that, on Linux and macOS, only the Jellyfin account can read, and the dashboard now says so.
-- Media organization runs only when an administrator approves it on the dashboard's Organize tab or through the API; nothing runs automatically. The metadata engine has not yet been tested against the live TMDB and OMDb services with valid keys.
+- Media organization runs only when an administrator approves it on the dashboard's Organize tab or through the API. Automatic mode only prepares plans. The metadata engine has not yet been tested against the live TMDB and OMDb services with valid keys.
