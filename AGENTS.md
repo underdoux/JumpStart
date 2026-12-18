@@ -49,6 +49,7 @@ dotnet build JumpStart.slnx -c Release --no-restore
 dotnet test JumpStart.slnx -c Release --no-build
 dotnet format JumpStart.slnx --verify-no-changes --no-restore
 scripts/check-versions.sh
+(cd scripts && python3 -B -m unittest discover -p 'test_*.py')
 ```
 
 Report only results you saw. If a test fails once and then passes, record it under **Known issues** instead of ignoring it.
