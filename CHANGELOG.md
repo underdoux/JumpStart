@@ -6,6 +6,7 @@ All notable changes to Jump Start are documented here. The format follows [Keep 
 
 ### Added
 
+- The setting "After moving to another drive" can now remove the original file (off by default). When you choose "Remove the original after the copy is verified", Jump Start deletes the original only after every file of the item was copied and checked, and after checking both copies once more. If a check fails, the original is kept and the move still completes. Undo copies the file back to its original place before it removes the new copy.
 - "Preserve existing metadata" now works (it is on by default). When Jellyfin refreshes an item by itself, in a library scan, the scheduled refresh or Identify, Jump Start no longer changes a title, summary, date, genre or other field that already has a value, and keeps the cast it already has. Ratings still update. "Refresh metadata" from an item's menu still uses Jump Start's values.
 - Episodes named by date, such as `The.Daily.Show.2021.01.04.mkv`, are identified by the day they aired. Jump Start looks for the one episode TMDB lists for that day and uses its season and episode number in the new file name. When no episode, or two, aired that day, the file waits for review.
 - When the search alone is not sure which movie a file is, Jump Start compares the file's playing time with each candidate's runtime on TMDB. Two movies with the same title, such as the two films called Dune, are told apart by their length. Parts of a stacked movie (cd1, cd2) are not compared, because each part is shorter than the movie.

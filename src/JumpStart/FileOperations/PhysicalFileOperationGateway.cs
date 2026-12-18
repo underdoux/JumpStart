@@ -82,6 +82,9 @@ internal sealed class PhysicalFileOperationGateway : IFileOperationGateway
     public void DeleteFile(string path) => File.Delete(path);
 
     /// <inheritdoc />
+    public void DeleteVerifiedSource(string path) => File.Delete(path);
+
+    /// <inheritdoc />
     public bool DeleteEmptyDirectory(string path)
     {
         if (!Directory.Exists(path) || Directory.EnumerateFileSystemEntries(path).Any())

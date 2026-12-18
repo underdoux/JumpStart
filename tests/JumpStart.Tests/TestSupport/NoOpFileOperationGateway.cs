@@ -33,6 +33,8 @@ public sealed class NoOpFileOperationGateway : IFileOperationGateway
 
     public void DeleteFile(string path) => File.Delete(path);
 
+    public void DeleteVerifiedSource(string path) => File.Delete(path);
+
     public bool DeleteEmptyDirectory(string path)
     {
         if (!Directory.Exists(path) || Directory.GetFileSystemEntries(path).Length > 0)

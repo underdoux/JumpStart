@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
@@ -521,6 +522,184 @@ public sealed class SafeFileOperationServiceTests : IDisposable
         var operation = await journal.GetAsync(result.OperationId, TestContext.Current.CancellationToken);
         Assert.NotNull(operation);
         Assert.True(operation.Steps[1].SourceRetained);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenRemovalIsOn_RemovesVerifiedOriginalsAfterEveryStep()
+    {
+        var gateway = new FakeFileOperationGateway(forceCrossVolumeForMediaFiles: true);
+        var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(gateway, RemovingOriginals());
+        var sidecar = Path.Combine(Path.GetDirectoryName(source)!, "Arrival.en.srt");
+        var sidecarDestination = Path.Combine(Path.GetDirectoryName(destination)!, "Arrival (2016).en.srt");
+        await File.WriteAllTextAsync(sidecar, "subtitle", TestContext.Current.CancellationToken);
+        var item = CreateItem(source, destination, includeSidecar: true, sidecar, sidecarDestination);
+
+        var result = await service.ExecuteAsync(CreatePlan(root, item), item, approved: true, TestContext.Current.CancellationToken);
+
+        Assert.Equal(OperationState.Completed, result.State);
+        Assert.Null(result.ErrorMessage);
+        Assert.False(File.Exists(source));
+        Assert.False(File.Exists(sidecar));
+        Assert.Equal("video", await File.ReadAllTextAsync(destination, TestContext.Current.CancellationToken));
+        Assert.Equal("subtitle", await File.ReadAllTextAsync(sidecarDestination, TestContext.Current.CancellationToken));
+        Assert.Equal(2, gateway.DeletedSources);
+        var operation = await journal.GetAsync(result.OperationId, TestContext.Current.CancellationToken);
+        Assert.NotNull(operation);
+        Assert.All(operation.Steps.Skip(1), step =>
+        {
+            Assert.Equal(OperationStepState.Done, step.State);
+            Assert.False(step.SourceRetained);
+        });
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenRemovalIsOnButMoveIsSameVolume_DeletesNothing()
+    {
+        var gateway = new FakeFileOperationGateway();
+        var (service, root, source, destination, _) = await CreateServiceWithJournalAsync(gateway, RemovingOriginals());
+        var item = CreateItem(source, destination, includeSidecar: false);
+
+        var result = await service.ExecuteAsync(CreatePlan(root, item), item, approved: true, TestContext.Current.CancellationToken);
+
+        Assert.Equal(OperationState.Completed, result.State);
+        Assert.Equal(0, gateway.DeletedSources);
+        Assert.Equal("video", await File.ReadAllTextAsync(destination, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenOriginalCannotBeRemoved_KeepsItAndCompletesWithNote()
+    {
+        var gateway = new FakeFileOperationGateway(forceCrossVolumeForMediaFiles: true, failSourceDelete: true);
+        var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(gateway, RemovingOriginals());
+        var item = CreateItem(source, destination, includeSidecar: false);
+
+        var result = await service.ExecuteAsync(CreatePlan(root, item), item, approved: true, TestContext.Current.CancellationToken);
+
+        Assert.Equal(OperationState.Completed, result.State);
+        Assert.Contains("kept", result.ErrorMessage, StringComparison.Ordinal);
+        Assert.Equal("video", await File.ReadAllTextAsync(source, TestContext.Current.CancellationToken));
+        Assert.Equal("video", await File.ReadAllTextAsync(destination, TestContext.Current.CancellationToken));
+        var operation = await journal.GetAsync(result.OperationId, TestContext.Current.CancellationToken);
+        Assert.NotNull(operation);
+        Assert.Equal(OperationStepState.Done, operation.Steps[1].State);
+        Assert.True(operation.Steps[1].SourceRetained);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_CrashBeforeOriginalRemoval_RecoveryKeepsBothCopies()
+    {
+        // Verifications: staging copy, published copy, copy in the step, original in the step, then the removal checks
+        // the copy (5) and the original (6). The crash comes after the last check and before the removal intent.
+        var gateway = new FakeFileOperationGateway(forceCrossVolumeForMediaFiles: true, crashAfterVerificationNumber: 6);
+        var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(gateway, RemovingOriginals());
+        var item = CreateItem(source, destination, includeSidecar: false);
+
+        await Assert.ThrowsAsync<SimulatedProcessCrashException>(() => service.ExecuteAsync(CreatePlan(root, item), item, approved: true, TestContext.Current.CancellationToken));
+
+        var operationId = Assert.Single(await journal.GetInProgressIdsAsync(TestContext.Current.CancellationToken));
+        var recovery = new OperationRecoveryService(journal, service, NullLogger<OperationRecoveryService>.Instance);
+        await recovery.RecoverInterruptedAsync(TestContext.Current.CancellationToken);
+
+        var operation = await journal.GetAsync(operationId, TestContext.Current.CancellationToken);
+        Assert.NotNull(operation);
+        Assert.Equal(OperationState.NeedsAttention, operation.State);
+        Assert.Equal(OperationStepState.Done, operation.Steps[1].State);
+        Assert.True(operation.Steps[1].SourceRetained);
+        Assert.Equal(0, gateway.DeletedSources);
+        Assert.Equal("video", await File.ReadAllTextAsync(source, TestContext.Current.CancellationToken));
+        Assert.Equal("video", await File.ReadAllTextAsync(destination, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_CrashAfterOriginalRemoval_RecoveryRecordsItAsRemoved()
+    {
+        var gateway = new FakeFileOperationGateway(forceCrossVolumeForMediaFiles: true, crashAfterSourceDelete: true);
+        var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(gateway, RemovingOriginals());
+        var item = CreateItem(source, destination, includeSidecar: false);
+
+        await Assert.ThrowsAsync<SimulatedProcessCrashException>(() => service.ExecuteAsync(CreatePlan(root, item), item, approved: true, TestContext.Current.CancellationToken));
+
+        var operationId = Assert.Single(await journal.GetInProgressIdsAsync(TestContext.Current.CancellationToken));
+        var interrupted = await journal.GetAsync(operationId, TestContext.Current.CancellationToken);
+        Assert.NotNull(interrupted);
+        Assert.Equal(OperationStepState.Started, interrupted.Steps[1].State);
+        var recovery = new OperationRecoveryService(journal, service, NullLogger<OperationRecoveryService>.Instance);
+        await recovery.RecoverInterruptedAsync(TestContext.Current.CancellationToken);
+
+        var operation = await journal.GetAsync(operationId, TestContext.Current.CancellationToken);
+        Assert.NotNull(operation);
+        Assert.Equal(OperationState.NeedsAttention, operation.State);
+        Assert.Equal(OperationStepState.Done, operation.Steps[1].State);
+        Assert.False(operation.Steps[1].SourceRetained);
+        Assert.False(File.Exists(source));
+        Assert.Equal("video", await File.ReadAllTextAsync(destination, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task ManualRollback_AfterOriginalRemoval_CopiesTheFileBack()
+    {
+        var gateway = new FakeFileOperationGateway(forceCrossVolumeForMediaFiles: true);
+        var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(gateway, RemovingOriginals());
+        var item = CreateItem(source, destination, includeSidecar: false);
+        var executed = await service.ExecuteAsync(CreatePlan(root, item), item, approved: true, TestContext.Current.CancellationToken);
+        Assert.False(File.Exists(source));
+
+        var result = await service.RollbackCompletedOperationAsync(executed.OperationId, TestContext.Current.CancellationToken);
+
+        Assert.Equal(OperationState.RolledBack, result.State);
+        Assert.Equal("video", await File.ReadAllTextAsync(source, TestContext.Current.CancellationToken));
+        Assert.False(File.Exists(destination));
+        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(source)!, "*.jumpstart-tmp-*"));
+        var operation = await journal.GetAsync(executed.OperationId, TestContext.Current.CancellationToken);
+        Assert.NotNull(operation);
+        Assert.Equal(OperationStepState.Reverted, operation.Steps[1].State);
+    }
+
+    [Fact]
+    public async Task ManualRollback_CrashWhileCopyingBack_ApprovedRetryFinishes()
+    {
+        var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(new FakeFileOperationGateway(forceCrossVolumeForMediaFiles: true), RemovingOriginals());
+        var item = CreateItem(source, destination, includeSidecar: false);
+        var executed = await service.ExecuteAsync(CreatePlan(root, item), item, approved: true, TestContext.Current.CancellationToken);
+        using var crashing = new SafeFileOperationService(journal, new FakeConfigurationAccessor(RemovingOriginals()), new FakeFileOperationGateway(forceCrossVolumeForMediaFiles: true, crashOnTemporaryVerification: true));
+        await Assert.ThrowsAsync<SimulatedProcessCrashException>(() => crashing.RollbackCompletedOperationAsync(executed.OperationId, TestContext.Current.CancellationToken));
+        Assert.Single(Directory.GetFiles(Path.GetDirectoryName(source)!, "*.jumpstart-tmp-*"));
+
+        var recovery = new OperationRecoveryService(journal, service, NullLogger<OperationRecoveryService>.Instance);
+        await recovery.RecoverInterruptedAsync(TestContext.Current.CancellationToken);
+        var interrupted = await journal.GetAsync(executed.OperationId, TestContext.Current.CancellationToken);
+        Assert.NotNull(interrupted);
+        Assert.Equal(OperationState.RollingBack, interrupted.State);
+        Assert.Equal("video", await File.ReadAllTextAsync(destination, TestContext.Current.CancellationToken));
+
+        var result = await service.RollbackCompletedOperationAsync(executed.OperationId, TestContext.Current.CancellationToken);
+
+        Assert.Equal(OperationState.RolledBack, result.State);
+        Assert.Equal("video", await File.ReadAllTextAsync(source, TestContext.Current.CancellationToken));
+        Assert.False(File.Exists(destination));
+        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(source)!, "*.jumpstart-tmp-*"));
+    }
+
+    [Fact]
+    public async Task ManualRollback_CrashAfterCopyBackPublished_RecoveryAndRetryRemoveOnlyTheDestination()
+    {
+        var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(new FakeFileOperationGateway(forceCrossVolumeForMediaFiles: true), RemovingOriginals());
+        var item = CreateItem(source, destination, includeSidecar: false);
+        var executed = await service.ExecuteAsync(CreatePlan(root, item), item, approved: true, TestContext.Current.CancellationToken);
+
+        // Move 1 is refused as cross-volume; move 2 publishes the copied-back file at the original path.
+        using var crashing = new SafeFileOperationService(journal, new FakeConfigurationAccessor(RemovingOriginals()), new FakeFileOperationGateway(forceCrossVolumeForMediaFiles: true, crashAfterSuccessfulMove: 2));
+        await Assert.ThrowsAsync<SimulatedProcessCrashException>(() => crashing.RollbackCompletedOperationAsync(executed.OperationId, TestContext.Current.CancellationToken));
+        Assert.Equal("video", await File.ReadAllTextAsync(source, TestContext.Current.CancellationToken));
+        Assert.Equal("video", await File.ReadAllTextAsync(destination, TestContext.Current.CancellationToken));
+
+        var recovery = new OperationRecoveryService(journal, service, NullLogger<OperationRecoveryService>.Instance);
+        await recovery.RecoverInterruptedAsync(TestContext.Current.CancellationToken);
+        var result = await service.RollbackCompletedOperationAsync(executed.OperationId, TestContext.Current.CancellationToken);
+
+        Assert.Equal(OperationState.RolledBack, result.State);
+        Assert.Equal("video", await File.ReadAllTextAsync(source, TestContext.Current.CancellationToken));
+        Assert.False(File.Exists(destination));
     }
 
     [Fact]
@@ -1272,6 +1451,14 @@ public sealed class SafeFileOperationServiceTests : IDisposable
         return (service, root, source, destination, operationJournal);
     }
 
+    private PluginConfiguration RemovingOriginals()
+        => new()
+        {
+            MoviesRootPath = _temp.Combine("movies"),
+            DryRun = false,
+            CrossVolumeSourcePolicy = CrossVolumeSourcePolicy.RemoveSourceAfterVerification,
+        };
+
     private JumpStartDatabase CreateDatabase()
         => new(_temp.Combine("data", "jumpstart.db"), SchemaMigrations.All, NullLogger.Instance, TimeProvider.System);
 
@@ -1343,6 +1530,8 @@ public sealed class SafeFileOperationServiceTests : IDisposable
         private readonly long _availableFreeSpace;
         private readonly bool _crashAfterFileDelete;
         private readonly bool _crashAfterDirectoryDelete;
+        private readonly bool _crashAfterSourceDelete;
+        private readonly bool _failSourceDelete;
         private int _moves;
         private int _verifications;
 
@@ -1359,8 +1548,12 @@ public sealed class SafeFileOperationServiceTests : IDisposable
             bool failWriteProbe = false,
             long availableFreeSpace = long.MaxValue,
             bool crashAfterFileDelete = false,
-            bool crashAfterDirectoryDelete = false)
+            bool crashAfterDirectoryDelete = false,
+            bool crashAfterSourceDelete = false,
+            bool failSourceDelete = false)
         {
+            _crashAfterSourceDelete = crashAfterSourceDelete;
+            _failSourceDelete = failSourceDelete;
             _crashAfterFileDelete = crashAfterFileDelete;
             _crashAfterDirectoryDelete = crashAfterDirectoryDelete;
             _crashAfterDirectoryCreate = crashAfterDirectoryCreate;
@@ -1385,6 +1578,23 @@ public sealed class SafeFileOperationServiceTests : IDisposable
         public int MoveCalls => _moves;
 
         public int DeletedFiles { get; private set; }
+
+        public int DeletedSources { get; private set; }
+
+        public void DeleteVerifiedSource(string path)
+        {
+            if (_failSourceDelete)
+            {
+                throw new UnauthorizedAccessException("Injected source delete failure.");
+            }
+
+            File.Delete(path);
+            DeletedSources++;
+            if (_crashAfterSourceDelete)
+            {
+                throw new SimulatedProcessCrashException();
+            }
+        }
 
         public void DeleteFile(string path)
         {

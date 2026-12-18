@@ -310,7 +310,7 @@ Why SQLite and not JSON files: the operation journal needs atomic, durable state
 | 006 | Reuse **Emby.Naming** parsers | Identification consistent with Jellyfin |
 | 007 | **Inbox model** preferred for automatic mode; in-library supported | Fewer duplicate/rediscovery issues |
 | 008 | **No path mutation of Jellyfin items**; sync via `ILibraryMonitor` targeted refresh | Live S5/S6 passed on Jellyfin 12.4 for an item with a shared TMDb ID; for items without one, Jump Start snapshots and restores watch data itself (not checked live yet) |
-| 009 | Cross-volume: copy → verify SHA-256 → finalize; **source kept by default** | Safe by default; user opts in to source removal |
+| 009 | Cross-volume: copy → verify SHA-256 → finalize; **source kept by default** | Safe by default; user opts in to source removal, which runs only after every step is verified and both copies pass verification again; rollback then copies the file back |
 | 010 | User-supplied API keys; no bundled keys | Extra setup step; no shared-key leakage or ToS breach |
 | 011 | Dashboard = embedded HTML/JS with Jellyfin's own components and CSS variables; no front-end build chain in 1.0 | Fewer dependencies; consistent look |
 | 012 | License **GPL-3.0-or-later**, copyright Ajie Wibowo *(confirmed by owner 2026-12-07)* | Matches the official template and most Jellyfin plugins |
