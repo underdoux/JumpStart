@@ -55,6 +55,10 @@ All notable changes to Jump Start are documented here. The format follows [Keep 
 
 - Optional IMDb ratings file: with "Use the IMDb ratings file" turned on, Jump Start downloads IMDb's official non-commercial ratings file once a day (scheduled task "Update IMDb ratings", or **Download IMDb ratings now** on the dashboard) and uses it for IMDb ratings without a key. It is preferred over OMDb's copy of the IMDb rating. A failed download or a damaged file keeps the ratings imported earlier. Database migration 5 stores the file (about 90 MB on disk). Administrator-only API: `GET /JumpStart/ImdbDataset`, `POST /JumpStart/ImdbDataset/Import`.
 
+### Changed
+
+- The dashboard is easier to use with a keyboard or a screen reader: buttons and checkboxes show a focus outline, "Show more" moves focus to the first new row, the Save and Remove buttons for each key say which key they change, and the notice stripe has more contrast in the light theme.
+
 ### Removed
 
 - The stored setting `MaxConcurrentFileOperations`, which never had an effect. Jump Start moves one file at a time, so each move is verified before the next one starts. Settings saved with it still load.

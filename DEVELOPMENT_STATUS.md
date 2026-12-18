@@ -163,7 +163,7 @@ An inbox item, or a film Jellyfin added to a library, moves only when an adminis
 |---|---|---|
 | Settings, Organize and History tabs. Organize: plan for a saved root, review table with filter, details, selection, confirmation dialog, one-at-a-time moves with per-row results, expired-plan handling, dry-run and manual-organization blocks. History: paged list, operation details, undo and finish-undo with confirmation. See [DASHBOARD_ORGANIZER_PLAN.md §6](docs/DASHBOARD_ORGANIZER_PLAN.md#6-as-implemented) | `Configuration/configPage.html` | scripted jsdom test against a mocked API (not in the repository); not yet in a real browser |
 | `PrimaryDestinationPath` in history entries, so each row names its item | `Storage/SqliteOperationJournal.cs`, `Api/` | ✅ `InboxToLibraryExecutionTests` |
-| Accessibility pass (keyboard-only walkthrough, contrast in light and dark) | — | ❌ open |
+| Accessibility pass: code review of names, focus and live regions, focus outline, focus after Show more, notice contrast (keyboard-only walkthrough and theme look in a real browser still open) | `Configuration/configPage.html` | 🟡 checked with a scripted DOM test |
 
 ## Build status and test results (local, 2026-12-18, branch `claude/jumpstart-phase6-skpccx`)
 
@@ -278,5 +278,5 @@ One PR each, in this order. A change to a safe default, or anything that deletes
 
 ### 5. Later
 
-- Phase 9 dashboard: the accessibility pass (step 5 of [DASHBOARD_ORGANIZER_PLAN.md](docs/DASHBOARD_ORGANIZER_PLAN.md)), then the remaining sections from the brief.
+- Phase 9 dashboard: the remaining sections from the brief. The accessibility pass is done in code; its real-browser walkthrough is under item 2, Live checks.
 - Absolute-number anime ordering, which needs an authorized provider (Phase 10).
