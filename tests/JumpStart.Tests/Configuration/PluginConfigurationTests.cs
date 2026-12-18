@@ -45,20 +45,18 @@ public class PluginConfigurationTests
             FileStabilityIntervalSeconds = 100_000,
             FileSettleDelaySeconds = -1,
             MinimumVideoSizeMegabytes = -5,
-            MaxConcurrentFileOperations = 99,
             MaxConcurrentProviderRequests = 0,
         };
 
         var changes = config.Normalize();
 
-        Assert.Equal(8, changes.Count);
+        Assert.Equal(7, changes.Count);
         Assert.Equal(PluginConfiguration.MinimumConfidenceFloor, config.MinimumConfidence);
         Assert.Equal(1, config.MaxScanFiles);
         Assert.Equal(1, config.FileStabilityChecks);
         Assert.Equal(600, config.FileStabilityIntervalSeconds);
         Assert.Equal(0, config.FileSettleDelaySeconds);
         Assert.Equal(0, config.MinimumVideoSizeMegabytes);
-        Assert.Equal(8, config.MaxConcurrentFileOperations);
         Assert.Equal(1, config.MaxConcurrentProviderRequests);
     }
 
@@ -128,5 +126,26 @@ public class PluginConfigurationTests
         Assert.Equal(CrossVolumeSourcePolicy.RemoveSourceAfterVerification, copy.CrossVolumeSourcePolicy);
         Assert.Equal(original.MoviesRootPath, copy.MoviesRootPath);
         Assert.Equal(original.MovieFileTemplate, copy.MovieFileTemplate);
+    }
+
+    [Fact]
+    public void Configuration_SavedWithTheRemovedConcurrencySetting_StillLoads()
+    {
+        // Files saved before the setting was removed still hold it; Jellyfin must load them unchanged otherwise.
+        const string Saved = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <PluginConfiguration xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+              <DryRun>false</DryRun>
+              <MaxConcurrentFileOperations>4</MaxConcurrentFileOperations>
+              <MinimumConfidence>88</MinimumConfidence>
+            </PluginConfiguration>
+            """;
+        var serializer = new XmlSerializer(typeof(PluginConfiguration));
+
+        using var reader = XmlReader.Create(new StringReader(Saved), new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
+        var copy = (PluginConfiguration)serializer.Deserialize(reader)!;
+
+        Assert.False(copy.DryRun);
+        Assert.Equal(88, copy.MinimumConfidence);
     }
 }
