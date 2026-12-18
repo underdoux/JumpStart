@@ -102,12 +102,39 @@ public partial class ArchitectureTests
         const string ResourceName = "JumpStart.Configuration.configPage.html";
         Assert.Contains(ResourceName, assembly.GetManifestResourceNames());
 
-        using var stream = assembly.GetManifestResourceStream(ResourceName)!;
-        using var reader = new StreamReader(stream);
-        var html = reader.ReadToEnd();
+        var html = ReadConfigPage();
 
         Assert.Contains(Plugin.PluginGuid, html, StringComparison.Ordinal);
         Assert.DoesNotContain("innerHTML", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ConfigPage_ShowsTheTmdbLogoInTheCredits_SmallerThanJumpStartsLogo()
+    {
+        var html = ReadConfigPage();
+
+        var credits = html[html.IndexOf("id=\"jsCreditsTitle\"", StringComparison.Ordinal)..];
+        credits = credits[..credits.IndexOf("</section>", StringComparison.Ordinal)];
+        var logo = credits.IndexOf("<svg id=\"jsTmdbLogo\"", StringComparison.Ordinal);
+        Assert.True(logo >= 0, "The TMDB logo must be in the Data sources and credits section.");
+
+        var tag = credits[logo..credits.IndexOf('>', logo)];
+        Assert.Contains("role=\"img\"", tag, StringComparison.Ordinal);
+        Assert.Contains("aria-label=\"TMDB\"", tag, StringComparison.Ordinal);
+
+        // TMDB's terms ask for its logo to be less prominent than the application's own logo (36 px high).
+        var height = int.Parse(
+            System.Text.RegularExpressions.Regex.Match(tag, "height=\"(\\d+)\"").Groups[1].Value,
+            System.Globalization.CultureInfo.InvariantCulture);
+        Assert.InRange(height, 8, 35);
+        Assert.Contains("This product uses the TMDB API but is not endorsed or certified by TMDB", credits, StringComparison.Ordinal);
+    }
+
+    private static string ReadConfigPage()
+    {
+        using var stream = typeof(Plugin).Assembly.GetManifestResourceStream("JumpStart.Configuration.configPage.html")!;
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
     }
 
     private static string ReadBuildYaml(string key)

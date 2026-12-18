@@ -4,6 +4,10 @@ All notable changes to Jump Start are documented here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- TMDB's logo next to its notice under Data sources and credits on the Settings tab, as TMDB's terms ask.
+
 ## [0.1.0] - 2026-12-18
 
 First pre-release, for trying out. Every feature has automatic tests, but it has not yet been tried on a real library with real provider keys. Dry run is on and nothing moves without an administrator's approval.
