@@ -91,6 +91,64 @@ public sealed class JellyfinFileLibrarySynchronizerTests
     }
 
     [Fact]
+    public async Task Synchronizer_DoesNotWaitForAFileRestoredOutsideEveryLibrary()
+    {
+        using var temp = new TempDirectory();
+        var inboxFile = temp.Combine("inbox", "Arrival.mkv");
+        var libraryFile = temp.Combine("movies", "Arrival (2016)", "Arrival (2016).mkv");
+        var lookups = 0;
+        var synchronizer = WithLibraries([temp.Combine("movies")], () =>
+        {
+            lookups++;
+            return null;
+        });
+        var steps = new[] { new PlanStep(PlanStepKind.MoveFile, libraryFile, inboxFile) };
+
+        var result = await synchronizer.ReportChangeCompleteAsync(steps, inboxFile, [], TestContext.Current.CancellationToken);
+
+        Assert.True(result);
+        Assert.Equal(0, lookups);
+    }
+
+    [Fact]
+    public async Task Synchronizer_StillLooksForAFileInsideALibrary()
+    {
+        using var temp = new TempDirectory();
+        var destination = temp.Combine("movies", "Arrival (2016)", "Arrival (2016).mkv");
+        var lookups = 0;
+        var synchronizer = WithLibraries([temp.Combine("tv"), temp.Combine("movies")], () =>
+        {
+            lookups++;
+            return new Movie { Path = destination };
+        });
+        var steps = new[] { new PlanStep(PlanStepKind.MoveFile, temp.Combine("inbox", "Arrival.mkv"), destination) };
+
+        var result = await synchronizer.ReportChangeCompleteAsync(steps, destination, [], TestContext.Current.CancellationToken);
+
+        Assert.True(result);
+        Assert.Equal(1, lookups);
+    }
+
+    [Fact]
+    public async Task Synchronizer_StillLooksOutsideTheLibraries_WhenWatchDataMustBeCarried()
+    {
+        using var temp = new TempDirectory();
+        var inboxFile = temp.Combine("inbox", "Arrival.mkv");
+        var lookups = 0;
+        var synchronizer = WithLibraries([temp.Combine("movies")], () =>
+        {
+            lookups++;
+            return new Movie { Path = inboxFile };
+        });
+        var steps = new[] { new PlanStep(PlanStepKind.MoveFile, temp.Combine("movies", "Arrival.mkv"), inboxFile) };
+        var watched = new UserDataSnapshot { UserId = Guid.NewGuid(), Played = true, PlayCount = 1 };
+
+        _ = await synchronizer.ReportChangeCompleteAsync(steps, inboxFile, [watched], TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, lookups);
+    }
+
+    [Fact]
     public void CaptureUserData_KeepsOnlyUsersWithWatchHistory()
     {
         var item = new Movie { Path = "/media/Arrival.mkv" };
@@ -248,6 +306,21 @@ public sealed class JellyfinFileLibrarySynchronizerTests
             _ => DefaultValue(method.ReturnType),
         };
         return library;
+    }
+
+    private static JellyfinFileLibrarySynchronizer WithLibraries(string[] locations, Func<BaseItem?> find)
+    {
+        var monitor = DispatchProxy.Create<ILibraryMonitor, JellyfinServiceProxy>();
+        ((JellyfinServiceProxy)(object)monitor).Handler = (_, _) => null;
+        var library = DispatchProxy.Create<ILibraryManager, JellyfinServiceProxy>();
+        ((JellyfinServiceProxy)(object)library).Handler = (method, _) => method.Name switch
+        {
+            nameof(ILibraryManager.GetVirtualFolders) => new List<VirtualFolderInfo> { new() { Name = "Library", Locations = locations } },
+            nameof(ILibraryManager.FindByPath) => find(),
+            nameof(ILibraryManager.ReattachUserDataAsync) => Task.CompletedTask,
+            _ => DefaultValue(method.ReturnType),
+        };
+        return new JellyfinFileLibrarySynchronizer(monitor, library, Users(), UserData(), NullLogger<JellyfinFileLibrarySynchronizer>.Instance);
     }
 
     private static IUserManager Users(params User[] users)

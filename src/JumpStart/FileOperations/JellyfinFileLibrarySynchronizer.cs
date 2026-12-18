@@ -140,6 +140,14 @@ public sealed partial class JellyfinFileLibrarySynchronizer : IFileLibrarySynchr
             return reportsSucceeded;
         }
 
+        // A file restored to a folder that is in no Jellyfin library (such as the inbox) is never indexed, so waiting
+        // for it would only hold the request for the whole timeout. With watch data to carry, keep the wait.
+        if (userData.Count == 0 && IsOutsideEveryLibrary(primaryDestination))
+        {
+            LogOutsideLibraries(_logger, primaryDestination);
+            return reportsSucceeded;
+        }
+
         var deadline = DateTimeOffset.UtcNow + _discoveryTimeout;
         while (true)
         {
@@ -267,8 +275,45 @@ public sealed partial class JellyfinFileLibrarySynchronizer : IFileLibrarySynchr
     [LoggerMessage(Level = LogLevel.Warning, Message = "Could not restore Jellyfin watch data at {Path}")]
     private static partial void LogRestoreFailed(ILogger logger, Exception exception, string path);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Path} is in no Jellyfin library, so Jump Start does not wait for Jellyfin to find it")]
+    private static partial void LogOutsideLibraries(ILogger logger, string path);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Jellyfin did not rediscover the organized media at {Path} within {TimeoutSeconds} seconds")]
     private static partial void LogDiscoveryTimedOut(ILogger logger, string path, double timeoutSeconds);
+
+    /// <summary>
+    /// Returns true only when Jellyfin lists its library folders and none of them holds <paramref name="path"/>.
+    /// When the folders cannot be read, the caller keeps waiting as before.
+    /// </summary>
+    private bool IsOutsideEveryLibrary(string path)
+    {
+        List<MediaBrowser.Model.Entities.VirtualFolderInfo>? folders;
+        try
+        {
+            folders = _libraryManager.GetVirtualFolders();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or DbException)
+        {
+            return false;
+        }
+
+        var canonical = PathValidator.Canonicalize(path);
+        if (folders is null || folders.Count == 0 || canonical is null)
+        {
+            return false;
+        }
+
+        foreach (var location in folders.SelectMany(folder => folder.Locations ?? []))
+        {
+            var root = PathValidator.Canonicalize(location);
+            if (root is null || string.Equals(root, canonical, PathValidator.Comparison) || PathValidator.IsBelow(root, canonical))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     /// <summary>
     /// Merges captured watch data into the item's current data. A field only moves toward "more history": played
