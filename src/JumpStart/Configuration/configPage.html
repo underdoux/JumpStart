@@ -197,6 +197,13 @@
                         </div>
                         <div class="checkboxContainer checkboxContainer-withDescription">
                             <label class="emby-checkbox-label">
+                                <input id="EnableTrakt" type="checkbox" is="emby-checkbox" />
+                                <span>Use Trakt</span>
+                            </label>
+                            <div class="fieldDescription checkboxFieldDescription">Trakt community ratings for movies, series and episodes. Needs a free Trakt client ID below; no Trakt sign-in.</div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
                                 <input id="EnableImdbDataset" type="checkbox" is="emby-checkbox" />
                                 <span>Use the IMDb ratings file</span>
                             </label>
@@ -278,7 +285,7 @@
                         <button id="jsImdbDatasetImport" type="button" is="emby-button" class="raised emby-button">Download IMDb ratings now</button>
                         <div id="jsImdbDatasetResult" class="fieldDescription" aria-live="polite"></div>
                     </div>
-                    <p class="fieldDescription">This product uses the TMDB API but is not endorsed or certified by TMDB. Ratings data from OMDb (omdbapi.com) is licensed under CC BY-NC 4.0.</p>
+                    <p class="fieldDescription">This product uses the TMDB API but is not endorsed or certified by TMDB. Ratings data from OMDb (omdbapi.com) is licensed under CC BY-NC 4.0. Trakt ratings come from trakt.tv.</p>
                 </section>
 
                 <section class="verticalSection" aria-labelledby="jsCredentialsTitle">
@@ -481,11 +488,11 @@
 
                 var pluginId = '869d2f4b-0e87-4de9-b59b-4c4c1fa12ca2';
                 var page = document.querySelector('#JumpStartConfigPage');
-                var booleanFields = ['DryRun', 'RequireApproval', 'EnableManualOrganization', 'EnableAutomaticOrganization', 'EnableLibraryItemPlanning', 'EnableAutomaticRenameMove', 'PreserveExistingMetadata', 'EnableTmdb', 'EnableOmdb', 'EnableImdbDataset'];
+                var booleanFields = ['DryRun', 'RequireApproval', 'EnableManualOrganization', 'EnableAutomaticOrganization', 'EnableLibraryItemPlanning', 'EnableAutomaticRenameMove', 'PreserveExistingMetadata', 'EnableTmdb', 'EnableOmdb', 'EnableTrakt', 'EnableImdbDataset'];
                 var numberFields = ['MinimumConfidence', 'MaxScanFiles', 'MetadataMinimumConfidence', 'FileStabilityChecks', 'FileStabilityIntervalSeconds', 'FileSettleDelaySeconds', 'MinimumVideoSizeMegabytes'];
                 var textFields = ['MoviesRootPath', 'TvRootPath', 'AnimeRootPath', 'InboxRootPath', 'MovieFolderTemplate', 'MovieFileTemplate', 'SeriesFolderTemplate', 'SeasonFolderTemplate', 'EpisodeFileTemplate', 'AnimeAbsoluteEpisodeFileTemplate'];
                 var selectFields = ['CrossVolumeSourcePolicy', 'CommunityRatingSource', 'CommunityRatingFallback', 'CriticRatingSource', 'CriticRatingFallback'];
-                var providerLabels = { Tmdb: 'TMDB', Omdb: 'OMDb' };
+                var providerLabels = { Tmdb: 'TMDB', Omdb: 'OMDb', Trakt: 'Trakt' };
                 var credentialLabels = {
                     TmdbApiKey: 'TMDB API key',
                     OmdbApiKey: 'OMDb API key',

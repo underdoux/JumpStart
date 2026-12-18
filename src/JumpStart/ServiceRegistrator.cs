@@ -15,6 +15,7 @@ using JumpStart.Providers.Http;
 using JumpStart.Providers.ImdbDataset;
 using JumpStart.Providers.Omdb;
 using JumpStart.Providers.Tmdb;
+using JumpStart.Providers.Trakt;
 using JumpStart.Storage;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Controller;
@@ -59,6 +60,9 @@ public class ServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<IMetadataSourceAdapter>(sp => sp.GetRequiredService<TmdbAdapter>());
         serviceCollection.AddSingleton<IMetadataSourceAdapter>(sp => sp.GetRequiredService<OmdbAdapter>());
         serviceCollection.AddSingleton<IRatingSourceAdapter>(sp => sp.GetRequiredService<OmdbAdapter>());
+        serviceCollection.AddSingleton<TraktAdapter>();
+        serviceCollection.AddSingleton<IMetadataSourceAdapter>(sp => sp.GetRequiredService<TraktAdapter>());
+        serviceCollection.AddSingleton<IRatingSourceAdapter>(sp => sp.GetRequiredService<TraktAdapter>());
         serviceCollection.AddSingleton<IImdbRatingStore, SqliteImdbRatingStore>();
         serviceCollection.AddSingleton<IImdbDatasetImporter, ImdbDatasetImporter>();
         serviceCollection.AddSingleton<IRatingSourceAdapter, ImdbDatasetRatingAdapter>();
@@ -109,6 +113,7 @@ public class ServiceRegistrator : IPluginServiceRegistrator
 
         Configure(ProviderHttpClient.ClientName(MetadataSource.Tmdb), TmdbAdapter.BaseAddress);
         Configure(ProviderHttpClient.ClientName(MetadataSource.Omdb), OmdbAdapter.BaseAddress);
+        Configure(ProviderHttpClient.ClientName(MetadataSource.Trakt), TraktAdapter.BaseAddress);
         Configure(ArtworkDownloader.ClientName, null);
 
         services.AddHttpClient(ImdbDatasetImporter.ClientName, client =>

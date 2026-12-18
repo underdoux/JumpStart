@@ -107,6 +107,9 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Gets or sets a value indicating whether OMDb is used (it also needs a key).</summary>
     public bool EnableOmdb { get; set; } = true;
 
+    /// <summary>Gets or sets a value indicating whether Trakt ratings are used (they also need a Trakt client ID).</summary>
+    public bool EnableTrakt { get; set; } = true;
+
     /// <summary>
     /// Gets or sets a value indicating whether IMDb's official ratings file is downloaded once a day and used for
     /// IMDb ratings. Off by default: the file is about 8 MB, and IMDb allows it for personal, non-commercial use only.

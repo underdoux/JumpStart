@@ -30,7 +30,7 @@ public sealed class MetadataControllerTests : IDisposable
 
     public MetadataControllerTests()
     {
-        _controller = new MetadataController([_host.Tmdb, _host.Omdb], _host.Health, new InMemoryEnrichmentStore(), new EnrichmentSettingsSource(_host.Configuration), null!);
+        _controller = new MetadataController([_host.Tmdb, _host.Omdb, _host.Trakt], _host.Health, new InMemoryEnrichmentStore(), new EnrichmentSettingsSource(_host.Configuration), null!);
     }
 
     public void Dispose() => _host.Dispose();
@@ -49,7 +49,7 @@ public sealed class MetadataControllerTests : IDisposable
             return null;
         };
 
-        return new MetadataController([_host.Tmdb, _host.Omdb], _host.Health, new InMemoryEnrichmentStore(), new EnrichmentSettingsSource(_host.Configuration), library);
+        return new MetadataController([_host.Tmdb, _host.Omdb, _host.Trakt], _host.Health, new InMemoryEnrichmentStore(), new EnrichmentSettingsSource(_host.Configuration), library);
     }
 
     [Fact]
@@ -114,8 +114,10 @@ public sealed class MetadataControllerTests : IDisposable
         Assert.True(providers.Single(p => p.Source == MetadataSource.Tmdb).Configured);
         Assert.NotNull(providers.Single(p => p.Source == MetadataSource.Tmdb).LastSuccess);
         Assert.False(providers.Single(p => p.Source == MetadataSource.Omdb).Configured);
+        Assert.True(providers.Single(p => p.Source == MetadataSource.Trakt).Configured);
         Assert.DoesNotContain(ProviderTestHost.TmdbKey, json, StringComparison.Ordinal);
         Assert.DoesNotContain(ProviderTestHost.OmdbKey, json, StringComparison.Ordinal);
+        Assert.DoesNotContain(ProviderTestHost.TraktKey, json, StringComparison.Ordinal);
     }
 
     [Theory]
