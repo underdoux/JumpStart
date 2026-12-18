@@ -161,3 +161,7 @@ The quality score (PRD M-13) shows how complete an item's metadata is in Jellyfi
 | Age (official) rating | 5 | — |
 
 Missing checks are listed in the order of this table, so the most important comes first. The checks read only what Jellyfin stores on the item itself, so scoring a whole library needs one query; cast and crew are not checked because they would need one more query per item. The score reads Jellyfin's data whatever filled it, Jump Start or another provider.
+
+### Fetching missing images
+
+The report also counts the incomplete items that lack a poster, backdrop or logo (an episode: its thumbnail). **Fetch missing images** sends `POST /JumpStart/Metadata/Artwork/FillMissing?approved=true` (with the same `kind` as the report), which queues a low-priority Jellyfin refresh for each such item, least complete first and at most 200 per request. The refresh runs no metadata providers (`MetadataRefreshMode.None`), runs every image provider (`ImageRefreshMode.FullRefresh`) and replaces no image, so Jellyfin downloads only the image types the item lacks; which providers it asks and in what order follows the library's settings, with Jump Start (TMDB and Fanart.tv) among them. A series refresh also visits its seasons and episodes, as Jellyfin's own refresh does. No media file moves. If the library is set to save artwork into media folders, Jellyfin writes the new images next to the videos; the confirmation dialog says so.

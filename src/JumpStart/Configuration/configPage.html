@@ -469,7 +469,7 @@
                     <section class="verticalSection" aria-labelledby="jsQualityTitle">
                         <h3 id="jsQualityTitle" class="sectionTitle">Metadata quality</h3>
                         <p class="fieldDescription">
-                            Scores how complete each movie, series and episode is, from 0 to 100, and lists the least complete first with what is missing. Refresh metadata on an item to fill the gaps. This only reads.
+                            Scores how complete each movie, series and episode is, from 0 to 100, and lists the least complete first with what is missing. Refresh metadata on an item to fill the gaps. Checking only reads. When posters, backdrops or logos are missing, you can ask Jellyfin to fetch just those after you confirm.
                         </p>
                         <div class="jsButtonRow">
                             <div class="selectContainer" style="flex: 1 1 12em; margin: 0;">
@@ -486,6 +486,10 @@
                         <div id="jsQualityStatus" class="fieldDescription" role="status" aria-live="polite"></div>
                         <div id="jsQualityData" hidden>
                             <dl id="jsQualityFacts"></dl>
+                            <div id="jsArtworkRow" class="jsButtonRow" hidden>
+                                <button is="emby-button" type="button" id="jsArtworkFill" class="raised emby-button"><span>Fetch missing images</span></button>
+                            </div>
+                            <div id="jsArtworkStatus" class="fieldDescription" role="status" aria-live="polite"></div>
                             <div class="jsTableWrap">
                                 <table class="jsTable">
                                     <caption class="fieldDescription" style="text-align: left;">Least complete first</caption>
@@ -1717,6 +1721,8 @@
                     CommunityRating: 'community rating', OfficialRating: 'age rating', ProviderId: 'TMDB, IMDb or TVDB ID'
                 };
                 var checkingQuality = false;
+                var fillingArtwork = false;
+                var qualityReport = null;
 
                 function qualityItemLabel(item) {
                     var text = item.Name || 'Untitled';
@@ -1744,7 +1750,8 @@
                         params.kind = el('jsQualityKind').value;
                     }
                     ApiClient.ajax({ type: 'GET', url: apiUrl('Metadata/Quality', params), dataType: 'json' }).then(function (report) {
-                        renderQuality(report);
+                        el('jsArtworkStatus').textContent = '';
+                        renderQuality(report, params.kind || '');
                     }, function (error) {
                         return readError(error, 'The library could not be checked.').then(function (problem) {
                             el('jsQualityStatus').textContent = problem.message;
@@ -1756,11 +1763,13 @@
                     });
                 }
 
-                function renderQuality(report) {
+                function renderQuality(report, kind) {
                     var facts = el('jsQualityFacts');
                     var rows = el('jsQualityItems');
                     facts.textContent = '';
                     rows.textContent = '';
+                    qualityReport = report ? { kind: kind, missingArtwork: report.MissingArtwork || 0 } : null;
+                    el('jsArtworkRow').hidden = !qualityReport || qualityReport.missingArtwork === 0;
                     if (!report || !report.Total) {
                         el('jsQualityStatus').textContent = 'There is nothing of this kind in your libraries yet.';
                         el('jsQualityData').hidden = true;
@@ -1770,6 +1779,7 @@
                     addFact(facts, 'Average score', formatNumber(report.Average, 1) + ' / 100');
                     addFact(facts, 'Complete', plural(report.Complete, 'item', 'items'));
                     addFact(facts, 'Missing something', plural(report.Incomplete, 'item', 'items'));
+                    addFact(facts, 'Missing images', plural(report.MissingArtwork || 0, 'item', 'items'));
                     (report.Items || []).forEach(function (item) {
                         var row = document.createElement('tr');
                         row.appendChild(make('td', qualityItemLabel(item)));
@@ -1793,6 +1803,44 @@
                         none.appendChild(cell);
                         rows.appendChild(none);
                     }
+                }
+
+                function fillMissingArtwork() {
+                    if (fillingArtwork || !qualityReport || !qualityReport.missingArtwork) {
+                        return;
+                    }
+                    var count = qualityReport.missingArtwork;
+                    var kind = qualityReport.kind;
+                    confirmDialog('Fetch missing images?', [
+                        'Jellyfin\'s image providers are asked for the posters, backdrops and logos that ' + plural(count, 'item lacks', 'items lack') + ', at most 200 items each time.',
+                        'Images that are already there and all other metadata stay as they are, and no media file moves.',
+                        'If a library saves artwork into media folders, new images are saved next to the videos. Fetching for a series also looks at its seasons and episodes.'
+                    ], 'Fetch images').then(function (confirmed) {
+                        if (!confirmed) {
+                            return null;
+                        }
+                        fillingArtwork = true;
+                        el('jsArtworkFill').disabled = true;
+                        el('jsArtworkStatus').textContent = 'Asking Jellyfin…';
+                        var params = { approved: true };
+                        if (kind) {
+                            params.kind = kind;
+                        }
+                        return ApiClient.ajax({ type: 'POST', url: apiUrl('Metadata/Artwork/FillMissing', params), dataType: 'json' }).then(function (result) {
+                            var text = 'Asked Jellyfin for images for ' + plural(result.Queued, 'item', 'items') + '. They appear as Jellyfin finishes; check the library again later.';
+                            if (result.Remaining > 0) {
+                                text += ' ' + plural(result.Remaining, 'more item is', 'more items are') + ' left; fetch again to continue.';
+                            }
+                            el('jsArtworkStatus').textContent = text;
+                        }, function (error) {
+                            return readError(error, 'Jellyfin could not be asked for images.').then(function (problem) {
+                                el('jsArtworkStatus').textContent = problem.message;
+                            });
+                        }).then(function () {
+                            fillingArtwork = false;
+                            el('jsArtworkFill').disabled = false;
+                        });
+                    });
                 }
 
                 function showItemRatings(item) {
@@ -2072,6 +2120,7 @@
                     searchItems();
                 });
                 el('jsQualityCheck').addEventListener('click', checkQuality);
+                el('jsArtworkFill').addEventListener('click', fillMissingArtwork);
                 el('jsClearCache').addEventListener('click', clearProviderCache);
                 el('jsHistoryNewer').addEventListener('click', function () { loadHistory(Math.max(0, historyOffset - historyPageSize)); });
                 el('jsHistoryOlder').addEventListener('click', function () { loadHistory(historyOffset + historyPageSize); });

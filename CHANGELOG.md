@@ -6,6 +6,7 @@ All notable changes to Jump Start are documented here. The format follows [Keep 
 
 ### Added
 
+- **Fetch missing images** in the metadata quality check on the Ratings tab. After you confirm, Jellyfin is asked for the posters, backdrops and logos that items lack, at most 200 items each time. Images that are already there and all other metadata stay as they are, and no media file moves.
 - Duplicate warnings when you organize. If two files in a plan are the same movie or episode in the same quality, or the destination folder already has the same video as another file type, both are marked for review and their details on the Organize tab list the other file. Nothing is merged or deleted; you choose which one to move.
 - A metadata quality check on the Ratings tab. **Check the library** scores each movie, series and episode from 0 to 100 and lists the least complete first with what is missing, such as a plot summary, a poster or a TMDB ID. It only reads; refresh an item's metadata to fill the gaps.
 - TheTVDB for series and episodes. Store your TheTVDB API key (and your subscriber PIN, if your key needs one) under Provider credentials, and Jump Start adds TheTVDB's titles, summaries, air dates and runtimes after TMDB; episode titles and air dates prefer TheTVDB. Titles and summaries are used only in your library's language. "Use TheTVDB" is on by default and does nothing without a key; turning it off deletes its stored answers.

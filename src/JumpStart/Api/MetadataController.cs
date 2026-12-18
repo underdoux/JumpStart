@@ -31,6 +31,9 @@ namespace JumpStart.Api;
 [Produces(MediaTypeNames.Application.Json)]
 public class MetadataController : ControllerBase
 {
+    /// <summary>The most items <see cref="FillMissingArtwork"/> queues in one request.</summary>
+    public const int MaxArtworkItems = 200;
+
     /// <summary>The most items <see cref="SearchItems"/> returns.</summary>
     public const int MaxSearchResults = 20;
 
@@ -45,6 +48,7 @@ public class MetadataController : ControllerBase
     private readonly IEnrichmentStore _store;
     private readonly IEnrichmentSettingsSource _settings;
     private readonly ILibraryManager _libraryManager;
+    private readonly IMissingArtworkRefresher _artworkQueue;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="MetadataController"/> class.
@@ -54,12 +58,14 @@ public class MetadataController : ControllerBase
     /// <param name="store">Ratings and provenance store.</param>
     /// <param name="settings">Enrichment settings.</param>
     /// <param name="libraryManager">Jellyfin library.</param>
+    /// <param name="artworkQueue">Queues refreshes that fill missing images.</param>
     public MetadataController(
         IEnumerable<IMetadataSourceAdapter> adapters,
         ProviderHealthMonitor health,
         IEnrichmentStore store,
         IEnrichmentSettingsSource settings,
-        ILibraryManager libraryManager)
+        ILibraryManager libraryManager,
+        IMissingArtworkRefresher artworkQueue)
     {
         ArgumentNullException.ThrowIfNull(adapters);
         _adapters = adapters.ToList();
@@ -67,6 +73,7 @@ public class MetadataController : ControllerBase
         _store = store;
         _settings = settings;
         _libraryManager = libraryManager;
+        _artworkQueue = artworkQueue;
     }
 
     /// <summary>
@@ -166,55 +173,22 @@ public class MetadataController : ControllerBase
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public ActionResult<MetadataQualityResponse> GetMetadataQuality([FromQuery] string? kind, [FromQuery] int? limit)
     {
-        BaseItemKind[] kinds;
-        if (string.IsNullOrWhiteSpace(kind))
+        if (!TryParseKinds(kind, out var kinds))
         {
-            kinds = [BaseItemKind.Movie, BaseItemKind.Series, BaseItemKind.Episode];
-        }
-        else if (Enum.TryParse<MediaKind>(kind.Trim(), ignoreCase: true, out var parsed) && !int.TryParse(kind, out _) && parsed != MediaKind.Season)
-        {
-            kinds = [parsed switch
-            {
-                MediaKind.Movie => BaseItemKind.Movie,
-                MediaKind.Series => BaseItemKind.Series,
-                _ => BaseItemKind.Episode,
-            }];
-        }
-        else
-        {
-            return BadRequest(new ProblemDetails { Title = "Unknown item kind.", Detail = "Use Movie, Series or Episode." });
+            return BadRequest(UnknownKind());
         }
 
         var take = Math.Clamp(limit ?? DefaultQualityItems, 1, MaxQualityItems);
-        var items = _libraryManager.GetItemList(new InternalItemsQuery
-        {
-            IncludeItemTypes = kinds,
-            IsVirtualItem = false,
-            Recursive = true,
-        });
-
-        var scored = new List<(BaseItem Item, MediaKind Kind, MetadataQualityResult Result)>();
-        foreach (var item in items)
-        {
-            if (MetadataQualityReader.KindOf(item) is MediaKind itemKind
-                && MetadataQualityCalculator.Calculate(itemKind, MetadataQualityReader.Read(item)) is { } result)
-            {
-                scored.Add((item, itemKind, result));
-            }
-        }
-
+        var scored = ScoreLibrary(kinds);
         var incomplete = scored.Where(s => s.Result.Score < 100).ToList();
         return new MetadataQualityResponse
         {
             Total = scored.Count,
             Complete = scored.Count - incomplete.Count,
             Incomplete = incomplete.Count,
+            MissingArtwork = incomplete.Count(s => MissesArtwork(s.Result)),
             Average = scored.Count == 0 ? null : Math.Round(scored.Average(s => s.Result.Score), 1, MidpointRounding.AwayFromZero),
-            Items = incomplete
-                .OrderBy(s => s.Result.Score)
-                .ThenBy(s => (s.Item as IHasSeries)?.SeriesName ?? s.Item.Name, StringComparer.OrdinalIgnoreCase)
-                .ThenBy(s => s.Item.ParentIndexNumber)
-                .ThenBy(s => s.Item.IndexNumber)
+            Items = ReportOrder(incomplete)
                 .Take(take)
                 .Select(s => new MetadataQualityItem
                 {
@@ -229,6 +203,47 @@ public class MetadataController : ControllerBase
                     Missing = s.Result.Missing,
                 })
                 .ToArray(),
+        };
+    }
+
+    /// <summary>
+    /// Asks Jellyfin's image providers for the posters, backdrops and logos that items lack.
+    /// Existing images and metadata are not replaced, and no media file moves.
+    /// </summary>
+    /// <param name="kind">Only these items: <c>Movie</c>, <c>Series</c> or <c>Episode</c>. All three when empty.</param>
+    /// <param name="approved">Must be <see langword="true"/>: the administrator confirmed on the dashboard.</param>
+    /// <returns>How many items were queued and how many still lack images; 400 for an unknown kind; 409 without approval.</returns>
+    [HttpPost("Metadata/Artwork/FillMissing")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public ActionResult<ArtworkRefreshResponse> FillMissingArtwork([FromQuery] string? kind, [FromQuery] bool approved)
+    {
+        if (!TryParseKinds(kind, out var kinds))
+        {
+            return BadRequest(UnknownKind());
+        }
+
+        if (!approved)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Fetching images needs confirmation.",
+                Detail = "Confirm before Jump Start asks Jellyfin for missing images.",
+            });
+        }
+
+        var missing = ReportOrder(ScoreLibrary(kinds).Where(s => MissesArtwork(s.Result))).ToList();
+        var queued = missing.Take(MaxArtworkItems).ToList();
+        foreach (var entry in queued)
+        {
+            _artworkQueue.QueueMissingImages(entry.Item.Id);
+        }
+
+        return new ArtworkRefreshResponse
+        {
+            Queued = queued.Count,
+            Remaining = missing.Count - queued.Count,
         };
     }
 
@@ -259,5 +274,64 @@ public class MetadataController : ControllerBase
             Provenance = stored.Provenance,
             UpdatedAt = stored.UpdatedAt,
         };
+    }
+
+    private static bool TryParseKinds(string? kind, out BaseItemKind[] kinds)
+    {
+        if (string.IsNullOrWhiteSpace(kind))
+        {
+            kinds = [BaseItemKind.Movie, BaseItemKind.Series, BaseItemKind.Episode];
+            return true;
+        }
+
+        if (Enum.TryParse<MediaKind>(kind.Trim(), ignoreCase: true, out var parsed) && !int.TryParse(kind, out _) && parsed != MediaKind.Season)
+        {
+            kinds = [parsed switch
+            {
+                MediaKind.Movie => BaseItemKind.Movie,
+                MediaKind.Series => BaseItemKind.Series,
+                _ => BaseItemKind.Episode,
+            }];
+            return true;
+        }
+
+        kinds = [];
+        return false;
+    }
+
+    private static ProblemDetails UnknownKind()
+        => new() { Title = "Unknown item kind.", Detail = "Use Movie, Series or Episode." };
+
+    private static bool MissesArtwork(MetadataQualityResult result)
+        => result.Missing.Any(check => check is QualityCheck.PrimaryImage or QualityCheck.Backdrop or QualityCheck.Logo);
+
+    private static IOrderedEnumerable<(BaseItem Item, MediaKind Kind, MetadataQualityResult Result)> ReportOrder(
+        IEnumerable<(BaseItem Item, MediaKind Kind, MetadataQualityResult Result)> scored)
+        => scored
+            .OrderBy(s => s.Result.Score)
+            .ThenBy(s => (s.Item as IHasSeries)?.SeriesName ?? s.Item.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(s => s.Item.ParentIndexNumber)
+            .ThenBy(s => s.Item.IndexNumber);
+
+    private List<(BaseItem Item, MediaKind Kind, MetadataQualityResult Result)> ScoreLibrary(BaseItemKind[] kinds)
+    {
+        var items = _libraryManager.GetItemList(new InternalItemsQuery
+        {
+            IncludeItemTypes = kinds,
+            IsVirtualItem = false,
+            Recursive = true,
+        });
+
+        var scored = new List<(BaseItem Item, MediaKind Kind, MetadataQualityResult Result)>();
+        foreach (var item in items)
+        {
+            if (MetadataQualityReader.KindOf(item) is MediaKind itemKind
+                && MetadataQualityCalculator.Calculate(itemKind, MetadataQualityReader.Read(item)) is { } result)
+            {
+                scored.Add((item, itemKind, result));
+            }
+        }
+
+        return scored;
     }
 }
