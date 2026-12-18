@@ -225,6 +225,18 @@ movie.idx + movie.sub →  Movie (2024).idx + Movie (2024).sub
 - An existing sidecar at the destination is a collision handled like any other: no overwrite.
 - Sidecars move in the **same journaled operation** as their video. If a sidecar step fails, the operation rolls back to a consistent state (see safety doc).
 
+### Choosing a match by hand (PRD I-4)
+
+When a movie or an episode is below the confidence threshold, has no match, or has the wrong one, a person can choose the match on the Organize tab (**Choose match** in the item's details).
+
+- The search uses TMDB: movies for a movie, series for an episode or special. Without a typed title it uses the title and year read from the file name.
+- Choosing a TMDB ID plans that one item again as if the file name carried `[tmdbid-…]`: the ID replaces any ID in the file name, and for an episode it is the series' ID. The match counts as verified (confidence 100), so the item is Ready unless something else stops it, such as a collision.
+- The ID is first looked up on TMDB. An ID TMDB does not know is refused, so the planner never falls back to a title search behind the person's back.
+- The other items of the plan keep their destinations, so a chosen match that targets one of them is a plan conflict. A new duplicate is marked on both items; a duplicate warning the old match caused stays, which can only ask for more review.
+- The plan keeps its ID; the item still moves only after approval, and the executor checks everything again.
+- Refused: a file of unknown kind or an extra (it needs a clearer name), a TMDB ID that is not a positive number, an item that is no longer where the plan found it, and organizer folders that changed since the plan was made.
+- Code: `OrganizationPlanner.SearchMatchesAsync` and `PlanWithChosenMatchAsync`; tests in `ManualMatchTests` and `OrganizationControllerTests`.
+
 ---
 
 ## 6. Worked examples

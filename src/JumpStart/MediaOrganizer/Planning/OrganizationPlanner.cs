@@ -61,6 +61,88 @@ public class OrganizationPlanner
         return PlanConfiguredAsync(rootKind, only, cancellationToken);
     }
 
+    /// <summary>
+    /// Lists TMDB matches a person can choose for one item of a plan: movies for a movie, series for an episode.
+    /// Reads only; never touches files.
+    /// </summary>
+    /// <param name="plan">The plan the item belongs to.</param>
+    /// <param name="sourcePath">The item's source path, exactly as in the plan.</param>
+    /// <param name="title">The title to search for; empty uses the title read from the file name.</param>
+    /// <param name="year">The year to search for; empty uses the year from the file name when no title is given.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>Scored candidates, best first.</returns>
+    /// <exception cref="KeyNotFoundException">The plan has no item with that path.</exception>
+    /// <exception cref="InvalidOperationException">The item is not a movie or an episode.</exception>
+    public virtual async Task<IReadOnlyList<ScoredCandidate>> SearchMatchesAsync(OrganizationPlan plan, string sourcePath, string? title, int? year, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        var item = FindItem(plan, sourcePath);
+        var kind = MatchKind(item);
+        var typed = string.IsNullOrWhiteSpace(title) ? null : title.Trim();
+        var parsed = typed is null ? _parser.Parse(item.SourcePath, plan.RootPath, plan.RootKind) : null;
+        var query = new MediaQuery
+        {
+            Kind = kind,
+            Title = typed ?? parsed?.Title,
+            Year = year ?? parsed?.Year,
+            Language = "en",
+        };
+        if (string.IsNullOrWhiteSpace(query.Title))
+        {
+            return [];
+        }
+
+        return await _enricher.SearchAsync(query, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Plans one item again with the TMDB match a person chose, and returns the plan with that item replaced. The plan
+    /// keeps its ID, so the item can then be approved as usual. Never touches files.
+    /// </summary>
+    /// <param name="plan">The plan the item belongs to.</param>
+    /// <param name="sourcePath">The item's source path, exactly as in the plan.</param>
+    /// <param name="tmdbId">The chosen TMDB ID: the movie's, or the series' for an episode.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The updated plan.</returns>
+    /// <exception cref="KeyNotFoundException">The plan has no item with that path.</exception>
+    /// <exception cref="ArgumentException">The TMDB ID is not a positive number.</exception>
+    /// <exception cref="InvalidOperationException">The item cannot be matched, TMDB does not know the ID, or the settings changed.</exception>
+    public virtual async Task<OrganizationPlan> PlanWithChosenMatchAsync(OrganizationPlan plan, string sourcePath, string tmdbId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        var item = FindItem(plan, sourcePath);
+        var kind = MatchKind(item);
+        var id = new ExternalIds { Tmdb = tmdbId }.Tmdb ?? throw new ArgumentException("A TMDB ID is a positive number.", nameof(tmdbId));
+        var what = kind == MediaKind.Movie ? "movie" : "series";
+
+        // TMDB must know the ID; otherwise the planner would quietly fall back to a title search.
+        var found = await _enricher.SearchAsync(new MediaQuery { Kind = kind, Ids = new ExternalIds { Tmdb = id }, Language = "en" }, cancellationToken).ConfigureAwait(false);
+        if (!found.Any(c => string.Equals(c.Candidate.ProviderItemId, id, StringComparison.Ordinal)))
+        {
+            throw new InvalidOperationException($"TMDB has no {what} with ID {id}.");
+        }
+
+        var reserved = new Dictionary<string, string>(PathValidator.Comparer);
+        foreach (var other in plan.Items)
+        {
+            if (other.DestinationPath is not null && !string.Equals(other.SourcePath, item.SourcePath, StringComparison.Ordinal))
+            {
+                reserved.TryAdd(other.DestinationPath, other.SourcePath);
+            }
+        }
+
+        var only = new HashSet<string>(PathValidator.Comparer) { item.SourcePath };
+        var chosen = new Dictionary<string, string>(PathValidator.Comparer) { [item.SourcePath] = id };
+        var replanned = await PlanConfiguredAsync(plan.RootKind, only, cancellationToken, plan.RootPath, chosen, reserved).ConfigureAwait(false);
+        var replacement = replanned.Items.FirstOrDefault(i => string.Equals(i.SourcePath, item.SourcePath, StringComparison.Ordinal))
+            ?? throw new InvalidOperationException("The file is no longer where this preview found it. Make a new preview.");
+        replacement = replacement with
+        {
+            Reasons = replacement.Reasons.Prepend($"You chose this match: TMDB {what} {id}.").ToList(),
+        };
+        return plan with { Items = ReplaceItem(plan.Items, replacement) };
+    }
+
     /// <summary>Scans and plans a root. This method never creates, renames, moves, or deletes files.</summary>
     /// <param name="root">The root to scan.</param>
     /// <param name="rootKind">The root's configured kind.</param>
@@ -70,6 +152,8 @@ public class OrganizationPlanner
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <param name="libraryRoots">Movies, TV and anime roots; inbox items are planned into them.</param>
     /// <param name="onlyPaths">When set, only these videos are planned; the rest of the scan is left out.</param>
+    /// <param name="chosenTmdbIds">TMDB IDs a person chose by video path: the movie's, or the series' for an episode.</param>
+    /// <param name="reservedDestinations">Destinations other items of the same plan already take, by destination path.</param>
     /// <returns>The read-only plan.</returns>
     internal async Task<OrganizationPlan> PlanAsync(
         string root,
@@ -79,7 +163,9 @@ public class OrganizationPlanner
         NamingTemplateSet templates,
         CancellationToken cancellationToken,
         IReadOnlyDictionary<OrganizerRootKind, string>? libraryRoots = null,
-        IReadOnlySet<string>? onlyPaths = null)
+        IReadOnlySet<string>? onlyPaths = null,
+        IReadOnlyDictionary<string, string>? chosenTmdbIds = null,
+        IReadOnlyDictionary<string, string>? reservedDestinations = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
         ArgumentNullException.ThrowIfNull(templates);
@@ -106,7 +192,9 @@ public class OrganizationPlanner
 
         var scan = _scanner.Scan(canonicalRoot, maxFiles, cancellationToken);
         var planned = new List<PlanItem>(scan.Videos.Count);
-        var destinations = new Dictionary<string, string>(PathValidator.Comparer);
+        var destinations = reservedDestinations is null
+            ? new Dictionary<string, string>(PathValidator.Comparer)
+            : new Dictionary<string, string>(reservedDestinations, PathValidator.Comparer);
         var outage = new ProviderOutage();
         foreach (var video in scan.Videos)
         {
@@ -116,7 +204,8 @@ public class OrganizationPlanner
                 continue;
             }
 
-            planned.Add(await PlanVideoAsync(video, canonicalRoot, rootKind, minimumConfidence, templates, destinations, libraryRoots, outage, cancellationToken).ConfigureAwait(false));
+            var chosenTmdbId = chosenTmdbIds is not null && chosenTmdbIds.TryGetValue(video.File.Path, out var chosen) ? chosen : null;
+            planned.Add(await PlanVideoAsync(video, canonicalRoot, rootKind, minimumConfidence, templates, destinations, libraryRoots, outage, chosenTmdbId, cancellationToken).ConfigureAwait(false));
         }
 
         return new OrganizationPlan
@@ -244,26 +333,68 @@ public class OrganizationPlanner
         }
 
         return items
+            .Select(item => item.DuplicateKey is not null && groups.TryGetValue(item.DuplicateKey, out var paths) ? MarkDuplicate(item, paths) : item)
+            .ToList();
+    }
+
+    private static PlanItem MarkDuplicate(PlanItem item, IReadOnlyList<string> paths)
+    {
+        var what = item.Class is MediaClass.Episode or MediaClass.Special ? "episode" : "movie";
+        var reasons = item.Reasons
+            .Append("Another file in this plan looks like the same " + what + " in the same version. Both files are kept; choose which one to move.")
+            .ToList();
+        return item with
+        {
+            DuplicateCandidates = item.DuplicateCandidates
+                .Concat(paths.Where(p => !string.Equals(p, item.SourcePath, PathValidator.Comparison)))
+                .Distinct(PathValidator.Comparer)
+                .ToList(),
+            Reasons = reasons,
+            Status = item.Status == PlanItemStatus.Ready ? PlanItemStatus.RequiresReview : item.Status,
+        };
+    }
+
+    private static PlanItem FindItem(OrganizationPlan plan, string sourcePath)
+        => plan.Items.FirstOrDefault(i => string.Equals(i.SourcePath, sourcePath, StringComparison.Ordinal))
+            ?? throw new KeyNotFoundException("The plan has no item for that file.");
+
+    private static MediaKind MatchKind(PlanItem item) => item.Class switch
+    {
+        MediaClass.Movie or MediaClass.MultiPartMovie => MediaKind.Movie,
+        MediaClass.Episode or MediaClass.Special => MediaKind.Series,
+        _ => throw new InvalidOperationException("Only a movie or an episode can be matched by hand. Jump Start could not tell what this file is, so give it a clearer name first."),
+    };
+
+    /// <summary>
+    /// Puts a re-planned item in place of the old one. Other items are only marked when the new item duplicates them;
+    /// a warning that the old item caused stays, which can only ask for more review.
+    /// </summary>
+    private static List<PlanItem> ReplaceItem(IReadOnlyList<PlanItem> items, PlanItem replacement)
+    {
+        var list = items.Select(i => string.Equals(i.SourcePath, replacement.SourcePath, StringComparison.Ordinal) ? replacement : i).ToList();
+        if (replacement.DuplicateKey is null)
+        {
+            return list;
+        }
+
+        var same = list.Where(i => string.Equals(i.DuplicateKey, replacement.DuplicateKey, StringComparison.Ordinal)).Select(i => i.SourcePath).ToList();
+        if (same.Count < 2)
+        {
+            return list;
+        }
+
+        return list
             .Select(item =>
             {
-                if (item.DuplicateKey is null || !groups.TryGetValue(item.DuplicateKey, out var paths))
+                if (!same.Contains(item.SourcePath, StringComparer.Ordinal))
                 {
                     return item;
                 }
 
-                var what = item.Class is MediaClass.Episode or MediaClass.Special ? "episode" : "movie";
-                var reasons = item.Reasons
-                    .Append("Another file in this plan looks like the same " + what + " in the same version. Both files are kept; choose which one to move.")
-                    .ToList();
-                return item with
-                {
-                    DuplicateCandidates = item.DuplicateCandidates
-                        .Concat(paths.Where(p => !string.Equals(p, item.SourcePath, PathValidator.Comparison)))
-                        .Distinct(PathValidator.Comparer)
-                        .ToList(),
-                    Reasons = reasons,
-                    Status = item.Status == PlanItemStatus.Ready ? PlanItemStatus.RequiresReview : item.Status,
-                };
+                var isReplacement = string.Equals(item.SourcePath, replacement.SourcePath, StringComparison.Ordinal);
+                return isReplacement || !item.DuplicateCandidates.Contains(replacement.SourcePath, PathValidator.Comparer)
+                    ? MarkDuplicate(item, isReplacement ? same : [replacement.SourcePath])
+                    : item;
             })
             .ToList();
     }
@@ -273,7 +404,13 @@ public class OrganizationPlanner
     private static string? Render(NamingTemplate template, TemplateValues values, bool fileStem)
         => FilenameSanitizer.SanitizeComponent(ComponentRenderer.Render(template, values, fileStem), isFileStem: fileStem);
 
-    private Task<OrganizationPlan> PlanConfiguredAsync(OrganizerRootKind rootKind, IReadOnlySet<string>? onlyPaths, CancellationToken cancellationToken)
+    private Task<OrganizationPlan> PlanConfiguredAsync(
+        OrganizerRootKind rootKind,
+        IReadOnlySet<string>? onlyPaths,
+        CancellationToken cancellationToken,
+        string? expectedRoot = null,
+        IReadOnlyDictionary<string, string>? chosenTmdbIds = null,
+        IReadOnlyDictionary<string, string>? reservedDestinations = null)
     {
         var configuration = _configuration.Current;
         if (!configuration.EnableManualOrganization)
@@ -294,13 +431,18 @@ public class OrganizationPlanner
             throw new InvalidOperationException("The selected organizer root has not been configured.");
         }
 
+        if (expectedRoot is not null && !string.Equals(PathValidator.Canonicalize(root), expectedRoot, PathValidator.Comparison))
+        {
+            throw new InvalidOperationException("The organizer folders changed after this preview was made. Make a new preview.");
+        }
+
         var libraryRoots = new Dictionary<OrganizerRootKind, string>
         {
             [OrganizerRootKind.Movies] = configuration.MoviesRootPath,
             [OrganizerRootKind.Tv] = configuration.TvRootPath,
             [OrganizerRootKind.Anime] = configuration.AnimeRootPath,
         };
-        return PlanAsync(root, rootKind, configuration.MaxScanFiles, configuration.MinimumConfidence, configuration.GetNamingTemplateSet(), cancellationToken, libraryRoots, onlyPaths);
+        return PlanAsync(root, rootKind, configuration.MaxScanFiles, configuration.MinimumConfidence, configuration.GetNamingTemplateSet(), cancellationToken, libraryRoots, onlyPaths, chosenTmdbIds, reservedDestinations);
     }
 
     private async Task<PlanItem> PlanVideoAsync(
@@ -312,6 +454,7 @@ public class OrganizationPlanner
         Dictionary<string, string> plannedDestinations,
         IReadOnlyDictionary<OrganizerRootKind, string>? libraryRoots,
         ProviderOutage outage,
+        string? chosenTmdbId,
         CancellationToken cancellationToken)
     {
         var parsed = _parser.Parse(video.File.Path, root, rootKind, video.StackName, video.Part);
@@ -345,6 +488,13 @@ public class OrganizationPlanner
             // One part of a split movie plays shorter than the movie, so its length says nothing.
             CompareRuntime = kind == MediaKind.Movie && parsed.Part is null,
         };
+        if (chosenTmdbId is not null)
+        {
+            // A person chose the match, so it replaces any ID in the file name, as an ID tag would.
+            var chosen = new ExternalIds { Tmdb = chosenTmdbId };
+            query = kind == MediaKind.Episode ? query with { Ids = chosen, SeriesIds = chosen } : query with { Ids = chosen };
+        }
+
         if (outage.Reason is not null)
         {
             // An earlier item found the identity provider unreachable: do not spend more requests on this plan.
