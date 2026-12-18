@@ -29,9 +29,11 @@ Files in the inbox are planned into a library root, never to another place in th
 |---|---|
 | Episode or special | TV root |
 | Movie | Movies root |
+| Anime episode or film, when an Anime root is set | Anime root |
 
 - The item is blocked, without any provider request, when the target root is not configured or does not exist, or when it overlaps the inbox (either folder inside the other). With an overlap, organized files would be scanned again as new arrivals.
-- The Anime root is not a target yet; anime in the inbox follows the table above.
+- A file counts as anime when TMDB lists the film, or the episode's series, under the Animation genre and its original language is Japanese. Chinese and Korean animation stays in the TV or Movies root. Without an Anime root, anime follows the first two rows. With an Anime root that does not exist or that overlaps the inbox, the anime item is blocked and its reason says so; nothing falls back silently to another root.
+- For an episode whose series is known by an ID tag in its name, the series is looked up once more only when an Anime root is set, to read its genre and language.
 - An inbox mixes movies and episodes, so a file counts as an episode only with an explicit marker (`S01E02`, `1x02`), a date, or a season folder. A bare number is not enough: `The.Matrix.1999` is a movie, and an absolute anime number such as `Show - 153` is not recognized as an episode here.
 
 An episode named by date (`Show.2021.01.04`) has no season or episode number in its name. The series candidates are checked for an episode on that day, and the planner takes the season and episode number from the one episode TMDB lists as first aired that day. TMDB is asked for the last season that started on or before the day and the season before it; specials are not searched. When no episode, or more than one, aired that day, the file goes to review.

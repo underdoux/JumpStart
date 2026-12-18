@@ -84,6 +84,8 @@ internal static class FieldMerger
             Kind = kind,
             Ids = records.Aggregate(identity.Ids, (ids, r) => ids.Merge(r.Ids)),
             Language = identity.Language,
+            OriginalLanguage = identity.OriginalLanguage,
+            IsAnimation = identity.IsAnimation,
             Title = Pick(MetadataFieldKey.Title, r => r.Title, HasText, Text, languageSensitive: true),
             OriginalTitle = Pick(MetadataFieldKey.OriginalTitle, r => r.OriginalTitle, HasText, Text),
             Overview = Pick(MetadataFieldKey.Overview, r => r.Overview, HasText, Text, languageSensitive: true),

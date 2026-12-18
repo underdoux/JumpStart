@@ -36,6 +36,7 @@ public sealed class TmdbAdapterTests : IDisposable
         Assert.Equal(["Australia", "United States of America"], record.ProductionLocations);
         Assert.Equal(["artificial intelligence (a.i.)", "dystopia"], record.Tags);
         Assert.Equal(["Matrix"], record.AlternativeTitles);
+        Assert.False(record.IsAnimation);
         Assert.Equal(new Uri("https://www.warnerbros.com/movies/matrix"), record.HomePage);
 
         var rating = Assert.Single(record.Ratings);
@@ -251,6 +252,22 @@ public sealed class TmdbAdapterTests : IDisposable
         Assert.Equal(2, record.People.Count(p => p.Role == PersonRole.Creator));
         Assert.Equal(["war"], record.Tags);
         Assert.Equal(["A Guerra dos Tronos"], record.AlternativeTitles);
+        Assert.False(record.IsAnimation);
+    }
+
+    [Fact]
+    public async Task AnimationGenre_MarksTheRecordAsAnimation()
+    {
+        var movie = Fixtures.Read("providers", "tmdb", "movie-603.json").Replace("\"genres\": [", "\"genres\": [ { \"id\": 16, \"name\": \"Animation\" },", StringComparison.Ordinal);
+        var series = Fixtures.Read("providers", "tmdb", "tv-1399.json").Replace("\"genres\": [", "\"genres\": [ { \"id\": 16, \"name\": \"Animation\" },", StringComparison.Ordinal);
+        _host.Handler.On("/3/movie/603?", HttpStatusCode.OK, movie);
+        _host.Handler.On("/3/tv/1399?", HttpStatusCode.OK, series);
+
+        var movieRecord = await _host.Tmdb.GetDetailsAsync("603", Movie(), CancellationToken.None);
+        var seriesRecord = await _host.Tmdb.GetDetailsAsync("1399", new MediaQuery { Kind = MediaKind.Series }, CancellationToken.None);
+
+        Assert.True(movieRecord!.IsAnimation);
+        Assert.True(seriesRecord!.IsAnimation);
     }
 
     [Fact]

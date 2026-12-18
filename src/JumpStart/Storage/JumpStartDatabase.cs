@@ -144,6 +144,31 @@ public sealed partial class JumpStartDatabase : IJumpStartDatabase, IDisposable
     /// <inheritdoc />
     public void Dispose() => _initializeLock.Dispose();
 
+    /// <summary>
+    /// Builds the connection string Jump Start uses for a database file.
+    /// </summary>
+    /// <param name="databasePath">The database file.</param>
+    /// <param name="pooling">Whether connections are pooled.</param>
+    /// <returns>The connection string; pooled connections share one pool per string.</returns>
+    internal static string ConnectionString(string databasePath, bool pooling)
+        => new SqliteConnectionStringBuilder
+        {
+            DataSource = Path.GetFullPath(databasePath),
+            Mode = SqliteOpenMode.ReadWriteCreate,
+            Pooling = pooling,
+        }.ToString();
+
+    /// <summary>
+    /// Closes the pooled connections of one database file, so its files can be moved or deleted.
+    /// Other databases in the process, Jellyfin's own included, keep their pools.
+    /// </summary>
+    /// <param name="databasePath">The database file.</param>
+    internal static void ClearPool(string databasePath)
+    {
+        using var connection = new SqliteConnection(ConnectionString(databasePath, pooling: true));
+        SqliteConnection.ClearPool(connection);
+    }
+
     private static void ValidateMigrations(IReadOnlyList<SchemaMigration> migrations)
     {
         for (var i = 0; i < migrations.Count; i++)
@@ -209,15 +234,7 @@ public sealed partial class JumpStartDatabase : IJumpStartDatabase, IDisposable
     private static partial void LogMigrationApplied(ILogger logger, int version, string name);
 
     private SqliteConnection CreateConnection(bool pooling)
-    {
-        var builder = new SqliteConnectionStringBuilder
-        {
-            DataSource = _databasePath,
-            Mode = SqliteOpenMode.ReadWriteCreate,
-            Pooling = pooling,
-        };
-        return new SqliteConnection(builder.ToString());
-    }
+        => new(ConnectionString(_databasePath, pooling));
 
     private async Task<bool> PassesIntegrityCheckAsync(CancellationToken cancellationToken)
     {
@@ -245,7 +262,7 @@ public sealed partial class JumpStartDatabase : IJumpStartDatabase, IDisposable
 
     private void QuarantineCorruptDatabase()
     {
-        SqliteConnection.ClearAllPools();
+        ClearPool(_databasePath);
         var suffix = ".corrupt-" + _timeProvider.GetUtcNow().ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture);
         foreach (var path in new[] { _databasePath, _databasePath + "-wal", _databasePath + "-shm" })
         {

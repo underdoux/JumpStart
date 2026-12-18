@@ -159,6 +159,26 @@ public sealed class JumpStartDatabaseTests : IDisposable
         Assert.Equal("wal", await ScalarAsync(connection, "PRAGMA journal_mode;"));
     }
 
+    [Fact]
+    public async Task ClearPool_LeavesConnectionsToOtherDatabasesWorking()
+    {
+        Directory.CreateDirectory(_temp.Combine("data"));
+        var mine = _temp.Combine("data", "mine.db");
+        var other = _temp.Combine("data", "other.db");
+        await using var otherConnection = new SqliteConnection(JumpStartDatabase.ConnectionString(other, pooling: true));
+        await otherConnection.OpenAsync(TestContext.Current.CancellationToken);
+        await using (var mineConnection = new SqliteConnection(JumpStartDatabase.ConnectionString(mine, pooling: true)))
+        {
+            await mineConnection.OpenAsync(TestContext.Current.CancellationToken);
+        }
+
+        JumpStartDatabase.ClearPool(mine);
+        File.Delete(mine);
+
+        Assert.Equal(1L, await ScalarAsync(otherConnection, "SELECT 1;"));
+        Assert.False(File.Exists(mine));
+    }
+
     private static async Task<object?> ScalarAsync(SqliteConnection connection, string sql)
     {
         await using var command = connection.CreateCommand();

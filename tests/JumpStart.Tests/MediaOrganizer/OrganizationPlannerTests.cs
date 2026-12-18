@@ -422,6 +422,133 @@ public sealed class OrganizationPlannerTests
     }
 
     [Fact]
+    public async Task InboxAnimeMovieIsPlannedIntoTheAnimeRoot()
+    {
+        using var temp = new TempDirectory();
+        var inbox = Directory.CreateDirectory(temp.Combine("inbox")).FullName;
+        var movies = Directory.CreateDirectory(temp.Combine("movies")).FullName;
+        var anime = Directory.CreateDirectory(temp.Combine("anime")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(inbox, "Spirited.Away.2001.1080p.mkv"), "video", TestContext.Current.CancellationToken);
+        var record = Record("Spirited Away", 2001, "129") with { IsAnimation = true, OriginalLanguage = "ja" };
+        var planner = new OrganizationPlanner(new FixedEnricher(record, 100), new FakeConfigurationAccessor());
+
+        var plan = await planner.PlanAsync(inbox, OrganizerRootKind.Inbox, 100, 95, NamingTemplateSet.Default, TestContext.Current.CancellationToken, LibraryRoots(movies: movies, anime: anime));
+
+        var item = Assert.Single(plan.Items);
+        Assert.Equal(PlanItemStatus.Ready, item.Status);
+        Assert.Equal(OrganizerRootKind.Anime, item.DestinationRootKind);
+        Assert.True(item.IsAnime);
+        Assert.Equal(Path.Combine(anime, "Spirited Away (2001)", "Spirited Away (2001) - 1080p.mkv"), item.DestinationPath);
+        Assert.All(item.Steps, s => Assert.StartsWith(anime + Path.DirectorySeparatorChar, s.DestinationPath, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task InboxAnimeEpisodeIsPlannedIntoTheAnimeRoot()
+    {
+        using var temp = new TempDirectory();
+        var inbox = Directory.CreateDirectory(temp.Combine("inbox")).FullName;
+        var tv = Directory.CreateDirectory(temp.Combine("tv")).FullName;
+        var anime = Directory.CreateDirectory(temp.Combine("anime")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(inbox, "Frieren.S01E02.mkv"), "video", TestContext.Current.CancellationToken);
+        var record = Record("Frieren", 2023, "209867") with { Kind = MediaKind.Episode, IsAnimation = true, OriginalLanguage = "ja" };
+        var planner = new OrganizationPlanner(new FixedEnricher(record, 100), new FakeConfigurationAccessor());
+
+        var plan = await planner.PlanAsync(inbox, OrganizerRootKind.Inbox, 100, 95, NamingTemplateSet.Default, TestContext.Current.CancellationToken, LibraryRoots(tv: tv, anime: anime));
+
+        var item = Assert.Single(plan.Items);
+        Assert.Equal(PlanItemStatus.Ready, item.Status);
+        Assert.Equal(OrganizerRootKind.Anime, item.DestinationRootKind);
+        Assert.StartsWith(anime + Path.DirectorySeparatorChar, item.DestinationPath, StringComparison.Ordinal);
+        Assert.Contains(Path.DirectorySeparatorChar + "Season 01" + Path.DirectorySeparatorChar, item.DestinationPath, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task InboxEpisodeNamedByIdLooksUpItsSeriesOnlyWhenAnAnimeRootIsSet()
+    {
+        using var temp = new TempDirectory();
+        var inbox = Directory.CreateDirectory(temp.Combine("inbox")).FullName;
+        var tv = Directory.CreateDirectory(temp.Combine("tv")).FullName;
+        var anime = Directory.CreateDirectory(temp.Combine("anime")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(inbox, "Frieren [tmdbid-209867] S01E02.mkv"), "video", TestContext.Current.CancellationToken);
+        var record = Record("Frieren", 2023, "209867") with { Kind = MediaKind.Episode, IsAnimation = true, OriginalLanguage = "ja" };
+        var withAnime = new FixedEnricher(record, 100);
+        var withoutAnime = new FixedEnricher(record, 100);
+
+        var animePlan = await new OrganizationPlanner(withAnime, new FakeConfigurationAccessor())
+            .PlanAsync(inbox, OrganizerRootKind.Inbox, 100, 95, NamingTemplateSet.Default, TestContext.Current.CancellationToken, LibraryRoots(tv: tv, anime: anime));
+        var tvPlan = await new OrganizationPlanner(withoutAnime, new FakeConfigurationAccessor())
+            .PlanAsync(inbox, OrganizerRootKind.Inbox, 100, 95, NamingTemplateSet.Default, TestContext.Current.CancellationToken, LibraryRoots(tv: tv));
+
+        Assert.Equal(OrganizerRootKind.Anime, Assert.Single(animePlan.Items).DestinationRootKind);
+        Assert.Contains(withAnime.Queries, q => q.Kind == MediaKind.Series && q.Ids.Tmdb == "209867");
+        Assert.Equal(OrganizerRootKind.Tv, Assert.Single(tvPlan.Items).DestinationRootKind);
+        Assert.DoesNotContain(withoutAnime.Queries, q => q.Kind == MediaKind.Series);
+    }
+
+    [Theory]
+    [InlineData(true, "en")]
+    [InlineData(false, "ja")]
+    public async Task InboxMovieThatIsNotJapaneseAnimationStaysInTheMoviesRoot(bool isAnimation, string language)
+    {
+        using var temp = new TempDirectory();
+        var inbox = Directory.CreateDirectory(temp.Combine("inbox")).FullName;
+        var movies = Directory.CreateDirectory(temp.Combine("movies")).FullName;
+        var anime = Directory.CreateDirectory(temp.Combine("anime")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(inbox, "Some.Film.2010.mkv"), "video", TestContext.Current.CancellationToken);
+        var record = Record("Some Film", 2010, "1") with { IsAnimation = isAnimation, OriginalLanguage = language };
+        var planner = new OrganizationPlanner(new FixedEnricher(record, 100), new FakeConfigurationAccessor());
+
+        var plan = await planner.PlanAsync(inbox, OrganizerRootKind.Inbox, 100, 95, NamingTemplateSet.Default, TestContext.Current.CancellationToken, LibraryRoots(movies: movies, anime: anime));
+
+        var item = Assert.Single(plan.Items);
+        Assert.Equal(OrganizerRootKind.Movies, item.DestinationRootKind);
+        Assert.False(item.IsAnime);
+    }
+
+    [Fact]
+    public async Task InboxAnimeGoesToTheMoviesRootWhenNoAnimeRootIsSet()
+    {
+        using var temp = new TempDirectory();
+        var inbox = Directory.CreateDirectory(temp.Combine("inbox")).FullName;
+        var movies = Directory.CreateDirectory(temp.Combine("movies")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(inbox, "Spirited.Away.2001.mkv"), "video", TestContext.Current.CancellationToken);
+        var record = Record("Spirited Away", 2001, "129") with { IsAnimation = true, OriginalLanguage = "ja" };
+        var planner = new OrganizationPlanner(new FixedEnricher(record, 100), new FakeConfigurationAccessor());
+
+        var plan = await planner.PlanAsync(inbox, OrganizerRootKind.Inbox, 100, 95, NamingTemplateSet.Default, TestContext.Current.CancellationToken, LibraryRoots(movies: movies));
+
+        var item = Assert.Single(plan.Items);
+        Assert.Equal(PlanItemStatus.Ready, item.Status);
+        Assert.Equal(OrganizerRootKind.Movies, item.DestinationRootKind);
+    }
+
+    [Fact]
+    public async Task InboxAnimeIsBlockedWhenTheAnimeRootIsMissingOrOverlaps()
+    {
+        using var temp = new TempDirectory();
+        var inbox = Directory.CreateDirectory(temp.Combine("inbox")).FullName;
+        var movies = Directory.CreateDirectory(temp.Combine("movies")).FullName;
+        var source = Path.Combine(inbox, "Spirited.Away.2001.mkv");
+        await File.WriteAllTextAsync(source, "video", TestContext.Current.CancellationToken);
+        var record = Record("Spirited Away", 2001, "129") with { IsAnimation = true, OriginalLanguage = "ja" };
+        var planner = new OrganizationPlanner(new FixedEnricher(record, 100), new FakeConfigurationAccessor());
+
+        var missing = await planner.PlanAsync(inbox, OrganizerRootKind.Inbox, 100, 95, NamingTemplateSet.Default, TestContext.Current.CancellationToken, LibraryRoots(movies: movies, anime: temp.Combine("anime-missing")));
+        var overlapping = await planner.PlanAsync(inbox, OrganizerRootKind.Inbox, 100, 95, NamingTemplateSet.Default, TestContext.Current.CancellationToken, LibraryRoots(movies: movies, anime: temp.Path));
+
+        foreach (var item in new[] { Assert.Single(missing.Items), Assert.Single(overlapping.Items) })
+        {
+            Assert.Equal(PlanItemStatus.Blocked, item.Status);
+            Assert.StartsWith("This is anime, and ", item.Reasons[0], StringComparison.Ordinal);
+            Assert.Null(item.DestinationPath);
+            Assert.Empty(item.Steps);
+        }
+
+        Assert.Contains("overlap", Assert.Single(overlapping.Items).Reasons[0], StringComparison.Ordinal);
+        Assert.True(File.Exists(source));
+    }
+
+    [Fact]
     public async Task SameMovieInTheSameQualityTwice_IsADuplicateCandidate_AndNothingIsReady()
     {
         using var temp = new TempDirectory();
@@ -536,8 +663,8 @@ public sealed class OrganizationPlannerTests
         Assert.True(File.Exists(source));
     }
 
-    private static Dictionary<OrganizerRootKind, string> LibraryRoots(string movies = "", string tv = "")
-        => new() { [OrganizerRootKind.Movies] = movies, [OrganizerRootKind.Tv] = tv };
+    private static Dictionary<OrganizerRootKind, string> LibraryRoots(string movies = "", string tv = "", string anime = "")
+        => new() { [OrganizerRootKind.Movies] = movies, [OrganizerRootKind.Tv] = tv, [OrganizerRootKind.Anime] = anime };
 
     private static ProviderRecord Record(string title, int year, string tmdbId)
         => new()
