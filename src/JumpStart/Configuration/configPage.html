@@ -42,6 +42,7 @@
                     <button is="emby-button" type="button" role="tab" id="jsTabSettingsButton" class="emby-button jsTab" aria-controls="jsTabSettings" aria-selected="true">Settings</button>
                     <button is="emby-button" type="button" role="tab" id="jsTabOrganizeButton" class="emby-button jsTab" aria-controls="jsTabOrganize" aria-selected="false" tabindex="-1">Organize</button>
                     <button is="emby-button" type="button" role="tab" id="jsTabHistoryButton" class="emby-button jsTab" aria-controls="jsTabHistory" aria-selected="false" tabindex="-1">History</button>
+                    <button is="emby-button" type="button" role="tab" id="jsTabRatingsButton" class="emby-button jsTab" aria-controls="jsTabRatings" aria-selected="false" tabindex="-1">Ratings</button>
                     <button is="emby-button" type="button" role="tab" id="jsTabMaintenanceButton" class="emby-button jsTab" aria-controls="jsTabMaintenance" aria-selected="false" tabindex="-1">Maintenance</button>
                 </div>
 
@@ -386,6 +387,54 @@
                         <div class="jsButtonRow">
                             <button is="emby-button" type="button" id="jsRollback" class="raised emby-button" hidden><span>Undo this move</span></button>
                             <span id="jsRollbackStatus" class="fieldDescription" role="status" aria-live="polite"></span>
+                        </div>
+                    </section>
+                </div>
+
+                <div id="jsTabRatings" role="tabpanel" aria-labelledby="jsTabRatingsButton" hidden>
+                    <p class="fieldDescription">
+                        Look up the ratings Jump Start stored for a movie, series, season or episode, and which provider each field came from. This only reads.
+                    </p>
+                    <form id="jsItemSearchForm" class="jsButtonRow" role="search">
+                        <div class="inputContainer" style="flex: 1 1 16em; margin: 0;">
+                            <label class="inputLabel inputLabelUnfocused" for="jsItemSearch">Name contains</label>
+                            <input is="emby-input" type="search" id="jsItemSearch" autocomplete="off" minlength="2" />
+                        </div>
+                        <button is="emby-button" type="submit" id="jsItemSearchButton" class="raised emby-button"><span>Search</span></button>
+                    </form>
+                    <div id="jsItemSearchStatus" class="fieldDescription" role="status" aria-live="polite"></div>
+                    <ul id="jsItemResults" class="jsQueueList" aria-label="Search results" hidden></ul>
+                    <section id="jsItemDetail" class="verticalSection" aria-labelledby="jsItemTitle" hidden>
+                        <h3 id="jsItemTitle" class="sectionTitle" tabindex="-1"></h3>
+                        <div id="jsItemStatus" class="fieldDescription" role="status" aria-live="polite"></div>
+                        <div id="jsItemData" hidden>
+                            <dl id="jsItemFacts"></dl>
+                            <div class="jsTableWrap">
+                                <table class="jsTable">
+                                    <caption class="fieldDescription" style="text-align: left;">Ratings</caption>
+                                    <thead>
+                                        <tr>
+                                            <th scope="col">Rating</th>
+                                            <th scope="col">Score</th>
+                                            <th scope="col">Votes</th>
+                                            <th scope="col">From</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="jsItemRatings"></tbody>
+                                </table>
+                            </div>
+                            <div class="jsTableWrap">
+                                <table class="jsTable">
+                                    <caption class="fieldDescription" style="text-align: left;">Where each field came from</caption>
+                                    <thead>
+                                        <tr>
+                                            <th scope="col">Field</th>
+                                            <th scope="col">Provider</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="jsItemProvenance"></tbody>
+                                </table>
+                            </div>
                         </div>
                     </section>
                 </div>
@@ -783,7 +832,7 @@
 
                 // ---- Tabs ----
 
-                var tabs = ['Settings', 'Organize', 'History', 'Maintenance'];
+                var tabs = ['Settings', 'Organize', 'History', 'Ratings', 'Maintenance'];
 
                 function stopInboxRefresh() {
                     if (inboxRefreshTimer) {
@@ -814,6 +863,8 @@
                         }, 30000);
                     } else if (name === 'History') {
                         loadHistory(historyOffset);
+                    } else if (name === 'Ratings') {
+                        el('jsItemSearch').focus();
                     } else if (name === 'Maintenance') {
                         loadMaintenance();
                     }
@@ -1522,6 +1573,136 @@
                     list.appendChild(make('dd', value, isPath ? 'jsPath' : null));
                 }
 
+                // ---- Ratings lookup ----
+
+                var providerLabels = { Tmdb: 'TMDB', Omdb: 'OMDb', Imdb: 'IMDb', Tvdb: 'TVDB', Trakt: 'Trakt', AniList: 'AniList', FanartTv: 'Fanart.tv', RottenTomatoes: 'Rotten Tomatoes', Metacritic: 'Metacritic' };
+                var searchingItems = false;
+
+                // Turns an enum name such as "OriginalTitle" into "Original title".
+                function enumLabel(value) {
+                    var name = String(value);
+                    if (providerLabels[name]) {
+                        return providerLabels[name];
+                    }
+                    var words = name.replace(/([a-z0-9])([A-Z])/g, '$1 $2');
+                    return words.charAt(0) + words.slice(1).toLowerCase();
+                }
+
+                function formatNumber(value, digits) {
+                    var number = Number(value);
+                    return number.toLocaleString(undefined, { maximumFractionDigits: digits });
+                }
+
+                function itemLabel(item) {
+                    var text = item.Name || 'Untitled';
+                    if (item.SeriesName) {
+                        text = item.SeriesName + ': ' + text;
+                    }
+                    if (item.Year) {
+                        text += ' (' + item.Year + ')';
+                    }
+                    return text + ', ' + enumLabel(item.Kind).toLowerCase();
+                }
+
+                function searchItems() {
+                    var text = el('jsItemSearch').value.trim();
+                    var list = el('jsItemResults');
+                    if (searchingItems) {
+                        return;
+                    }
+                    if (text.length < 2) {
+                        el('jsItemSearchStatus').textContent = 'Type at least two letters of the name.';
+                        return;
+                    }
+                    searchingItems = true;
+                    el('jsItemSearchButton').disabled = true;
+                    el('jsItemSearchStatus').textContent = 'Searching…';
+                    ApiClient.ajax({ type: 'GET', url: apiUrl('Items', { search: text }), dataType: 'json' }).then(function (items) {
+                        list.textContent = '';
+                        (items || []).forEach(function (item) {
+                            var entry = document.createElement('li');
+                            var button = make('button', itemLabel(item), 'emby-button');
+                            button.type = 'button';
+                            button.addEventListener('click', function () { showItemRatings(item); });
+                            entry.appendChild(button);
+                            list.appendChild(entry);
+                        });
+                        list.hidden = !items || items.length === 0;
+                        el('jsItemSearchStatus').textContent = !items || items.length === 0
+                            ? 'Nothing in your libraries matches “' + text + '”.'
+                            : plural(items.length, 'item matches', 'items match') + (items.length >= 20 ? ' (the first 20 are shown; type more of the name to narrow it down).' : '.');
+                    }, function (error) {
+                        return readError(error, 'The search did not work.').then(function (problem) {
+                            el('jsItemSearchStatus').textContent = problem.message;
+                        });
+                    }).then(function () {
+                        searchingItems = false;
+                        el('jsItemSearchButton').disabled = false;
+                    });
+                }
+
+                function showItemRatings(item) {
+                    var detail = el('jsItemDetail');
+                    el('jsItemTitle').textContent = itemLabel(item);
+                    el('jsItemData').hidden = true;
+                    el('jsItemStatus').textContent = 'Loading…';
+                    detail.hidden = false;
+                    el('jsItemTitle').focus();
+                    ApiClient.ajax({ type: 'GET', url: apiUrl('Items/' + encodeURIComponent(item.Id) + '/Ratings'), dataType: 'json' }).then(function (result) {
+                        renderItemRatings(result);
+                    }, function (error) {
+                        return readError(error, 'The ratings could not be loaded.').then(function (problem) {
+                            el('jsItemStatus').textContent = problem.status === 404
+                                ? 'Jump Start has no ratings or field sources for this item yet. They are stored when Jump Start provides its metadata, for example after Refresh metadata.'
+                                : problem.message;
+                        });
+                    });
+                }
+
+                function renderItemRatings(result) {
+                    var facts = el('jsItemFacts');
+                    var ratings = el('jsItemRatings');
+                    var provenance = el('jsItemProvenance');
+                    facts.textContent = '';
+                    ratings.textContent = '';
+                    provenance.textContent = '';
+                    var score = result.UnifiedScore;
+                    addFact(facts, 'Unified Score', score && score.Value !== null && score.Value !== undefined
+                        ? formatNumber(score.Value, 1) + ' / 10'
+                        : 'Not enough ratings to calculate it');
+                    addFact(facts, 'Stored', formatTime(result.UpdatedAt));
+                    (result.Ratings || []).forEach(function (rating) {
+                        var row = document.createElement('tr');
+                        row.appendChild(make('td', enumLabel(rating.Source)));
+                        row.appendChild(make('td', formatNumber(rating.Score, 1) + ' / ' + formatNumber(rating.MaxScore, 0)));
+                        row.appendChild(make('td', rating.Votes === null || rating.Votes === undefined ? '' : formatNumber(rating.Votes, 0)));
+                        row.appendChild(make('td', enumLabel(rating.Provider)));
+                        ratings.appendChild(row);
+                    });
+                    if (!result.Ratings || result.Ratings.length === 0) {
+                        var none = document.createElement('tr');
+                        var cell = make('td', 'No ratings stored.');
+                        cell.colSpan = 4;
+                        none.appendChild(cell);
+                        ratings.appendChild(none);
+                    }
+                    (result.Provenance || []).forEach(function (field) {
+                        var row = document.createElement('tr');
+                        row.appendChild(make('td', enumLabel(field.Field)));
+                        row.appendChild(make('td', enumLabel(field.Source)));
+                        provenance.appendChild(row);
+                    });
+                    if (!result.Provenance || result.Provenance.length === 0) {
+                        var empty = document.createElement('tr');
+                        var emptyCell = make('td', 'No field sources stored.');
+                        emptyCell.colSpan = 2;
+                        empty.appendChild(emptyCell);
+                        provenance.appendChild(empty);
+                    }
+                    el('jsItemStatus').textContent = '';
+                    el('jsItemData').hidden = false;
+                }
+
                 // ---- Maintenance ----
 
                 var maintenance = null;
@@ -1732,6 +1913,10 @@
                 el('jsRollback').addEventListener('click', rollBack);
                 el('jsHistoryRefresh').addEventListener('click', function () { loadHistory(historyOffset); });
                 el('jsMaintenanceRefresh').addEventListener('click', loadMaintenance);
+                el('jsItemSearchForm').addEventListener('submit', function (e) {
+                    e.preventDefault();
+                    searchItems();
+                });
                 el('jsClearCache').addEventListener('click', clearProviderCache);
                 el('jsHistoryNewer').addEventListener('click', function () { loadHistory(Math.max(0, historyOffset - historyPageSize)); });
                 el('jsHistoryOlder').addEventListener('click', function () { loadHistory(historyOffset + historyPageSize); });

@@ -1,14 +1,22 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Net;
+using System.Reflection;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Data.Enums;
 using JumpStart.Api;
 using JumpStart.Configuration;
 using JumpStart.Core.Enums;
+using JumpStart.Tests.FileOperations;
 using JumpStart.Tests.Providers;
 using JumpStart.Tests.TestSupport;
+using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Entities.Movies;
+using MediaBrowser.Controller.Entities.TV;
+using MediaBrowser.Controller.Library;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Xunit;
@@ -26,6 +34,65 @@ public sealed class MetadataControllerTests : IDisposable
     }
 
     public void Dispose() => _host.Dispose();
+
+    private MetadataController WithLibrary(List<InternalItemsQuery> queries, IReadOnlyList<BaseItem> items)
+    {
+        var library = DispatchProxy.Create<ILibraryManager, JellyfinFileLibrarySynchronizerTests.JellyfinServiceProxy>();
+        ((JellyfinFileLibrarySynchronizerTests.JellyfinServiceProxy)(object)library).Handler = (method, args) =>
+        {
+            if (method.Name == nameof(ILibraryManager.GetItemList))
+            {
+                queries.Add((InternalItemsQuery)args[0]!);
+                return items;
+            }
+
+            return null;
+        };
+
+        return new MetadataController([_host.Tmdb, _host.Omdb], _host.Health, new InMemoryEnrichmentStore(), new EnrichmentSettingsSource(_host.Configuration), library);
+    }
+
+    [Fact]
+    public void SearchItems_ShortSearch_AsksTheLibraryNothing()
+    {
+        var queries = new List<InternalItemsQuery>();
+        var controller = WithLibrary(queries, []);
+
+        Assert.Empty(controller.SearchItems(" a ").Value!);
+        Assert.Empty(controller.SearchItems(null).Value!);
+        Assert.Empty(queries);
+    }
+
+    [Fact]
+    public void SearchItems_ReturnsMatchingItems_WithSeriesNames()
+    {
+        var queries = new List<InternalItemsQuery>();
+        var movie = new Movie { Id = Guid.NewGuid(), Name = "The Matrix", ProductionYear = 1999 };
+        var episode = new Episode { Id = Guid.NewGuid(), Name = "Matrix of Lies", SeriesName = "Some Show" };
+        var controller = WithLibrary(queries, [movie, episode]);
+
+        var results = controller.SearchItems("  matrix ").Value!;
+
+        var query = Assert.Single(queries);
+        Assert.Equal("matrix", query.NameContains);
+        Assert.Equal(MetadataController.MaxSearchResults, query.Limit);
+        Assert.Equal([BaseItemKind.Movie, BaseItemKind.Series, BaseItemKind.Season, BaseItemKind.Episode], query.IncludeItemTypes);
+        Assert.Equal(false, query.IsVirtualItem);
+        Assert.Collection(
+            results,
+            first =>
+            {
+                Assert.Equal(movie.Id, first.Id);
+                Assert.Equal("Movie", first.Kind);
+                Assert.Equal(1999, first.Year);
+                Assert.Null(first.SeriesName);
+            },
+            second =>
+            {
+                Assert.Equal("Episode", second.Kind);
+                Assert.Equal("Some Show", second.SeriesName);
+            });
+    }
 
     [Fact]
     public void Controller_RequiresAdministrator()
