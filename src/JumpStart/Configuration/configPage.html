@@ -2364,10 +2364,38 @@
                     });
                 });
 
+                // Lists what a save would make riskier, so it can be confirmed first (PRD D-3).
+                function riskierSettings(before) {
+                    var changes = [];
+                    if (before.DryRun !== false && !el('DryRun').checked) {
+                        changes.push('Dry run turns off. Videos you approve on the Organize tab will really be moved.');
+                    }
+                    if (before.CrossVolumeSourcePolicy !== 'RemoveSourceAfterVerification'
+                        && el('CrossVolumeSourcePolicy').value === 'RemoveSourceAfterVerification') {
+                        changes.push('After a move to another drive, the original file is deleted once the copy is verified. Undo copies it back first.');
+                    }
+                    return changes;
+                }
+
                 el('JumpStartConfigForm').addEventListener('submit', function (e) {
                     e.preventDefault();
                     Dashboard.showLoadingMsg();
                     ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                        var changes = riskierSettings(config);
+                        if (changes.length === 0) {
+                            return config;
+                        }
+                        Dashboard.hideLoadingMsg();
+                        return confirmDialog('Save these settings?', changes, 'Save settings').then(function (confirmed) {
+                            if (confirmed) {
+                                Dashboard.showLoadingMsg();
+                            }
+                            return confirmed ? config : null;
+                        });
+                    }).then(function (config) {
+                        if (!config) {
+                            return null;
+                        }
                         booleanFields.forEach(function (name) { config[name] = el(name).checked; });
                         numberFields.forEach(function (name) { config[name] = parseInt(el(name).value, 10); });
                         textFields.forEach(function (name) { config[name] = el(name).value; });
