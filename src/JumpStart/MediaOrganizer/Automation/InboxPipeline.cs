@@ -83,6 +83,16 @@ public sealed class InboxPipeline
         return result.Status;
     }
 
+    /// <summary>Lists the files that are still arriving, with the time of their next check, soonest first.</summary>
+    /// <returns>A copy of the scheduled checks.</returns>
+    public IReadOnlyList<KeyValuePair<string, DateTimeOffset>> GetPending()
+    {
+        lock (_gate)
+        {
+            return [.. _rechecks.OrderBy(r => r.Value).ThenBy(r => r.Key, StringComparer.Ordinal)];
+        }
+    }
+
     /// <summary>Removes and returns the files whose next check is due.</summary>
     /// <returns>The due paths.</returns>
     public IReadOnlyList<string> TakeDue()

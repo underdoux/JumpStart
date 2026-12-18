@@ -27,6 +27,7 @@
                     #JumpStartConfigPage .jsPath { font-family: monospace; font-size: 0.9em; word-break: break-all; }
                     #JumpStartConfigPage .jsBadge { display: inline-block; padding: 0.1em 0.6em; border: 1px solid currentColor; border-radius: 1em; font-size: 0.85em; white-space: nowrap; }
                     #JumpStartConfigPage .jsNotice { margin: 0.75em 0; padding: 0.6em 0.9em; border-left: 4px solid #B07C00; }
+                    #JumpStartConfigPage .jsQueueList { margin: 0.3em 0 0; padding-left: 1.2em; max-height: 12em; overflow-y: auto; overflow-wrap: anywhere; }
                     #JumpStartConfigPage .jsRowResult { display: block; margin-top: 0.3em; font-size: 0.9em; }
                     #JumpStartConfigPage .jsButtonRow { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5em; margin: 1em 0; }
                     #JumpStartConfigPage dialog.jsDialog { width: calc(100% - 2em); max-width: 40em; padding: 1.5em; border: 1px solid rgba(128, 128, 128, 0.5); border-radius: 0.5em; }
@@ -297,6 +298,7 @@
                     <div id="jsOrganizeNotice" class="jsNotice" role="status" hidden></div>
                     <div id="jsInboxReview" class="jsNotice" role="status" hidden>
                         <p id="jsInboxReviewText"></p>
+                        <ul id="jsInboxQueue" class="jsQueueList" aria-label="Inbox queue" hidden></ul>
                         <div class="jsButtonRow">
                             <button is="emby-button" type="button" id="jsInboxReviewShow" class="raised emby-button" hidden><span>Show this plan</span></button>
                         </div>
@@ -756,6 +758,13 @@
 
                 var tabs = ['Settings', 'Organize', 'History'];
 
+                function stopInboxRefresh() {
+                    if (inboxRefreshTimer) {
+                        window.clearInterval(inboxRefreshTimer);
+                        inboxRefreshTimer = null;
+                    }
+                }
+
                 function showTab(name, focus) {
                     tabs.forEach(function (tab) {
                         var selected = tab === name;
@@ -767,8 +776,15 @@
                             button.focus();
                         }
                     });
+                    stopInboxRefresh();
                     if (name === 'Organize') {
                         openOrganize();
+                        // The inbox queue changes as downloads finish, so read it again while the tab is open.
+                        inboxRefreshTimer = window.setInterval(function () {
+                            if (!el('jsTabOrganize').hidden && !document.hidden) {
+                                loadInboxReview();
+                            }
+                        }, 30000);
                     } else if (name === 'History') {
                         loadHistory(historyOffset);
                     }
@@ -837,6 +853,7 @@
                 }
 
                 var inboxReview = null;
+                var inboxRefreshTimer = null;
                 var libraryReview = null;
 
                 function renderLibraryReview() {
@@ -929,6 +946,10 @@
                         parts.push('Automatic mode prepared a plan ' + formatTime(review.PreparedAt)
                             + ', but it was lost when Jellyfin restarted. Make a new plan for the inbox to see it.');
                     }
+                    if (review && review.ArrivingFiles > 0) {
+                        parts.push(plural(review.ArrivingFiles, 'file is', 'files are')
+                            + ' still arriving. Jump Start checks again until the size stops changing.');
+                    }
                     if (review && review.WaitingFiles > 0) {
                         parts.push(plural(review.WaitingFiles, 'finished download is', 'finished downloads are')
                             + ' waiting to be planned. This happens shortly after the inbox is quiet.');
@@ -937,9 +958,37 @@
                         parts.push('Automatic mode could not plan the inbox: ' + review.LastError);
                     }
                     el('jsInboxReviewText').textContent = parts.join(' ');
+                    renderInboxQueue(review);
                     el('jsInboxReviewShow').hidden = !canShow;
                     el('jsInboxReviewShow').disabled = applying;
                     box.hidden = parts.length === 0;
+                }
+
+                function renderInboxQueue(review) {
+                    var list = el('jsInboxQueue');
+                    list.textContent = '';
+                    var arriving = (review && review.Arriving) || [];
+                    var waiting = (review && review.Waiting) || [];
+                    function addItem(path, text) {
+                        var item = document.createElement('li');
+                        item.textContent = baseName(path) + ': ' + text;
+                        item.title = path;
+                        list.appendChild(item);
+                    }
+                    arriving.forEach(function (file) {
+                        var next = file.NextCheckAt ? formatTime(file.NextCheckAt) : '';
+                        addItem(file.Path, next ? 'still arriving, next check ' + next : 'still arriving');
+                    });
+                    waiting.forEach(function (file) {
+                        addItem(file.Path, 'finished, waiting to be planned');
+                    });
+                    var hidden = (review ? (review.ArrivingFiles || 0) + (review.WaitingFiles || 0) : 0) - arriving.length - waiting.length;
+                    if (hidden > 0) {
+                        var more = document.createElement('li');
+                        more.textContent = plural(hidden, 'more file is', 'more files are') + ' in the queue.';
+                        list.appendChild(more);
+                    }
+                    list.hidden = list.childNodes.length === 0;
                 }
 
                 function loadInboxReview() {
@@ -1590,6 +1639,8 @@
                             });
                         });
                 });
+
+                page.addEventListener('pagehide', stopInboxRefresh);
 
                 page.addEventListener('pageshow', function () {
                     Dashboard.showLoadingMsg();

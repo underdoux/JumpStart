@@ -34,9 +34,9 @@ The current page (`Configuration/configPage.html`) has Status, Organizer safety,
 - **Roll back** appears only for `Completed`, `SyncPending` and `RollingBack`. Its dialog says which files move back where, that nothing is overwritten, and that an occupied original path stops the rollback. For `RollingBack` the button reads **Finish rollback**.
 - `NeedsAttention` shows the journal message and the step list, with guidance to inspect the files; there is no one-click fix (by design, recovery never guesses).
 
-### 2.3 Queue (later, Phase 8)
+### 2.3 Queue (built 2026-12-18)
 
-Reserved for automatic mode (inbox watcher). Until then the Organize screen is the only way to execute.
+Shows the inbox queue of automatic mode on the Organize tab, inside the automatic-mode notice: files that are still arriving, with the time of their next size check, and finished downloads that wait to be planned. It only reads; nothing on it moves a file. The Organize screen stays the only way to execute.
 
 ## 3. Interaction and safety rules
 
@@ -70,6 +70,7 @@ Both were settled on the proposed default when the screens were built (2026-12-1
 - **Organize.** The root picker lists only roots saved in the configuration. The page re-reads the saved configuration when the tab opens and before each plan, so unsaved form changes do not count. When dry run is on or manual organization is off, a notice says so and **Move selected** stays disabled with the reason. The table shows at most 200 rows per "Show more"; a filter limits it to one status. A header checkbox selects every shown row that can move. Details expand under the row: full paths, match, reasons, collisions with suggested paths, and every step.
 - **Moving.** The confirmation dialog names the count, each destination root with its path, and every `RequiresReview` reason. Its focus starts on Cancel. Items run one at a time. Each row shows its own result. A 409 marks only that row and the rest continue. A 404 (expired plan) stops the run and asks for a new plan. Rows that moved can no longer be selected.
 - **History.** 25 entries per page, newest first, with Newer and Older. Details show the facts, the steps with their state, "original kept" and "folder made by Jump Start". `NeedsAttention` and `RollingBack` show guidance. **Undo this move** (or **Finish undo** for `RollingBack`) re-reads the operation, lists the files that move back, and calls the rollback only after confirmation.
+- **Queue (2026-12-18).** `GET Organization/Inbox/Review` also returns `ArrivingFiles` and `Arriving` (files the stability gate checks again, with `NextCheckAt`) and `Waiting` (finished downloads that wait for the quiet period), each list capped at 100 entries with the full counts beside them. The Organize tab lists them by file name, with the full path as a tooltip, and adds one line for files beyond the cap. While the tab is open and the browser tab is visible, it reads the queue again every 30 seconds; it stops when another tab opens or the page closes. The list only reads; it has no buttons.
 - **Wording.** The dashboard says "undo" where the API says "rollback".
 - **Dialog.** A native `<dialog>` opened with `showModal()`, so focus stays inside and Escape cancels; focus returns to the button that opened it. Its colours are copied from the page body, so it follows the Jellyfin theme. Without `showModal()` the page falls back to `window.confirm`.
 - **Safety.** `approved=true` is sent only from a confirmed dialog and is never stored. Buttons are disabled while a request runs. All text from the server is set with `textContent`; the architecture test still forbids `innerHTML`.
