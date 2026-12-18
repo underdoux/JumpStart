@@ -1,0 +1,21 @@
+{
+  "status": "success",
+  "data": {
+    "id": 81189,
+    "name": "Breaking Bad",
+    "slug": "breaking-bad",
+    "overview": "A high school chemistry teacher diagnosed with cancer turns to crime.",
+    "originalLanguage": "eng",
+    "firstAired": "2008-01-20",
+    "lastAired": "2013-09-29",
+    "averageRuntime": 47,
+    "score": 1234567,
+    "status": { "id": 2, "name": "Ended" },
+    "genres": [ { "id": 1, "name": "Drama" }, { "id": 2, "name": "Crime" }, { "id": 3, "name": "drama" } ],
+    "remoteIds": [ { "id": "tt0903747", "type": 2, "sourceName": "IMDB" }, { "id": "1396", "type": 12, "sourceName": "TheMovieDB.com" } ],
+    "translations": {
+      "nameTranslations": [ { "name": "Breaking Bad", "language": "eng", "isPrimary": true }, { "name": "Breaking Bad (DE)", "language": "deu" } ],
+      "overviewTranslations": [ { "overview": "A chemistry teacher becomes a drug manufacturer.", "language": "eng", "isPrimary": true }, { "overview": "Ein Chemielehrer wird Drogenhersteller.", "language": "deu" } ]
+    }
+  }
+}

@@ -110,6 +110,12 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Gets or sets a value indicating whether Trakt ratings are used (they also need a Trakt client ID).</summary>
     public bool EnableTrakt { get; set; } = true;
 
+    /// <summary>
+    /// Gets or sets a value indicating whether TheTVDB is used for series and episodes (it also needs the user's
+    /// TheTVDB API key, and for most keys a subscriber PIN).
+    /// </summary>
+    public bool EnableTvdb { get; set; } = true;
+
     /// <summary>Gets or sets a value indicating whether Fanart.tv images are offered (they also need a Fanart.tv API key).</summary>
     public bool EnableFanartTv { get; set; } = true;
 

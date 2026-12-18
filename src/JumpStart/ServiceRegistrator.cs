@@ -18,6 +18,7 @@ using JumpStart.Providers.ImdbDataset;
 using JumpStart.Providers.Omdb;
 using JumpStart.Providers.Tmdb;
 using JumpStart.Providers.Trakt;
+using JumpStart.Providers.Tvdb;
 using JumpStart.Storage;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Controller;
@@ -65,6 +66,8 @@ public class ServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<TraktAdapter>();
         serviceCollection.AddSingleton<IMetadataSourceAdapter>(sp => sp.GetRequiredService<TraktAdapter>());
         serviceCollection.AddSingleton<IRatingSourceAdapter>(sp => sp.GetRequiredService<TraktAdapter>());
+        serviceCollection.AddSingleton<TvdbAdapter>();
+        serviceCollection.AddSingleton<IMetadataSourceAdapter>(sp => sp.GetRequiredService<TvdbAdapter>());
         serviceCollection.AddSingleton<FanartTvAdapter>();
         serviceCollection.AddSingleton<IMetadataSourceAdapter>(sp => sp.GetRequiredService<FanartTvAdapter>());
         serviceCollection.AddSingleton<AniListAdapter>();
@@ -123,6 +126,7 @@ public class ServiceRegistrator : IPluginServiceRegistrator
         Configure(ProviderHttpClient.ClientName(MetadataSource.Trakt), TraktAdapter.BaseAddress);
         Configure(ProviderHttpClient.ClientName(MetadataSource.AniList), AniListAdapter.BaseAddress);
         Configure(ProviderHttpClient.ClientName(MetadataSource.FanartTv), FanartTvAdapter.BaseAddress);
+        Configure(ProviderHttpClient.ClientName(MetadataSource.Tvdb), TvdbAdapter.BaseAddress);
         Configure(ArtworkDownloader.ClientName, null);
 
         services.AddHttpClient(ImdbDatasetImporter.ClientName, client =>

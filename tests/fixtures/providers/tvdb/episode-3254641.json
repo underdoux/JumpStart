@@ -1,0 +1,17 @@
+{
+  "status": "success",
+  "data": {
+    "id": 3254641,
+    "seriesId": 121361,
+    "name": "Winter Is Coming (TheTVDB)",
+    "aired": "2011-04-18",
+    "runtime": 62,
+    "overview": "An overview TheTVDB has too.",
+    "seasonNumber": 1,
+    "number": 1,
+    "translations": {
+      "nameTranslations": [ { "name": "Winter Is Coming (TheTVDB)", "language": "eng", "isPrimary": true } ],
+      "overviewTranslations": [ { "overview": "An overview TheTVDB has too.", "language": "eng" } ]
+    }
+  }
+}

@@ -30,7 +30,7 @@ public sealed class MetadataControllerTests : IDisposable
 
     public MetadataControllerTests()
     {
-        _controller = new MetadataController([_host.Tmdb, _host.Omdb, _host.Trakt, _host.FanartTv], _host.Health, new InMemoryEnrichmentStore(), new EnrichmentSettingsSource(_host.Configuration), null!);
+        _controller = new MetadataController([_host.Tmdb, _host.Omdb, _host.Trakt, _host.FanartTv, _host.Tvdb], _host.Health, new InMemoryEnrichmentStore(), new EnrichmentSettingsSource(_host.Configuration), null!);
     }
 
     public void Dispose() => _host.Dispose();
@@ -49,7 +49,7 @@ public sealed class MetadataControllerTests : IDisposable
             return null;
         };
 
-        return new MetadataController([_host.Tmdb, _host.Omdb, _host.Trakt, _host.FanartTv], _host.Health, new InMemoryEnrichmentStore(), new EnrichmentSettingsSource(_host.Configuration), library);
+        return new MetadataController([_host.Tmdb, _host.Omdb, _host.Trakt, _host.FanartTv, _host.Tvdb], _host.Health, new InMemoryEnrichmentStore(), new EnrichmentSettingsSource(_host.Configuration), library);
     }
 
     [Fact]
@@ -116,16 +116,19 @@ public sealed class MetadataControllerTests : IDisposable
         Assert.False(providers.Single(p => p.Source == MetadataSource.Omdb).Configured);
         Assert.True(providers.Single(p => p.Source == MetadataSource.Trakt).Configured);
         Assert.True(providers.Single(p => p.Source == MetadataSource.FanartTv).Configured);
+        Assert.True(providers.Single(p => p.Source == MetadataSource.Tvdb).Configured);
         Assert.DoesNotContain(ProviderTestHost.TmdbKey, json, StringComparison.Ordinal);
         Assert.DoesNotContain(ProviderTestHost.OmdbKey, json, StringComparison.Ordinal);
         Assert.DoesNotContain(ProviderTestHost.TraktKey, json, StringComparison.Ordinal);
         Assert.DoesNotContain(ProviderTestHost.FanartKey, json, StringComparison.Ordinal);
+        Assert.DoesNotContain(ProviderTestHost.TvdbKey, json, StringComparison.Ordinal);
+        Assert.DoesNotContain(ProviderTestHost.TvdbPin, json, StringComparison.Ordinal);
     }
 
     [Theory]
     [InlineData("Nope")]
     [InlineData("1")]
-    [InlineData("Tvdb")]
+    [InlineData("AniList")]
     public async Task Test_UnknownProvider_IsNotFound(string source)
     {
         Assert.IsType<NotFoundResult>((await _controller.TestProvider(source, CancellationToken.None)).Result);

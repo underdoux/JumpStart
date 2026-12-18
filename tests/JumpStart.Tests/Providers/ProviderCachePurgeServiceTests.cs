@@ -49,6 +49,20 @@ public sealed class ProviderCachePurgeServiceTests
     }
 
     [Fact]
+    public async Task TurningTvdbOff_PurgesOnlyTvdb()
+    {
+        await Fill();
+        await _cache.SetAsync(MetadataSource.Tvdb, "v4/series/81189/extended?meta=translations&short=true", "tvdb", TimeSpan.FromHours(24), CancellationToken.None);
+        _configuration.Current.EnableTvdb = false;
+        _configuration.Current.EnableAniList = true;
+
+        await Service().PurgeDisabledProvidersAsync(CancellationToken.None);
+
+        Assert.Equal(2, _cache.Entries.Count);
+        Assert.DoesNotContain(_cache.Entries.Keys, k => k.StartsWith("Tvdb|", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task TurningFanartTvOff_PurgesOnlyFanartTv()
     {
         await Fill();
