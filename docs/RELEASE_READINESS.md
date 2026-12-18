@@ -98,7 +98,7 @@ Two of these settings have no effect, because automatic mode never moves a file 
 | Criterion | Status |
 |---|---|
 | Every P0 requirement built and tested | Met, with the owner checks above still open |
-| Installs and loads from the custom repository | Not checked yet: needs the first release and GitHub Pages switched on |
+| Installs and loads from the custom repository | Not checked yet: the release and the repository address exist since 2026-12-18; an install on a real server is open |
 | Fault-injection suite green | Met: green on Linux and Windows in CI |
 | No known critical bug or security issue | Met: none known; dependency scan in CI is clean |
 | Documentation complete | Met: README, user-facing CHANGELOG and the docs in this folder match the code |
@@ -113,7 +113,7 @@ Status on 2026-12-18:
 
 1. ~~The owner chooses the version and approves the tag~~ done: the owner chose **0.1.0 as a pre-release** (GitHub marks every 0.x release as a pre-release).
 2. ~~Move the CHANGELOG's Unreleased entries under the release version and date~~ done: `## [0.1.0] - 2026-12-18`.
-3. Tag `v0.1.0` on `main`, so `release.yml` publishes the release and writes `manifest.json` to the new `gh-pages` branch. The build environment cannot push tags, so the owner publishes the release on GitHub's Releases page, which makes the tag; the workflow then attaches the package.
-4. Switch on GitHub Pages for the `gh-pages` branch (the owner agreed), so the plugin repository address works. The branch exists only after step 3.
+3. ~~Tag `v0.1.0` on `main`~~ done: the owner published release `v0.1.0` on GitHub's Releases page on 2026-12-18 (the build environment cannot push tags). `release.yml` attached the package and checksums and wrote `manifest.json` to `gh-pages`.
+4. ~~Switch on GitHub Pages for the `gh-pages` branch~~ done: the owner switched it on on 2026-12-18 and the Pages deployment succeeded. The repository address is `https://underdoux.github.io/JumpStart/manifest.json`.
 5. Add one of TMDB's approved logos to **Data sources and credits**, smaller than Jump Start's own logo. The file has to come from themoviedb.org, which the build environment cannot reach, so it waits for the owner to supply it and ships in the next version. TMDB's text notice is already there.
 6. After the release, install from the repository address on a Jellyfin 12 server and check that the plugin loads. That closes the last release criterion.
