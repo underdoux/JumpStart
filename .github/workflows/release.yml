@@ -1,6 +1,7 @@
 name: Release
 
-# A tag vX.Y.Z on a commit of main builds, tests and packages the plugin, publishes a GitHub Release
+# A tag vX.Y.Z on a commit of main (pushed with git, or made by publishing a release on GitHub's
+# Releases page) builds, tests and packages the plugin, publishes a GitHub Release
 # and adds the version to the plugin repository manifest on the gh-pages branch (GitHub Pages).
 # Run by hand ("Run workflow") it is a dry run: it builds and packages the current main and uploads
 # the package as a workflow artifact, and publishes nothing.
@@ -126,13 +127,26 @@ jobs:
           TAG: ${{ github.ref_name }}
           ZIP: ${{ needs.package.outputs.zip }}
         run: |
-          if gh release view "$TAG" > /dev/null 2>&1; then
-            # A re-run after a later step failed: the next step checks that the uploaded package is this one.
-            echo "The release $TAG exists already; it is not changed."
-            exit 0
-          fi
           prerelease=()
           case "$TAG" in v0.*) prerelease=(--prerelease) ;; esac
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qxF "$ZIP"; then
+              # A re-run after a later step failed: the next step checks that the uploaded package is this one.
+              echo "The release $TAG exists already with its package; it is not changed."
+              exit 0
+            fi
+            # A release made by hand on GitHub's Releases page, which also makes the tag. Add the package
+            # and checksums; without --clobber an upload never replaces a file that is already there.
+            echo "The release $TAG was made by hand; adding the package and checksums."
+            gh release upload "$TAG" "dist/$ZIP" "dist/$ZIP.md5" "dist/$ZIP.sha256"
+            if [ -z "$(gh release view "$TAG" --json body --jq .body)" ]; then
+              gh release edit "$TAG" --notes-file dist/release-notes.md
+            fi
+            if [ "${#prerelease[@]}" -gt 0 ]; then
+              gh release edit "$TAG" --prerelease
+            fi
+            exit 0
+          fi
           gh release create "$TAG" \
             "dist/$ZIP" "dist/$ZIP.md5" "dist/$ZIP.sha256" \
             --verify-tag \
