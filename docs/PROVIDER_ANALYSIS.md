@@ -31,7 +31,7 @@
 - **IMDb ratings** come from OMDb (simple, rate-limited) or, optionally, IMDb's official non-commercial dataset (no per-request limit, ~daily freshness, larger download). Both are user-enabled. **There is no unrestricted official IMDb rating API, and Jump Start does not scrape imdb.com.**
 - **Rotten Tomatoes and Metacritic** are available only through OMDb's `Ratings` array. There is no authorized direct source; Jump Start does not scrape them.
 - **TVDB** is the best source for alternative episode orderings, but its licensing makes it opt-in, requiring the user's subscriber PIN or a negotiated key. If TVDB is not configured, TMDB's episode groups are the fallback for alternative orderings.
-- **Trakt** adds community ratings, but its developer program is tightening (verified developer accounts, paid premium tier). It is valuable, not critical.
+- **Trakt** adds community ratings, but its developer program is tightening (verified developer accounts, paid premium tier). It is valuable, not critical. Built in Phase 10 as a ratings-only adapter (`Providers/Trakt/`): rating and votes for movies, series and episodes, looked up by IMDb ID (TMDB ID for movies and series without one), client ID in the `trakt-api-key` header, answers cached 24 hours.
 - **AniList** is the anime source of choice: free, keyless reads and rich relations, but the currently degraded rate limit (30/min) requires aggressive caching.
 
 ## 3. Adapter contract

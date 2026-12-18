@@ -85,6 +85,11 @@ public sealed partial class ProviderCachePurgeService : IHostedService
         {
             yield return MetadataSource.Omdb;
         }
+
+        if (!configuration.EnableTrakt)
+        {
+            yield return MetadataSource.Trakt;
+        }
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Jump Start could not delete the cached responses of a turned-off provider")]

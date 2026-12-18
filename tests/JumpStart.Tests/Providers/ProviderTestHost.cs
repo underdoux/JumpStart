@@ -5,6 +5,7 @@ using JumpStart.Health;
 using JumpStart.Providers.Http;
 using JumpStart.Providers.Omdb;
 using JumpStart.Providers.Tmdb;
+using JumpStart.Providers.Trakt;
 using JumpStart.Tests.TestSupport;
 
 namespace JumpStart.Tests.Providers;
@@ -14,19 +15,22 @@ internal sealed class ProviderTestHost : IDisposable
 {
     public const string TmdbKey = "0123456789abcdef0123456789abcdef";
     public const string OmdbKey = "omdbSECRET42";
+    public const string TraktKey = "traktCLIENTsecret0123456789";
 
     public ProviderTestHost(params (SecretKind Kind, string Value)[] secrets)
     {
-        Secrets = new FakeSecretStore(secrets.Length > 0 ? secrets : [(SecretKind.TmdbApiKey, TmdbKey), (SecretKind.OmdbApiKey, OmdbKey)]);
+        Secrets = new FakeSecretStore(secrets.Length > 0 ? secrets : [(SecretKind.TmdbApiKey, TmdbKey), (SecretKind.OmdbApiKey, OmdbKey), (SecretKind.TraktClientId, TraktKey)]);
         Health = new ProviderHealthMonitor(TimeProvider.System);
         var factory = new FakeHttpClientFactory(Handler, new Dictionary<string, Uri>
         {
             [ProviderHttpClient.ClientName(MetadataSource.Tmdb)] = TmdbAdapter.BaseAddress,
             [ProviderHttpClient.ClientName(MetadataSource.Omdb)] = OmdbAdapter.BaseAddress,
+            [ProviderHttpClient.ClientName(MetadataSource.Trakt)] = TraktAdapter.BaseAddress,
         });
         Http = new ProviderHttpClient(factory, Cache, Health, Configuration, TimeProvider.System, Logger) { RetryBaseDelay = TimeSpan.Zero };
         Tmdb = new TmdbAdapter(Http, Secrets, Configuration);
         Omdb = new OmdbAdapter(Http, Secrets, Configuration, Health, TimeProvider.System);
+        Trakt = new TraktAdapter(Http, Secrets, Configuration, Health);
     }
 
     public FakeHttpHandler Handler { get; } = new();
@@ -46,6 +50,8 @@ internal sealed class ProviderTestHost : IDisposable
     public TmdbAdapter Tmdb { get; }
 
     public OmdbAdapter Omdb { get; }
+
+    public TraktAdapter Trakt { get; }
 
     public void Dispose()
     {

@@ -3,10 +3,10 @@
 > Read this file and inspect the source tree before continuing work in a new session. A feature counts as implemented only if its code and tests exist; documentation alone does not count. The rules for working in this repository are in [AGENTS.md](AGENTS.md).
 
 **Last updated:** 2026-12-18
-**Current phase:** Phase 8 (automatic processing) is complete. Phase 9 (dashboard) started at the owner's request on 2026-12-18. Phases 1–5 and 7 are done; Phase 6 is done except for the live checks listed under Known issues.
-**Being merged:** branch `claude/jumpstart-phase6-skpccx`: FILE_OPERATION_SAFETY §3 now states the preview rule the executor enforces (every move needs a stored plan and an explicit approval).
-**Next task:** the other unfinished items under Known issues, at the owner's request on 2026-12-18 ("nothing deferred"), then the rest of Phase 9 (dashboard). See [Next actions](#next-actions).
-**Latest on `main`:** PR #19 (the provider request limit takes effect; plain messages for rejected API keys).
+**Current phase:** Phase 10 (advanced providers and checks) started on 2026-12-18. Phase 9 (dashboard) is built; only the real-browser walkthrough under Live checks is open. Phases 1–5, 7 and 8 are done; Phase 6 is done except for the live checks listed under Known issues.
+**Being merged:** branch `claude/jumpstart-phase6-skpccx`: Trakt ratings (M-6) for movies, series and episodes, with the client ID in a request header.
+**Next task:** the rest of Phase 10, one PR each: AniList, Fanart.tv artwork, TheTVDB, the metadata quality score, duplicate candidates and artwork management. See [Next actions](#next-actions).
+**Latest on `main`:** PR #34 (the dashboard Ratings tab).
 
 ## Project identity
 
@@ -168,12 +168,18 @@ An inbox item, or a film Jellyfin added to a library, moves only when an adminis
 | Maintenance tab: database state, schema version and size on disk; cached provider answers per provider against the size limit; **Clear cached provider data** with a confirmation dialog. `GET Maintenance` and `POST Maintenance/ProviderCache/Clear?approved=true` (409 without approval, 503 when the database is unavailable). Clearing touches only `provider_cache`, never identifications, ratings, the journal or media | `Api/MaintenanceController.cs`, `Storage/SqliteProviderCache.cs`, `Storage/JumpStartPaths.cs`, `configPage.html` | ✅ `MaintenanceControllerTests`, `SqliteStoresTests`; scripted jsdom test of the tab |
 | Accessibility pass: code review of names, focus and live regions, focus outline, focus after Show more, notice contrast (keyboard-only walkthrough and theme look in a real browser still open) | `Configuration/configPage.html` | 🟡 checked with a scripted DOM test |
 
+### Phase 10 — Advanced (started 2026-12-18)
+
+| Item | Where | Tested |
+|---|---|---|
+| Trakt ratings (M-6): `TraktAdapter` reads the Trakt community rating with votes and a link to the Trakt page, for movies and series by IMDb ID (or TMDB ID when there is none) and for episodes by IMDb ID. Seasons have none. It needs only a Trakt client ID, sent in the `trakt-api-key` header, never in the URL, cache key or logs. 401/403 is a permanent failure with a plain message; a title nobody rated gives no rating. Setting "Use Trakt" (on, but inactive until a client ID is stored); turning it off deletes Trakt's cached answers | `Providers/Trakt/`, `Configuration/`, `BackgroundJobs/ProviderCachePurgeService.cs` | ✅ 11 adapter tests plus controller, purge and configuration checks, on synthetic fixtures. No live Trakt call: that needs the owner's client ID |
+
 ## Build status and test results (local, 2026-12-18, branch `claude/jumpstart-phase6-skpccx`)
 
 - `dotnet build JumpStart.slnx -c Release --no-restore`: succeeded, 0 warnings, 0 errors (Jellyfin 12.0.0).
 - `dotnet format JumpStart.slnx --verify-no-changes --no-restore`: clean.
-- `dotnet test JumpStart.slnx -c Release --no-build`: 514 passed, 0 failed, 0 skipped (Linux).
-- Provider tests use **synthetic** fixtures written from the TMDB and OMDb API references (`tests/fixtures/providers/README.md`), not recorded responses. They will be compared with real responses during the live smoke test.
+- `dotnet test JumpStart.slnx -c Release --no-build`: 526 passed, 0 failed, 0 skipped (Linux).
+- Provider tests use **synthetic** fixtures written from the TMDB, OMDb and Trakt API references (`tests/fixtures/providers/README.md`), not recorded responses. They will be compared with real responses during the live smoke test.
 - Live check on Jellyfin 12.4.0 built from the `v12.4` source tag (2026-12-18, no web client): the plugin loads, migrations 1–4 apply, `Health`, `Secrets`, `Providers` and the configuration page answer; without a token the API returns 401; a saved key shows only as set and appears in no log or configuration file; `Providers/{source}/Test` returns a plain message without a key and on a connection failure. TMDB and OMDb were not reachable from the build environment, so no live provider call and no live move were made. This check found the plan failure fixed under Fixed in the changelog, and that approving an item of a plan just made returned 404 because the plan was never stored (also fixed).
 - Live spikes on Jellyfin 12.4.0: S1–S6 passed for items with a shared provider ID. See [JELLYFIN_INTEGRATION.md §7](docs/JELLYFIN_INTEGRATION.md#7-phase-2-spike-verify-before-building-on-it). Inbox moves have not been tried on a live server.
 
@@ -282,4 +288,5 @@ One PR each, in this order. A change to a safe default, or anything that deletes
 ### 5. Later
 
 - Phase 9 dashboard: every section of PRD D-1 now has a place (Overview = Status, Providers, rating settings and Organizer settings on the Settings tab; Preview = Organize; Queue on Organize; History; per-item ratings and field sources on the Ratings tab; Maintenance). What is left is the real-browser walkthrough under item 2, Live checks.
+- Phase 10, one PR each: ~~Trakt ratings~~ done; AniList (keyless, 30 requests a minute); Fanart.tv artwork; TheTVDB (opt-in, project key plus subscriber PIN); metadata quality score and missing-data list (M-13); duplicate candidates (O-12); artwork management.
 - Absolute-number anime ordering, which needs an authorized provider (Phase 10).
