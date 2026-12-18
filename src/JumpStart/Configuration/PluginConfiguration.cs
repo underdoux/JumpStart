@@ -110,6 +110,9 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Gets or sets a value indicating whether Trakt ratings are used (they also need a Trakt client ID).</summary>
     public bool EnableTrakt { get; set; } = true;
 
+    /// <summary>Gets or sets a value indicating whether Fanart.tv images are offered (they also need a Fanart.tv API key).</summary>
+    public bool EnableFanartTv { get; set; } = true;
+
     /// <summary>
     /// Gets or sets a value indicating whether AniList scores are looked up for anime movies and series. Off by default:
     /// AniList needs no key, so turning it on is the only consent to sending anime titles to AniList.

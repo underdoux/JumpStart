@@ -19,6 +19,7 @@ public sealed class ArtworkDownloader
     private static readonly HashSet<string> _allowedHosts = new(StringComparer.OrdinalIgnoreCase)
     {
         "image.tmdb.org",
+        "assets.fanart.tv",
     };
 
     private readonly IHttpClientFactory _httpClientFactory;

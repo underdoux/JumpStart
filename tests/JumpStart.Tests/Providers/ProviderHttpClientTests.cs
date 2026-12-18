@@ -141,6 +141,9 @@ public sealed class ProviderHttpClientTests : IDisposable
 
     [Theory]
     [InlineData("https://image.tmdb.org/t/p/original/a.jpg", true)]
+    [InlineData("https://assets.fanart.tv/fanart/movies/603/moviedisc/a.png", true)]
+    [InlineData("http://assets.fanart.tv/fanart/movies/603/moviedisc/a.png", false)]
+    [InlineData("https://fanart.tv/a.png", false)]
     [InlineData("http://image.tmdb.org/t/p/original/a.jpg", false)]
     [InlineData("https://image.tmdb.org:8443/a.jpg", false)]
     [InlineData("https://user@image.tmdb.org/a.jpg", false)]

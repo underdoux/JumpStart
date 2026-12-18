@@ -100,8 +100,9 @@ public sealed partial class MetadataAggregationEngine : IMetadataEnricher
         var records = new List<ProviderRecord> { primary };
         var itemIds = primary.Ids.Merge(query.Ids);
 
-        // A provider matched by title shares no ID with TMDB, so it is asked for ratings below, not for metadata.
-        var secondaries = _metadataAdapters.Where(a => a.Source != MetadataSource.Tmdb && a.IsConfigured && a is not ITitleRatingSourceAdapter).ToList();
+        // A provider matched by title shares no ID with TMDB, so it is asked for ratings below, not for metadata;
+        // an image-only provider is asked only for artwork.
+        var secondaries = _metadataAdapters.Where(a => a.Source != MetadataSource.Tmdb && a.IsConfigured && a is not (ITitleRatingSourceAdapter or IArtworkSourceAdapter)).ToList();
         foreach (var adapter in secondaries)
         {
             var record = await TryAsync(adapter.Source, () => FetchSecondaryAsync(adapter, query, itemIds, cancellationToken)).ConfigureAwait(false);
@@ -217,7 +218,20 @@ public sealed partial class MetadataAggregationEngine : IMetadataEnricher
 
         var record = identity.Value.Record
             ?? await adapter.GetDetailsAsync(identity.Value.TmdbId, query, cancellationToken).ConfigureAwait(false);
-        return record?.Artwork ?? [];
+        if (record is null)
+        {
+            return [];
+        }
+
+        // TMDB's images come first; extra providers add kinds TMDB lacks (banners, clear art, discs) and more choice.
+        var artwork = new List<ArtworkCandidate>(record.Artwork);
+        var ids = record.Ids.Merge(query.Ids);
+        foreach (var extra in _metadataAdapters.OfType<IArtworkSourceAdapter>().Where(a => a.IsConfigured))
+        {
+            artwork.AddRange(await TryAsync(extra.Source, () => extra.GetArtworkAsync(query.Kind, ids, cancellationToken)).ConfigureAwait(false) ?? []);
+        }
+
+        return artwork.DistinctBy(a => a.Url).ToList();
     }
 
     private static List<PersonCredit> LimitCast(IReadOnlyList<PersonCredit> people, int maxActors)

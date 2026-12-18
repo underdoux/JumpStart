@@ -17,6 +17,19 @@ namespace JumpStart.Tests.Jellyfin;
 
 public class JellyfinMappingTests
 {
+    [Theory]
+    [InlineData(ArtworkKind.Primary, ImageType.Primary)]
+    [InlineData(ArtworkKind.Backdrop, ImageType.Backdrop)]
+    [InlineData(ArtworkKind.Logo, ImageType.Logo)]
+    [InlineData(ArtworkKind.Banner, ImageType.Banner)]
+    [InlineData(ArtworkKind.Thumb, ImageType.Thumb)]
+    [InlineData(ArtworkKind.ClearArt, ImageType.Art)]
+    [InlineData(ArtworkKind.Disc, ImageType.Disc)]
+    public void ArtworkKinds_MapToJellyfinImageTypes(ArtworkKind kind, ImageType expected)
+    {
+        Assert.Equal(expected, JumpStartImageProvider.ToImageType(kind));
+    }
+
     [Fact]
     public void Query_FromMovieInfo()
     {

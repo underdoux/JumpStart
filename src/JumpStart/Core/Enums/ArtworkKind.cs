@@ -16,4 +16,16 @@ public enum ArtworkKind
 
     /// <summary>Transparent title logo.</summary>
     Logo = 3,
+
+    /// <summary>Wide banner with the title.</summary>
+    Banner = 4,
+
+    /// <summary>Landscape thumbnail (16:9) with the title.</summary>
+    Thumb = 5,
+
+    /// <summary>Transparent character art with the title ("clear art").</summary>
+    ClearArt = 6,
+
+    /// <summary>Disc image.</summary>
+    Disc = 7,
 }

@@ -1,0 +1,31 @@
+{
+  "name": "The Matrix",
+  "tmdb_id": "603",
+  "imdb_id": "tt0133093",
+  "hdmovielogo": [
+    { "id": "11", "url": "http://assets.fanart.tv/fanart/movies/603/hdmovielogo/the-matrix-5226d1c3f1fb7.png", "lang": "en", "likes": "4" },
+    { "id": "12", "url": "http://assets.fanart.tv/fanart/movies/603/hdmovielogo/the-matrix-5b3a1a4c1b9e2.png", "lang": "de", "likes": "12" }
+  ],
+  "movieposter": [
+    { "id": "21", "url": "http://assets.fanart.tv/fanart/movies/603/movieposter/the-matrix-52d4ae1c2e1a7.jpg", "lang": "en", "likes": "7" }
+  ],
+  "moviebackground": [
+    { "id": "31", "url": "http://assets.fanart.tv/fanart/movies/603/moviebackground/the-matrix-4ef0f1b0c6f1a.jpg", "lang": "", "likes": "9" }
+  ],
+  "moviedisc": [
+    { "id": "41", "url": "http://assets.fanart.tv/fanart/movies/603/moviedisc/the-matrix-5148a7c5a2a1f.png", "lang": "en", "likes": "2", "disc": "1", "disc_type": "bluray" }
+  ],
+  "hdmovieclearart": [
+    { "id": "51", "url": "http://assets.fanart.tv/fanart/movies/603/hdmovieclearart/the-matrix-50e0d4a3b1c2e.png", "lang": "00", "likes": "3" }
+  ],
+  "moviebanner": [
+    { "id": "61", "url": "http://assets.fanart.tv/fanart/movies/603/moviebanner/the-matrix-52a1b0c3d4e5f.jpg", "lang": "en", "likes": "1" }
+  ],
+  "moviethumb": [
+    { "id": "71", "url": "http://assets.fanart.tv/fanart/movies/603/moviethumb/the-matrix-53c1d2e3f4a5b.jpg", "lang": "en", "likes": "0" },
+    { "id": "72", "url": "https://evil.example/thumb.jpg", "lang": "en", "likes": "99" }
+  ],
+  "characterart": [
+    { "id": "81", "url": "http://assets.fanart.tv/fanart/movies/603/characterart/neo.png", "lang": "00", "likes": "5" }
+  ]
+}
