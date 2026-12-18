@@ -191,6 +191,7 @@ public sealed class SafeFileOperationService : IDisposable
             // Read the watch data recorded since the move, so it can follow the file back to its original path.
             var primaryMove = operation.Steps.FirstOrDefault(step => step.Kind == PlanStepKind.MoveFile);
             var rollbackUserData = primaryMove is null ? [] : CaptureUserDataForRollback(primaryMove.DestinationPath, operation.UserData);
+            await _journal.SaveUserDataSnapshotAsync(operationId, rollbackUserData, cancellationToken).ConfigureAwait(false);
 
             // Persist the rollback intent before touching any file so a crash here is recoverable.
             await _journal.UpdateOperationAsync(operationId, OperationState.RollingBack, null, cancellationToken).ConfigureAwait(false);
@@ -230,19 +231,7 @@ public sealed class SafeFileOperationService : IDisposable
                 : "The rollback could not verify or revert every file. Nothing was overwritten; inspect the operation manually.";
             await _journal.UpdateOperationAsync(operationId, finalState, message, cancellationToken).ConfigureAwait(false);
 
-            try
-            {
-                _ = await _librarySynchronizer.ReportChangeCompleteAsync(
-                    operation.Steps.Select(ToPlanStep).ToArray(),
-                    rolledBack ? primaryMove?.SourcePath : null,
-                    rolledBack ? rollbackUserData : [],
-                    CancellationToken.None).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or OperationCanceledException)
-            {
-                // The rollback is already durable; Jellyfin's regular scan covers the restore.
-            }
-
+            await ReportRollbackCompleteAsync(operationId, operation, rolledBack, rollbackUserData).ConfigureAwait(false);
             return new OperationExecutionResult { OperationId = operationId, State = finalState, ErrorMessage = rolledBack ? null : message };
         }
         finally
@@ -428,6 +417,10 @@ public sealed class SafeFileOperationService : IDisposable
                 ? "Jump Start restarted while this operation was in progress. No filesystem entries were changed; inspect its journal and files manually."
                 : $"Jump Start restarted while this operation was in progress. {reconciledSteps} step(s) were reconciled from the journal and the files on disk; no media file was moved or changed.{stagingNote} Inspect the operation before proceeding.";
             await _journal.UpdateOperationAsync(operationId, OperationState.NeedsAttention, message, cancellationToken).ConfigureAwait(false);
+
+            // When the primary video is proven at its destination, Jellyfin will index it as a new item; the watch data
+            // journaled before the move is restored to it in the background, after Jellyfin has found it.
+            await OweUserDataRestoreAsync(operationId, primary => primary.State == OperationStepState.Done ? primary.DestinationPath : null, cancellationToken).ConfigureAwait(false);
             try
             {
                 _ = await _librarySynchronizer.ReportChangeCompleteAsync(operation.Steps.Select(ToPlanStep).ToArray(), null, [], CancellationToken.None).ConfigureAwait(false);
@@ -436,6 +429,51 @@ public sealed class SafeFileOperationService : IDisposable
             {
                 // Recovery already left the operation in NeedsAttention; Jellyfin's regular scan remains available.
             }
+        }
+        finally
+        {
+            _singleWriter.Release();
+        }
+    }
+
+    /// <summary>
+    /// Restores journaled watch data that crash recovery or an unfinished rollback still owes to the Jellyfin item at
+    /// the recorded path. Only Jellyfin's user data changes; no file is touched. The merge only adds history.
+    /// </summary>
+    /// <returns>True when nothing is owed any more.</returns>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA3003:Review code for file path injection vulnerabilities", Justification = "The path comes from the internal journal and must lie inside one of the operation's configured roots before it is probed.")]
+    internal async Task<bool> RetryOwedUserDataRestoreAsync(Guid operationId, CancellationToken cancellationToken)
+    {
+        await _singleWriter.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var operation = await _journal.GetAsync(operationId, cancellationToken).ConfigureAwait(false);
+            if (operation?.UserDataRestorePath is not string path)
+            {
+                return true;
+            }
+
+            if (operation.UserData.Count == 0)
+            {
+                await _journal.SetUserDataRestorePathAsync(operationId, null, cancellationToken).ConfigureAwait(false);
+                return true;
+            }
+
+            // Wait for a configured root and the file itself; a missing drive or a changed root is tried again later.
+            if (ConfiguredRoots(_configuration.Current, operation) is not OperationRoots roots
+                || (PathValidator.CheckInside(roots.Source, path) is not null && PathValidator.CheckInside(roots.Destination, path) is not null)
+                || !File.Exists(path))
+            {
+                return false;
+            }
+
+            var restored = await _librarySynchronizer.ReportChangeCompleteAsync(operation.Steps.Select(ToPlanStep).ToArray(), path, operation.UserData, cancellationToken).ConfigureAwait(false);
+            if (restored)
+            {
+                await _journal.SetUserDataRestorePathAsync(operationId, null, cancellationToken).ConfigureAwait(false);
+            }
+
+            return restored;
         }
         finally
         {
@@ -480,6 +518,12 @@ public sealed class SafeFileOperationService : IDisposable
     {
         var roots = ConfiguredRoots(settings, operation)
             ?? throw new InvalidOperationException("The operation's root is no longer a configured root; inspect its files manually.");
+
+        // Keep the watch data recorded since the move, so it can follow the file back to its original path.
+        var primaryMove = operation.Steps.FirstOrDefault(step => step.Kind == PlanStepKind.MoveFile);
+        var rollbackUserData = primaryMove is null ? [] : CaptureUserDataForRollback(primaryMove.DestinationPath, operation.UserData);
+        await _journal.SaveUserDataSnapshotAsync(operationId, rollbackUserData, cancellationToken).ConfigureAwait(false);
+
         var applied = new List<AppliedStep>();
         foreach (var stepRecord in operation.Steps)
         {
@@ -537,21 +581,63 @@ public sealed class SafeFileOperationService : IDisposable
             ? "The interrupted rollback was finished after explicit approval; every file passed its fingerprint verification."
             : "The rollback could not verify or revert every file. Nothing was overwritten; inspect the operation manually.";
         await _journal.UpdateOperationAsync(operationId, finalState, message, cancellationToken).ConfigureAwait(false);
+        await ReportRollbackCompleteAsync(operationId, operation, rolledBack, rollbackUserData).ConfigureAwait(false);
+        return new OperationExecutionResult { OperationId = operationId, State = finalState, ErrorMessage = rolledBack ? null : message };
+    }
 
+    /// <summary>
+    /// Tells Jellyfin about a finished rollback and carries the watch data back to the original path. When Jellyfin
+    /// does not find the restored file in time, the restore is journaled as owed and the background retry finishes it.
+    /// </summary>
+    private async Task ReportRollbackCompleteAsync(Guid operationId, JournaledOperation operation, bool rolledBack, IReadOnlyList<UserDataSnapshot> userData)
+    {
+        var primaryMove = operation.Steps.FirstOrDefault(step => step.Kind == PlanStepKind.MoveFile);
+        var restored = false;
         try
         {
-            _ = await _librarySynchronizer.ReportChangeCompleteAsync(
+            restored = await _librarySynchronizer.ReportChangeCompleteAsync(
                 operation.Steps.Select(ToPlanStep).ToArray(),
-                null,
-                [],
+                rolledBack ? primaryMove?.SourcePath : null,
+                rolledBack ? userData : [],
                 CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or OperationCanceledException)
         {
-            // The rollback is already durable; Jellyfin's regular scan covers the restore.
+            // The rollback is already durable; the watch data is restored by the background retry below.
         }
 
-        return new OperationExecutionResult { OperationId = operationId, State = finalState, ErrorMessage = rolledBack ? null : message };
+        if (!rolledBack)
+        {
+            return;
+        }
+
+        if (restored)
+        {
+            if (operation.UserDataRestorePath is not null)
+            {
+                await _journal.SetUserDataRestorePathAsync(operationId, null, CancellationToken.None).ConfigureAwait(false);
+            }
+
+            return;
+        }
+
+        await OweUserDataRestoreAsync(operationId, primary => primary.SourcePath, CancellationToken.None).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Records that the journaled watch data still has to reach the primary video at the path <paramref name="target"/>
+    /// picks, when the operation has watch data to restore. Nothing is recorded when the target is unknown.
+    /// </summary>
+    private async Task OweUserDataRestoreAsync(Guid operationId, Func<JournaledOperationStep, string?> target, CancellationToken cancellationToken)
+    {
+        var current = await _journal.GetAsync(operationId, cancellationToken).ConfigureAwait(false);
+        var primary = current?.Steps.FirstOrDefault(step => step.Kind == PlanStepKind.MoveFile);
+        if (current is null || primary is null || current.UserData.Count == 0 || target(primary) is not string path)
+        {
+            return;
+        }
+
+        await _journal.SetUserDataRestorePathAsync(operationId, path, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -659,6 +745,9 @@ public sealed class SafeFileOperationService : IDisposable
             OperationState.RolledBack,
             foldersRemoved ? null : "The files were restored, but a folder Jump Start created could not be removed.",
             cancellationToken).ConfigureAwait(false);
+
+        // Jellyfin indexes the restored file again; the watch data journaled for this operation follows it there.
+        await OweUserDataRestoreAsync(operationId, primary => primary.SourcePath, cancellationToken).ConfigureAwait(false);
         try
         {
             _ = await _librarySynchronizer.ReportChangeCompleteAsync(

@@ -105,6 +105,10 @@ internal static class SchemaMigrations
     // NULL means the destination root equals root_path (every operation journaled before this migration).
     private const string OperationDestinationRootSql = "ALTER TABLE operations ADD COLUMN destination_root_path TEXT;";
 
+    // NULL means no watch-data restore is owed. Otherwise the path whose Jellyfin item still has to receive the journaled
+    // watch data (set by crash recovery or a rollback whose restore did not finish).
+    private const string OperationUserDataRestoreSql = "ALTER TABLE operations ADD COLUMN user_data_restore_path TEXT;";
+
     // Two slots: an import fills the slot not in use and then points imdb_dataset_state at it, so readers never see a
     // half-imported file. No state row means no file was imported.
     private const string ImdbDatasetSql =
@@ -140,5 +144,6 @@ internal static class SchemaMigrations
         new SchemaMigration(3, "Media organizer: watched-state snapshots", OperationUserDataSql),
         new SchemaMigration(4, "Media organizer: destination root for inbox moves", OperationDestinationRootSql),
         new SchemaMigration(5, "Metadata engine: IMDb ratings file", ImdbDatasetSql),
+        new SchemaMigration(6, "Media organizer: watch data still to restore", OperationUserDataRestoreSql),
     ];
 }

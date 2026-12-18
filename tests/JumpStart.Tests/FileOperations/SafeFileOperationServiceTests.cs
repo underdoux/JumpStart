@@ -226,6 +226,208 @@ public sealed class SafeFileOperationServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task RecoveryAfterACrashedMove_RestoresTheWatchHistoryAtTheDestinationInTheBackground()
+    {
+        var userId = Guid.NewGuid();
+        var synchronizer = new FakeFileLibrarySynchronizer
+        {
+            UserDataToCapture = [new UserDataSnapshot { UserId = userId, Played = true, PlayCount = 2 }],
+        };
+        var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(
+            new FakeFileOperationGateway(),
+            librarySynchronizer: synchronizer,
+            journalDecorator: inner => new FaultingOperationJournal(inner, stepSequence: 1, stepState: OperationStepState.Done));
+        var item = CreateItem(source, destination, includeSidecar: false);
+        await Assert.ThrowsAsync<SimulatedProcessCrashException>(() => service.ExecuteAsync(CreatePlan(root, item), item, approved: true, TestContext.Current.CancellationToken));
+        var operationId = Assert.Single(await journal.GetInProgressIdsAsync(TestContext.Current.CancellationToken));
+        var recovery = new OperationRecoveryService(journal, service, NullLogger<OperationRecoveryService>.Instance);
+
+        await recovery.RecoverInterruptedAsync(TestContext.Current.CancellationToken);
+
+        var recovered = await journal.GetAsync(operationId, TestContext.Current.CancellationToken);
+        Assert.NotNull(recovered);
+        Assert.Equal(OperationState.NeedsAttention, recovered.State);
+        Assert.Equal(destination, recovered.UserDataRestorePath);
+        Assert.Null(synchronizer.LastPrimaryDestination);
+
+        await recovery.RetryPendingLibrarySynchronizationAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(destination, synchronizer.LastPrimaryDestination);
+        var restored = Assert.Single(synchronizer.LastUserData);
+        Assert.Equal(userId, restored.UserId);
+        Assert.Equal(2, restored.PlayCount);
+        var finished = await journal.GetAsync(operationId, TestContext.Current.CancellationToken);
+        Assert.NotNull(finished);
+        Assert.Null(finished.UserDataRestorePath);
+        Assert.Equal(OperationState.NeedsAttention, finished.State);
+        Assert.Empty(await journal.GetUserDataRestoreIdsAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task RecoveryAfterACrashBeforeTheMove_OwesNoWatchHistoryRestore()
+    {
+        var synchronizer = new FakeFileLibrarySynchronizer
+        {
+            UserDataToCapture = [new UserDataSnapshot { UserId = Guid.NewGuid(), Played = true }],
+        };
+        var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(
+            new FakeFileOperationGateway(),
+            librarySynchronizer: synchronizer,
+            journalDecorator: inner => new FaultingOperationJournal(inner, stepSequence: 1, stepState: OperationStepState.Started));
+        var item = CreateItem(source, destination, includeSidecar: false);
+        await Assert.ThrowsAsync<SimulatedProcessCrashException>(() => service.ExecuteAsync(CreatePlan(root, item), item, approved: true, TestContext.Current.CancellationToken));
+        var operationId = Assert.Single(await journal.GetInProgressIdsAsync(TestContext.Current.CancellationToken));
+
+        await new OperationRecoveryService(journal, service, NullLogger<OperationRecoveryService>.Instance).RecoverInterruptedAsync(TestContext.Current.CancellationToken);
+
+        var operation = await journal.GetAsync(operationId, TestContext.Current.CancellationToken);
+        Assert.NotNull(operation);
+        Assert.Equal(OperationStepState.Failed, operation.Steps[1].State);
+        Assert.Null(operation.UserDataRestorePath);
+        Assert.Empty(await journal.GetUserDataRestoreIdsAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task OwedWatchHistoryRestore_StaysOwedUntilJellyfinFindsTheFile()
+    {
+        var synchronizer = new FakeFileLibrarySynchronizer(true, false, true)
+        {
+            UserDataToCapture = [new UserDataSnapshot { UserId = Guid.NewGuid(), Played = true }],
+        };
+        var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(
+            new FakeFileOperationGateway(),
+            librarySynchronizer: synchronizer,
+            journalDecorator: inner => new FaultingOperationJournal(inner, stepSequence: 1, stepState: OperationStepState.Done));
+        var item = CreateItem(source, destination, includeSidecar: false);
+        await Assert.ThrowsAsync<SimulatedProcessCrashException>(() => service.ExecuteAsync(CreatePlan(root, item), item, approved: true, TestContext.Current.CancellationToken));
+        var operationId = Assert.Single(await journal.GetInProgressIdsAsync(TestContext.Current.CancellationToken));
+        var recovery = new OperationRecoveryService(journal, service, NullLogger<OperationRecoveryService>.Instance);
+        await recovery.RecoverInterruptedAsync(TestContext.Current.CancellationToken);
+
+        await recovery.RetryPendingLibrarySynchronizationAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(new[] { operationId }, await journal.GetUserDataRestoreIdsAsync(TestContext.Current.CancellationToken));
+
+        await recovery.RetryPendingLibrarySynchronizationAsync(TestContext.Current.CancellationToken);
+        Assert.Empty(await journal.GetUserDataRestoreIdsAsync(TestContext.Current.CancellationToken));
+        Assert.Equal(3, synchronizer.CompleteCalls);
+    }
+
+    [Fact]
+    public async Task OwedWatchHistoryRestore_WaitsWithoutJellyfinWhileTheFileIsMissing()
+    {
+        var synchronizer = new FakeFileLibrarySynchronizer
+        {
+            UserDataToCapture = [new UserDataSnapshot { UserId = Guid.NewGuid(), Played = true }],
+        };
+        var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(
+            new FakeFileOperationGateway(),
+            librarySynchronizer: synchronizer,
+            journalDecorator: inner => new FaultingOperationJournal(inner, stepSequence: 1, stepState: OperationStepState.Done));
+        var item = CreateItem(source, destination, includeSidecar: false);
+        await Assert.ThrowsAsync<SimulatedProcessCrashException>(() => service.ExecuteAsync(CreatePlan(root, item), item, approved: true, TestContext.Current.CancellationToken));
+        var operationId = Assert.Single(await journal.GetInProgressIdsAsync(TestContext.Current.CancellationToken));
+        var recovery = new OperationRecoveryService(journal, service, NullLogger<OperationRecoveryService>.Instance);
+        await recovery.RecoverInterruptedAsync(TestContext.Current.CancellationToken);
+        var callsAfterRecovery = synchronizer.CompleteCalls;
+        var parked = destination + ".parked";
+        File.Move(destination, parked);
+
+        await recovery.RetryPendingLibrarySynchronizationAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(callsAfterRecovery, synchronizer.CompleteCalls);
+        Assert.Equal(new[] { operationId }, await journal.GetUserDataRestoreIdsAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task ManualRollback_WhenJellyfinDoesNotFindTheRestoredFile_KeepsTheNewHistoryForTheBackgroundRestore()
+    {
+        var userId = Guid.NewGuid();
+        var lastPlayed = new DateTime(2026, 12, 1, 20, 0, 0, DateTimeKind.Utc);
+        var synchronizer = new FakeFileLibrarySynchronizer(true, false, true)
+        {
+            UserDataToCapture = [new UserDataSnapshot { UserId = userId, Played = true, PlayCount = 1 }],
+        };
+        var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(new FakeFileOperationGateway(), librarySynchronizer: synchronizer);
+        var item = CreateItem(source, destination, includeSidecar: false);
+        var result = await service.ExecuteAsync(CreatePlan(root, item), item, approved: true, TestContext.Current.CancellationToken);
+
+        // Watched again and marked a favorite after the move.
+        synchronizer.UserDataToCapture = [new UserDataSnapshot { UserId = userId, Played = true, PlayCount = 2, IsFavorite = true, LastPlayedDate = lastPlayed }];
+        var rollback = await service.RollbackCompletedOperationAsync(result.OperationId, TestContext.Current.CancellationToken);
+
+        Assert.Equal(OperationState.RolledBack, rollback.State);
+        var owed = await journal.GetAsync(result.OperationId, TestContext.Current.CancellationToken);
+        Assert.NotNull(owed);
+        Assert.Equal(source, owed.UserDataRestorePath);
+        var kept = Assert.Single(owed.UserData);
+        Assert.Equal(2, kept.PlayCount);
+        Assert.True(kept.IsFavorite);
+        Assert.Equal(lastPlayed, kept.LastPlayedDate);
+
+        await new OperationRecoveryService(journal, service, NullLogger<OperationRecoveryService>.Instance).RetryPendingLibrarySynchronizationAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(source, synchronizer.LastPrimaryDestination);
+        Assert.True(Assert.Single(synchronizer.LastUserData).IsFavorite);
+        Assert.Empty(await journal.GetUserDataRestoreIdsAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task RecoveryThatFinishesAnInterruptedRollback_RestoresTheWatchHistoryAtTheOriginalPath()
+    {
+        var userId = Guid.NewGuid();
+        var synchronizer = new FakeFileLibrarySynchronizer
+        {
+            UserDataToCapture = [new UserDataSnapshot { UserId = userId, Played = true }],
+        };
+        var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(
+            new FakeFileOperationGateway(),
+            librarySynchronizer: synchronizer,
+            journalDecorator: inner => new FaultingOperationJournal(inner, stepSequence: 1, stepState: OperationStepState.Reverted));
+        var item = CreateItem(source, destination, includeSidecar: false);
+        var result = await service.ExecuteAsync(CreatePlan(root, item), item, approved: true, TestContext.Current.CancellationToken);
+        await Assert.ThrowsAsync<SimulatedProcessCrashException>(() => service.RollbackCompletedOperationAsync(result.OperationId, TestContext.Current.CancellationToken));
+        var recovery = new OperationRecoveryService(journal, service, NullLogger<OperationRecoveryService>.Instance);
+
+        await recovery.RecoverInterruptedAsync(TestContext.Current.CancellationToken);
+
+        var operation = await journal.GetAsync(result.OperationId, TestContext.Current.CancellationToken);
+        Assert.NotNull(operation);
+        Assert.Equal(OperationState.RolledBack, operation.State);
+        Assert.Equal(source, operation.UserDataRestorePath);
+
+        await recovery.RetryPendingLibrarySynchronizationAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(source, synchronizer.LastPrimaryDestination);
+        Assert.Equal(userId, Assert.Single(synchronizer.LastUserData).UserId);
+        Assert.Empty(await journal.GetUserDataRestoreIdsAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task ApprovedRetryOfAnInterruptedRollback_CarriesTheWatchHistoryBack()
+    {
+        var userId = Guid.NewGuid();
+        var synchronizer = new FakeFileLibrarySynchronizer
+        {
+            UserDataToCapture = [new UserDataSnapshot { UserId = userId, Played = true }],
+        };
+        var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(
+            new FakeFileOperationGateway(),
+            librarySynchronizer: synchronizer,
+            journalDecorator: inner => new FaultingOperationJournal(inner, operationState: OperationState.RollingBack));
+        var item = CreateItem(source, destination, includeSidecar: false);
+        var result = await service.ExecuteAsync(CreatePlan(root, item), item, approved: true, TestContext.Current.CancellationToken);
+        await Assert.ThrowsAsync<SimulatedProcessCrashException>(() => service.RollbackCompletedOperationAsync(result.OperationId, TestContext.Current.CancellationToken));
+
+        var retry = await service.RollbackCompletedOperationAsync(result.OperationId, TestContext.Current.CancellationToken);
+
+        Assert.Equal(OperationState.RolledBack, retry.State);
+        Assert.True(File.Exists(source));
+        Assert.Equal(source, synchronizer.LastPrimaryDestination);
+        Assert.Equal(userId, Assert.Single(synchronizer.LastUserData).UserId);
+        Assert.Empty(await journal.GetUserDataRestoreIdsAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task ExecuteAsync_WhenDestinationExists_DoesNotOverwriteOrStartJournal()
     {
         var (service, root, source, destination, journal) = await CreateServiceWithJournalAsync(new FakeFileOperationGateway());
@@ -1341,6 +1543,12 @@ public sealed class SafeFileOperationServiceTests : IDisposable
         public Task<IReadOnlyList<Guid>> GetSyncPendingIdsAsync(CancellationToken cancellationToken)
             => _inner.GetSyncPendingIdsAsync(cancellationToken);
 
+        public Task SetUserDataRestorePathAsync(Guid operationId, string? path, CancellationToken cancellationToken)
+            => _inner.SetUserDataRestorePathAsync(operationId, path, cancellationToken);
+
+        public Task<IReadOnlyList<Guid>> GetUserDataRestoreIdsAsync(CancellationToken cancellationToken)
+            => _inner.GetUserDataRestoreIdsAsync(cancellationToken);
+
         public Task<IReadOnlyList<OperationHistoryEntry>> GetHistoryAsync(OperationHistoryQuery query, CancellationToken cancellationToken)
             => _inner.GetHistoryAsync(query, cancellationToken);
 
@@ -1365,7 +1573,7 @@ public sealed class SafeFileOperationServiceTests : IDisposable
             _results = new Queue<bool>(results.Length == 0 ? new[] { true } : results);
         }
 
-        public IReadOnlyList<UserDataSnapshot> UserDataToCapture { get; init; } = [];
+        public IReadOnlyList<UserDataSnapshot> UserDataToCapture { get; set; } = [];
 
         public bool FailCapture { get; init; }
 

@@ -18,12 +18,23 @@ public interface IOperationJournal
     /// <returns>A task representing the asynchronous operation.</returns>
     Task BeginAsync(Guid operationId, OperationRoots roots, IReadOnlyList<PlanStep> steps, CancellationToken cancellationToken);
 
-    /// <summary>Persists the per-user watch data captured before the operation moves any file.</summary>
+    /// <summary>
+    /// Persists per-user watch data for the operation. Data for a user already journaled is merged so that it only
+    /// gains history: played stays played, the higher play count and later last-played date win, and the newer resume
+    /// position, favorite and rating are kept when they are set.
+    /// </summary>
     /// <param name="operationId">The operation ID.</param>
     /// <param name="userData">The users whose watch data was not empty.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A task that completes when the snapshot is durable.</returns>
     Task SaveUserDataSnapshotAsync(Guid operationId, IReadOnlyList<UserDataSnapshot> userData, CancellationToken cancellationToken);
+
+    /// <summary>Records the path whose Jellyfin item still has to receive the journaled watch data.</summary>
+    /// <param name="operationId">The operation ID.</param>
+    /// <param name="path">The media path to restore to, or null when the restore is done.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task that completes when the change is durable.</returns>
+    Task SetUserDataRestorePathAsync(Guid operationId, string? path, CancellationToken cancellationToken);
 
     /// <summary>Persists a step state and its source fingerprint.</summary>
     /// <param name="operationId">The operation identifier.</param>
@@ -61,6 +72,11 @@ public interface IOperationJournal
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The pending synchronization operation identifiers, oldest first.</returns>
     Task<IReadOnlyList<Guid>> GetSyncPendingIdsAsync(CancellationToken cancellationToken);
+
+    /// <summary>Gets identifiers for operations that still owe a watch-data restore, oldest first.</summary>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The operation identifiers.</returns>
+    Task<IReadOnlyList<Guid>> GetUserDataRestoreIdsAsync(CancellationToken cancellationToken);
 
     /// <summary>Gets the most recent operations for the history view, newest first.</summary>
     /// <param name="query">Paging limits.</param>

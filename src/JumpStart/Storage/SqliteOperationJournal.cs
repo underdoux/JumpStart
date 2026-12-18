@@ -13,6 +13,24 @@ namespace JumpStart.Storage;
 public sealed class SqliteOperationJournal : IOperationJournal
 {
     private const int MaxHistoryLimit = 200;
+
+    // Merges into a user's journaled watch data so it only gains history (see SaveUserDataSnapshotAsync).
+    private const string MergeUserDataSql =
+        """
+        INSERT INTO operation_user_data (operation_id, user_id, played, play_count, position_ticks, is_favorite, rating, last_played_ticks)
+        VALUES ($id, $user, $played, $count, $position, $favorite, $rating, $lastPlayed)
+        ON CONFLICT (operation_id, user_id) DO UPDATE SET
+            played = max(played, excluded.played),
+            play_count = max(play_count, excluded.play_count),
+            position_ticks = CASE WHEN excluded.position_ticks > 0 THEN excluded.position_ticks ELSE position_ticks END,
+            is_favorite = max(is_favorite, excluded.is_favorite),
+            rating = coalesce(excluded.rating, rating),
+            last_played_ticks = CASE
+                WHEN last_played_ticks IS NULL OR excluded.last_played_ticks > last_played_ticks THEN coalesce(excluded.last_played_ticks, last_played_ticks)
+                ELSE last_played_ticks
+            END;
+        """;
+
     private readonly IJumpStartDatabase _database;
     private readonly TimeProvider _timeProvider;
 
@@ -106,12 +124,40 @@ public sealed class SqliteOperationJournal : IOperationJournal
     }
 
     /// <inheritdoc />
+    public async Task SetUserDataRestorePathAsync(Guid operationId, string? path, CancellationToken cancellationToken)
+    {
+        var connection = await _database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connectionDisposal = connection.ConfigureAwait(false);
+        var changed = await ExecuteAsync(
+            connection,
+            null,
+            "UPDATE operations SET user_data_restore_path = $path, updated_at = $updated WHERE operation_id = $id;",
+            cancellationToken,
+            ("$path", DbValue(path)),
+            ("$updated", Now()),
+            ("$id", operationId.ToString("N"))).ConfigureAwait(false);
+        EnsureOneRowChanged(changed);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<Guid>> GetUserDataRestoreIdsAsync(CancellationToken cancellationToken)
+    {
+        var connection = await _database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connectionDisposal = connection.ConfigureAwait(false);
+        var command = connection.CreateCommand();
+        await using var commandDisposal = command.ConfigureAwait(false);
+        command.CommandText = "SELECT operation_id FROM operations WHERE user_data_restore_path IS NOT NULL ORDER BY created_at;";
+        return await ReadOperationIdsAsync(command, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async Task<JournaledOperation?> GetAsync(Guid operationId, CancellationToken cancellationToken)
     {
         var connection = await _database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var connectionDisposal = connection.ConfigureAwait(false);
         string root;
         string? destinationRoot;
+        string? restorePath;
         OperationState operationState;
         DateTimeOffset created;
         DateTimeOffset updated;
@@ -119,7 +165,7 @@ public sealed class SqliteOperationJournal : IOperationJournal
         var command = connection.CreateCommand();
         await using (command.ConfigureAwait(false))
         {
-            command.CommandText = "SELECT root_path, state, created_at, updated_at, error_message, destination_root_path FROM operations WHERE operation_id = $id;";
+            command.CommandText = "SELECT root_path, state, created_at, updated_at, error_message, destination_root_path, user_data_restore_path FROM operations WHERE operation_id = $id;";
             command.Parameters.AddWithValue("$id", operationId.ToString("N"));
             var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
             await using (reader.ConfigureAwait(false))
@@ -135,6 +181,7 @@ public sealed class SqliteOperationJournal : IOperationJournal
                 updated = ParseTimestamp(reader.GetString(3));
                 error = await reader.IsDBNullAsync(4, cancellationToken).ConfigureAwait(false) ? null : reader.GetString(4);
                 destinationRoot = await reader.IsDBNullAsync(5, cancellationToken).ConfigureAwait(false) ? null : reader.GetString(5);
+                restorePath = await reader.IsDBNullAsync(6, cancellationToken).ConfigureAwait(false) ? null : reader.GetString(6);
             }
         }
 
@@ -202,6 +249,7 @@ public sealed class SqliteOperationJournal : IOperationJournal
             ErrorMessage = error,
             Steps = steps,
             UserData = userData,
+            UserDataRestorePath = restorePath,
         };
     }
 
@@ -223,7 +271,7 @@ public sealed class SqliteOperationJournal : IOperationJournal
             _ = await ExecuteAsync(
                 connection,
                 transaction,
-                "INSERT OR REPLACE INTO operation_user_data (operation_id, user_id, played, play_count, position_ticks, is_favorite, rating, last_played_ticks) VALUES ($id, $user, $played, $count, $position, $favorite, $rating, $lastPlayed);",
+                MergeUserDataSql,
                 cancellationToken,
                 ("$id", operationId.ToString("N")),
                 ("$user", snapshot.UserId.ToString("N")),
@@ -357,6 +405,24 @@ public sealed class SqliteOperationJournal : IOperationJournal
         }
 
         return await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<IReadOnlyList<Guid>> ReadOperationIdsAsync(SqliteCommand command, CancellationToken cancellationToken)
+    {
+        var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        await using var readerDisposal = reader.ConfigureAwait(false);
+        var operationIds = new List<Guid>();
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            if (!Guid.TryParseExact(reader.GetString(0), "N", out var operationId))
+            {
+                throw new InvalidOperationException("The operation journal contains an invalid operation identifier.");
+            }
+
+            operationIds.Add(operationId);
+        }
+
+        return operationIds;
     }
 
     private static object DbValue(long? value) => value.HasValue ? value.Value : DBNull.Value;
