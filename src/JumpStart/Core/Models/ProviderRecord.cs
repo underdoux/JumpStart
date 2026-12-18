@@ -27,6 +27,12 @@ public sealed record ProviderRecord
     /// <summary>Gets the original-language title.</summary>
     public string? OriginalTitle { get; init; }
 
+    /// <summary>
+    /// Gets other titles the provider knows for the item (regional, translated or former titles). Used only to
+    /// identify a file; never written to Jellyfin.
+    /// </summary>
+    public IReadOnlyList<string> AlternativeTitles { get; init; } = [];
+
     /// <summary>Gets the original language as an ISO 639-1 code (for example <c>ja</c>), when the provider reports it.</summary>
     public string? OriginalLanguage { get; init; }
 

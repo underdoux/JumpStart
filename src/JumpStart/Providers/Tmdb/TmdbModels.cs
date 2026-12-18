@@ -125,6 +125,19 @@ internal sealed class TmdbExternalIds
     public int? TvdbId { get; set; }
 }
 
+internal sealed class TmdbAlternativeTitles
+{
+    // Movies use "titles", series use "results".
+    public List<TmdbAlternativeTitle> Titles { get; set; } = [];
+
+    public List<TmdbAlternativeTitle> Results { get; set; } = [];
+}
+
+internal sealed class TmdbAlternativeTitle
+{
+    public string? Title { get; set; }
+}
+
 internal sealed class TmdbKeywords
 {
     // Movies use "keywords", series use "results".
@@ -198,6 +211,8 @@ internal sealed class TmdbMovie
 
     public TmdbKeywords? Keywords { get; set; }
 
+    public TmdbAlternativeTitles? AlternativeTitles { get; set; }
+
     public TmdbExternalIds? ExternalIds { get; set; }
 }
 
@@ -246,6 +261,8 @@ internal sealed class TmdbSeries
     public TmdbImages? Images { get; set; }
 
     public TmdbKeywords? Keywords { get; set; }
+
+    public TmdbAlternativeTitles? AlternativeTitles { get; set; }
 
     public TmdbExternalIds? ExternalIds { get; set; }
 

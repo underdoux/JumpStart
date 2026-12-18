@@ -21,5 +21,6 @@
   "content_ratings": { "results": [ { "iso_3166_1": "US", "rating": "TV-MA" }, { "iso_3166_1": "DE", "rating": "16" } ] },
   "images": { "posters": [ { "file_path": "/1XS1oqL89opfnbLl8WnZY1O1uJx.jpg", "width": 1000, "height": 1500, "iso_639_1": "en", "vote_average": 5.5, "vote_count": 10 } ], "backdrops": [], "logos": [] },
   "keywords": { "results": [ { "id": 6091, "name": "war" } ] },
+  "alternative_titles": { "results": [ { "iso_3166_1": "BR", "title": "A Guerra dos Tronos", "type": "" } ] },
   "external_ids": { "imdb_id": "tt0944947", "tvdb_id": 121361 }
 }

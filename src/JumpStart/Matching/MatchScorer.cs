@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using JumpStart.Core.Models;
 
 namespace JumpStart.Matching;
@@ -64,9 +65,15 @@ internal static class MatchScorer
         var similarity = Math.Max(
             TitleSimilarity.Compare(query.Title, candidate.Title),
             TitleSimilarity.Compare(query.Title, candidate.OriginalTitle));
+        var alternative = (checks?.AlternativeTitles ?? [])
+            .Select(title => TitleSimilarity.Compare(query.Title, title))
+            .DefaultIfEmpty(0)
+            .Max();
+        var byAlternative = alternative > similarity;
+        similarity = Math.Max(similarity, alternative);
         var titlePoints = (int)Math.Round(TitleWeight * similarity, MidpointRounding.AwayFromZero);
         var score = titlePoints;
-        signals.Add(string.Create(CultureInfo.InvariantCulture, $"title similarity {similarity:0.00} +{titlePoints}"));
+        signals.Add(string.Create(CultureInfo.InvariantCulture, $"{(byAlternative ? "alternative title" : "title")} similarity {similarity:0.00} +{titlePoints}"));
 
         if (query.Year is int wanted && candidate.Year is int actual)
         {

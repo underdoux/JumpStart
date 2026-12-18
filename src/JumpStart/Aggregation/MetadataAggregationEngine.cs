@@ -298,6 +298,40 @@ public sealed partial class MetadataAggregationEngine : IMetadataEnricher
         return true;
     }
 
+    /// <summary>
+    /// When the search alone is not confident, reads the other titles (regional, translated, former) of each of the
+    /// best candidates, so a file named by one of them is still recognized. Returns false when nothing was read.
+    /// </summary>
+    private static async Task<bool> CheckAlternativeTitlesAsync(
+        IMetadataSourceAdapter adapter,
+        MediaQuery query,
+        IReadOnlyList<ScoredCandidate> ranked,
+        Dictionary<string, CandidateChecks> checks,
+        int minimumConfidence,
+        CancellationToken cancellationToken)
+    {
+        if (query.Kind is not (MediaKind.Movie or MediaKind.Series)
+            || ranked.Count == 0
+            || ranked[0].Confidence.Value >= minimumConfidence)
+        {
+            return false;
+        }
+
+        var any = false;
+        foreach (var scored in ranked.Take(CheckedCandidates))
+        {
+            var id = scored.Candidate.ProviderItemId;
+            var record = await adapter.GetDetailsAsync(id, query, cancellationToken).ConfigureAwait(false);
+            if (record is { AlternativeTitles.Count: > 0 })
+            {
+                checks[id] = (checks.GetValueOrDefault(id) ?? new CandidateChecks()) with { AlternativeTitles = record.AlternativeTitles };
+                any = true;
+            }
+        }
+
+        return any;
+    }
+
     private static async Task<(string Id, ProviderRecord Record)?> ResolveByIdAsync(IMetadataSourceAdapter adapter, MediaQuery query, CancellationToken cancellationToken)
     {
         // A TMDB ID counts only after TMDB confirms it exists; an unknown ID falls through to the other IDs.
@@ -387,6 +421,11 @@ public sealed partial class MetadataAggregationEngine : IMetadataEnricher
         var checks = new Dictionary<string, CandidateChecks>(StringComparer.Ordinal);
         var ranked = MediaIdentificationEngine.Rank(query, candidates);
         if (await CheckEpisodeAsync(adapter, query, ranked, checks, cancellationToken).ConfigureAwait(false))
+        {
+            ranked = MediaIdentificationEngine.Rank(query, candidates, checks);
+        }
+
+        if (await CheckAlternativeTitlesAsync(adapter, query, ranked, checks, settings.MinimumConfidence, cancellationToken).ConfigureAwait(false))
         {
             ranked = MediaIdentificationEngine.Rank(query, candidates, checks);
         }

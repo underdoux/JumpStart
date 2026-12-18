@@ -35,6 +35,7 @@ public sealed class TmdbAdapterTests : IDisposable
         Assert.Equal("2344", record.CollectionId);
         Assert.Equal(["Australia", "United States of America"], record.ProductionLocations);
         Assert.Equal(["artificial intelligence (a.i.)", "dystopia"], record.Tags);
+        Assert.Equal(["Matrix"], record.AlternativeTitles);
         Assert.Equal(new Uri("https://www.warnerbros.com/movies/matrix"), record.HomePage);
 
         var rating = Assert.Single(record.Ratings);
@@ -91,7 +92,7 @@ public sealed class TmdbAdapterTests : IDisposable
 
         var uri = Assert.Single(_host.Handler.RequestUris);
         Assert.Contains("language=pt-BR", uri, StringComparison.Ordinal);
-        Assert.Contains("append_to_response=credits,release_dates,images,keywords,external_ids", uri, StringComparison.Ordinal);
+        Assert.Contains("append_to_response=credits,release_dates,images,keywords,alternative_titles,external_ids", uri, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -249,6 +250,7 @@ public sealed class TmdbAdapterTests : IDisposable
         Assert.Null(record.RuntimeMinutes);
         Assert.Equal(2, record.People.Count(p => p.Role == PersonRole.Creator));
         Assert.Equal(["war"], record.Tags);
+        Assert.Equal(["A Guerra dos Tronos"], record.AlternativeTitles);
     }
 
     [Fact]

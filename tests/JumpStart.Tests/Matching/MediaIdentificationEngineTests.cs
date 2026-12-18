@@ -68,6 +68,23 @@ public class MediaIdentificationEngineTests
     }
 
     [Fact]
+    public void Rank_AlternativeTitle_OnlyEverRaisesTheTitleScore()
+    {
+        var query = new MediaQuery { Kind = MediaKind.Movie, Title = "Sen to Chihiro no Kamikakushi", Year = 2001 };
+        var candidate = new MatchCandidate(MetadataSource.Tmdb, "129", "Spirited Away") { Year = 2001 };
+        var matrix = new MediaQuery { Kind = MediaKind.Movie, Title = "The Matrix", Year = 1999 };
+        var matrixCandidate = new MatchCandidate(MetadataSource.Tmdb, "603", "The Matrix") { Year = 1999 };
+
+        var ranked = MediaIdentificationEngine.Rank(query, [candidate], new Dictionary<string, CandidateChecks> { ["129"] = new() { AlternativeTitles = ["Sen to Chihiro no Kamikakushi"] } });
+        var unchanged = MediaIdentificationEngine.Rank(matrix, [matrixCandidate], new Dictionary<string, CandidateChecks> { ["603"] = new() { AlternativeTitles = ["Matriks"] } });
+
+        Assert.Equal(80, ranked[0].Confidence.Value);
+        Assert.Contains("alternative title similarity 1.00 +45", ranked[0].Signals);
+        Assert.Equal(80, unchanged[0].Confidence.Value);
+        Assert.Contains("title similarity 1.00 +45", unchanged[0].Signals);
+    }
+
+    [Fact]
     public void Rank_CandidatesThatWereNotChecked_GetNoEpisodeSignal()
     {
         var query = new MediaQuery { Kind = MediaKind.Series, Title = "Dune", Year = 2021, SeasonNumber = 1, EpisodeNumber = 1 };

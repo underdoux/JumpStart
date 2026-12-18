@@ -119,7 +119,7 @@ internal sealed class TmdbAdapter : IMetadataSourceAdapter, IEpisodeDateLookup
         {
             case MediaKind.Movie:
                 var movie = await GetAsync<TmdbMovie>(
-                    $"movie/{id}?language={language}&append_to_response=credits,release_dates,images,keywords,external_ids&include_image_language={imageLanguages}",
+                    $"movie/{id}?language={language}&append_to_response=credits,release_dates,images,keywords,alternative_titles,external_ids&include_image_language={imageLanguages}",
                     _detailsCache,
                     query.RefreshCache,
                     cancellationToken).ConfigureAwait(false);
@@ -224,7 +224,7 @@ internal sealed class TmdbAdapter : IMetadataSourceAdapter, IEpisodeDateLookup
     }
 
     private static string SeriesPath(int id, string language, string imageLanguages)
-        => $"tv/{id}?language={language}&append_to_response=credits,content_ratings,images,keywords,external_ids&include_image_language={imageLanguages}";
+        => $"tv/{id}?language={language}&append_to_response=credits,content_ratings,images,keywords,alternative_titles,external_ids&include_image_language={imageLanguages}";
 
     private static string SeasonPath(int id, int seasonNumber, string language, string imageLanguages)
         => string.Create(CultureInfo.InvariantCulture, $"tv/{id}/season/{seasonNumber}?language={language}&append_to_response=images,external_ids&include_image_language={imageLanguages}");
