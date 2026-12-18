@@ -8,6 +8,7 @@ using JumpStart.Providers.Http;
 using JumpStart.Providers.Omdb;
 using JumpStart.Providers.Tmdb;
 using JumpStart.Providers.Trakt;
+using JumpStart.Providers.Tvdb;
 using JumpStart.Tests.TestSupport;
 
 namespace JumpStart.Tests.Providers;
@@ -19,10 +20,12 @@ internal sealed class ProviderTestHost : IDisposable
     public const string OmdbKey = "omdbSECRET42";
     public const string TraktKey = "traktCLIENTsecret0123456789";
     public const string FanartKey = "fanartPROJECTkey0123456789";
+    public const string TvdbKey = "tvdbPROJECTkey-0123456789";
+    public const string TvdbPin = "PIN98765";
 
     public ProviderTestHost(params (SecretKind Kind, string Value)[] secrets)
     {
-        Secrets = new FakeSecretStore(secrets.Length > 0 ? secrets : [(SecretKind.TmdbApiKey, TmdbKey), (SecretKind.OmdbApiKey, OmdbKey), (SecretKind.TraktClientId, TraktKey), (SecretKind.FanartTvApiKey, FanartKey)]);
+        Secrets = new FakeSecretStore(secrets.Length > 0 ? secrets : [(SecretKind.TmdbApiKey, TmdbKey), (SecretKind.OmdbApiKey, OmdbKey), (SecretKind.TraktClientId, TraktKey), (SecretKind.FanartTvApiKey, FanartKey), (SecretKind.TvdbApiKey, TvdbKey), (SecretKind.TvdbSubscriberPin, TvdbPin)]);
         Health = new ProviderHealthMonitor(TimeProvider.System);
         var factory = new FakeHttpClientFactory(Handler, new Dictionary<string, Uri>
         {
@@ -31,6 +34,7 @@ internal sealed class ProviderTestHost : IDisposable
             [ProviderHttpClient.ClientName(MetadataSource.Trakt)] = TraktAdapter.BaseAddress,
             [ProviderHttpClient.ClientName(MetadataSource.AniList)] = AniListAdapter.BaseAddress,
             [ProviderHttpClient.ClientName(MetadataSource.FanartTv)] = FanartTvAdapter.BaseAddress,
+            [ProviderHttpClient.ClientName(MetadataSource.Tvdb)] = TvdbAdapter.BaseAddress,
         });
         Http = new ProviderHttpClient(factory, Cache, Health, Configuration, TimeProvider.System, Logger) { RetryBaseDelay = TimeSpan.Zero };
         Tmdb = new TmdbAdapter(Http, Secrets, Configuration);
@@ -38,6 +42,7 @@ internal sealed class ProviderTestHost : IDisposable
         Trakt = new TraktAdapter(Http, Secrets, Configuration, Health);
         AniList = new AniListAdapter(Http, Configuration);
         FanartTv = new FanartTvAdapter(Http, Secrets, Configuration, Health);
+        Tvdb = new TvdbAdapter(Http, Secrets, Configuration, Health, Time);
     }
 
     public FakeHttpHandler Handler { get; } = new();
@@ -63,6 +68,10 @@ internal sealed class ProviderTestHost : IDisposable
     public AniListAdapter AniList { get; }
 
     public FanartTvAdapter FanartTv { get; }
+
+    public TvdbAdapter Tvdb { get; }
+
+    public FakeTime Time { get; } = new();
 
     public void Dispose()
     {

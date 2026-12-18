@@ -1,0 +1,19 @@
+{
+  "status": "success",
+  "data": {
+    "id": 349232,
+    "seriesId": 81189,
+    "name": "Pilot",
+    "aired": "2008-01-20",
+    "runtime": 58,
+    "overview": "Walter White starts a new career.",
+    "seasonNumber": 1,
+    "number": 1,
+    "absoluteNumber": 1,
+    "remoteIds": [ { "id": "tt0959621", "type": 2, "sourceName": "IMDB" } ],
+    "translations": {
+      "nameTranslations": [ { "name": "Pilot", "language": "eng", "isPrimary": true } ],
+      "overviewTranslations": [ { "overview": "Diagnosed with cancer, Walter White starts cooking.", "language": "eng" } ]
+    }
+  }
+}

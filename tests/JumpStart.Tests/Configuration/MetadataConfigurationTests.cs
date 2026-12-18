@@ -19,6 +19,7 @@ public class MetadataConfigurationTests
         Assert.True(config.EnableOmdb);
         Assert.True(config.EnableTrakt);
         Assert.True(config.EnableFanartTv);
+        Assert.True(config.EnableTvdb);
         Assert.False(config.EnableAniList);
         Assert.False(config.EnableImdbDataset);
         Assert.Equal(80, config.MetadataMinimumConfidence);

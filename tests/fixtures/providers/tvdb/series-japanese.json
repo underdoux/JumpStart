@@ -1,0 +1,17 @@
+{
+  "status": "success",
+  "data": {
+    "id": 424536,
+    "name": "葬送のフリーレン",
+    "overview": "魔王を倒した勇者一行の後日譚。",
+    "originalLanguage": "jpn",
+    "firstAired": "2023-09-29",
+    "averageRuntime": 24,
+    "status": { "id": 1, "name": "Continuing" },
+    "genres": [ { "id": 1, "name": "Animation" } ],
+    "translations": {
+      "nameTranslations": [ { "name": "葬送のフリーレン", "language": "jpn", "isPrimary": true } ],
+      "overviewTranslations": [ { "overview": "魔王を倒した勇者一行の後日譚。", "language": "jpn" } ]
+    }
+  }
+}
