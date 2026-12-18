@@ -69,4 +69,5 @@ All notable changes to Jump Start are documented here. The format follows [Keep 
 
 ### Notes
 
+- API keys are not encrypted on disk, by decision: an encryption key on the same disk would not protect them, and a key lost on restart would make every saved key unreadable. They stay in a separate file that, on Linux and macOS, only the Jellyfin account can read, and the dashboard now says so.
 - Media organization runs only when an administrator approves it on the dashboard's Organize tab or through the API; nothing runs automatically. The metadata engine has not yet been tested against the live TMDB and OMDb services with valid keys.
