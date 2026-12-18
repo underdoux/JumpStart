@@ -12,13 +12,13 @@
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Jellyfin%2012.x-00A4DC)](https://jellyfin.org)
 [![.NET](https://img.shields.io/badge/.NET-10-512BD4)](https://dotnet.microsoft.com)
-[![Version](https://img.shields.io/badge/version-0.1.0--alpha-orange)](CHANGELOG.md)
-[![Status](https://img.shields.io/badge/status-early%20development-red)](DEVELOPMENT_STATUS.md)
+[![Version](https://img.shields.io/badge/version-0.1.0%20pre--release-orange)](CHANGELOG.md)
+[![Status](https://img.shields.io/badge/status-pre--release-orange)](DEVELOPMENT_STATUS.md)
 [![CI](https://github.com/underdoux/JumpStart/actions/workflows/ci.yml/badge.svg)](https://github.com/underdoux/JumpStart/actions/workflows/ci.yml)
 [![Code style](https://img.shields.io/badge/code%20style-analyzers%20%2B%20StyleCop-blueviolet)](.editorconfig)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](docs/DEVELOPMENT.md)
 
-> ⚠️ **Early development.** Jump Start is not usable yet. Metadata enrichment and media organization are still being built. Do not install it on a server you rely on. Progress is tracked in [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
+> ⚠️ **Pre-release 0.1.0, for trying out.** Every feature is built and has automatic tests, but Jump Start has not yet been tried on a real library with real provider keys. Try it on a test server or after a backup. Dry run is on by default, and no file moves without an administrator's approval. Progress is tracked in [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
 
 Jump Start is a native plugin for [Jellyfin](https://jellyfin.org) 12.x. It is planned to combine two systems:
 
@@ -40,7 +40,17 @@ Jump Start is a native plugin for [Jellyfin](https://jellyfin.org) 12.x. It is p
 | 9. Dashboard | 🟡 All sections built; real-browser check open |
 | 10. Advanced | ✅ Built: Trakt ratings, AniList scores, Fanart.tv images, TheTVDB, the metadata quality score, duplicate candidates and missing-image fetching (absolute-number anime ordering waits for an authorized provider) |
 | 11. GitHub automation | ✅ Built: release workflow, plugin manifest, code checks and contributor templates |
-| 12. QA and release | 🟡 Started: [release readiness](docs/RELEASE_READINESS.md) checked; the release waits for the owner |
+| 12. QA and release | 🟡 0.1.0 pre-release prepared ([release readiness](docs/RELEASE_READINESS.md)); the TMDB logo and an install on a real server are open |
+
+## Installing
+
+Jump Start needs Jellyfin 12.x.
+
+1. In Jellyfin, open *Dashboard → Plugins → Repositories* and add a repository named `Jump Start` with the address `https://underdoux.github.io/JumpStart/manifest.json`.
+2. Open the *Catalog*, choose **Jump Start** and install it.
+3. Restart Jellyfin. Jump Start appears under *Dashboard → Plugins* and in the sidebar.
+
+Each release is also attached to [GitHub Releases](https://github.com/underdoux/JumpStart/releases) with its MD5 and SHA-256 checksums.
 
 ## Documentation
 

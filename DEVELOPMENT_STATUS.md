@@ -3,10 +3,10 @@
 > Read this file and inspect the source tree before continuing work in a new session. A feature counts as implemented only if its code and tests exist; documentation alone does not count. The rules for working in this repository are in [AGENTS.md](AGENTS.md).
 
 **Last updated:** 2026-12-18
-**Current phase:** Phase 10 (advanced providers and checks) is built as planned; absolute-number anime ordering waits for an authorized provider (Later list). Phase 11 (GitHub automation) is built; switching on GitHub Pages waits for the first release. Phase 12 (QA and release) is next, and a release needs the owner's go-ahead. Phase 9 (dashboard) is built; only the real-browser walkthrough under Live checks is open. Phases 1–5, 7 and 8 are done; Phase 6 is done except for the live checks listed under Known issues.
-**Being merged:** branch `claude/jumpstart-phase6-skpccx`: release readiness report ([docs/RELEASE_READINESS.md](docs/RELEASE_READINESS.md)) and the Data sources and credits section.
-**Next task:** Phase 12: the steps under "Before the first release" in [RELEASE_READINESS](docs/RELEASE_READINESS.md#before-the-first-release) (no tag or release without the owner's go-ahead).
-**Latest on `main`:** PR #50 (anime in the inbox goes to the Anime root when one is set; SQLite pools are cleared per database only).
+**Current phase:** Phase 12 (QA and release): the owner chose to publish 0.1.0 as a pre-release; the CHANGELOG entry is written and the tag follows once this branch is merged. Phases 1–11 are built; the live checks with real keys, a real cross-drive move and a real browser are open under Known issues, and absolute-number anime ordering waits for an authorized provider (Later list).
+**Being merged:** branch `claude/jumpstart-phase6-skpccx`: 0.1.0 release notes in the CHANGELOG, install steps in the README.
+**Next task:** tag `v0.1.0`, switch on GitHub Pages for `gh-pages`, then check the published release and manifest ([RELEASE_READINESS](docs/RELEASE_READINESS.md#before-the-first-release)).
+**Latest on `main`:** PR #51 (release readiness report and the Data sources and credits section).
 
 ## Project identity
 
@@ -15,7 +15,7 @@
 | Product | Jump Start — Jellyfin Metadata Enricher & Intelligent Media Organizer |
 | Namespace / assembly | `JumpStart` / `JumpStart.dll` |
 | Plugin GUID | `869d2f4b-0e87-4de9-b59b-4c4c1fa12ca2` (permanent) |
-| Version | 0.1.0 (unreleased) |
+| Version | 0.1.0 (pre-release, owner's choice on 2026-12-18) |
 | Target | Jellyfin 12.x, compiled against 12.0.0, `targetAbi 12.0.0.0`, `net10.0` |
 | Repository | https://github.com/underdoux/JumpStart (**public** since 2026-12-07), default branch `main` |
 | Branches | `main` (Phases 1–7; protected: pull request plus Linux and Windows CI checks required). PRs are squash-merged |
@@ -228,9 +228,9 @@ Phase 2 correction: Dependabot ignores `Jellyfin.*` and `Microsoft.Data.Sqlite` 
 - Not implemented yet: `metadata_history` table (Phase 9).
 - Jellyfin enforces locked fields; provenance can record a value Jellyfin then kept locked. Since 2026-12-18 the Ratings tab marks such fields as locked, so it no longer shows them as applied (JELLYFIN_INTEGRATION §3).
 - repo.jellyfin.org publishes no checksums; the dev-server script pins hashes recorded at first download.
-- GitHub Pages is not switched on yet. Before the first release the owner (or an agent with the owner's go-ahead) sets Pages to publish the `gh-pages` branch; the manifest address is then `https://underdoux.github.io/JumpStart/manifest.json`.
+- GitHub Pages is not switched on yet. The `gh-pages` branch is created by the first release; Pages is then set to publish it (the owner agreed on 2026-12-18), and the manifest address is `https://underdoux.github.io/JumpStart/manifest.json`.
 - The GitHub social preview must be uploaded by hand in the repository settings (no API).
-- **TMDB logo missing from the credits.** TMDB's terms ask for one of its approved logos next to the notice. The notice and IMDb's required "Information courtesy of IMDb" line are on the Settings tab under Data sources and credits, but the approved logo file has to come from themoviedb.org, which the build environment cannot reach. Add it before the first release.
+- **TMDB logo missing from the credits.** TMDB's terms ask for one of its approved logos next to the notice. The notice and IMDb's required "Information courtesy of IMDb" line are on the Settings tab under Data sources and credits, but the approved logo file has to come from themoviedb.org, which the build environment cannot reach. 0.1.0 ships with the text notice only; the logo follows in the next version once the owner supplies the file.
 
 ## Blockers
 
@@ -249,6 +249,7 @@ Newest first. Older ones are in [PRD §5](docs/PRD.md#5-confirmed-product-decisi
 |---|---|
 | 2026-12-18 | The owner installs Jump Start on their own Jellyfin only once everything is finished; do not ask them to try parts before that |
 | 2026-12-18 | Build the option to remove the original after a verified cross-volume copy; it stays off until the owner turns it on |
+| 2026-12-18 | The first release is 0.1.0, published as a pre-release for trying out; GitHub Pages serves the plugin repository from `gh-pages` |
 | 2026-12-18 | Coding agents merge their own pull requests once all required checks pass, and carry on through the remaining phases without asking; publishing a release and any feature that deletes media files still need the owner |
 | 2026-12-18 | Files are moved one at a time; the unused `MaxConcurrentFileOperations` setting is removed |
 | 2026-12-18 | Automatic mode only prepares a plan; every move waits for approval on the Organize tab (ADR-015) |
@@ -310,4 +311,4 @@ One PR each, in this order. A change to a safe default, or anything that deletes
 - Phase 9 dashboard: every section of PRD D-1 now has a place (Overview = Status, Providers, rating settings and Organizer settings on the Settings tab; Preview = Organize; Queue on Organize; History; per-item ratings and field sources on the Ratings tab; Maintenance). What is left is the real-browser walkthrough under item 2, Live checks.
 - Phase 10, one PR each: ~~Trakt ratings~~ done; ~~AniList~~ done (scores only; AniList numbering for absolute-numbered anime is a separate item); ~~Fanart.tv artwork~~ done; ~~TheTVDB~~ done (series and episodes; absolute ordering is the separate item below); ~~metadata quality score and missing-data list (M-13)~~ done; ~~duplicate candidates (O-12)~~ done (within a plan and against the destination folder); ~~artwork management~~ done (fetch missing images).
 - Absolute-number anime ordering, which needs an authorized provider (left over from Phase 10).
-- Phase 11: built. Left for the owner: switch on GitHub Pages for the `gh-pages` branch before the first release, and optionally private vulnerability reporting.
+- Phase 11: built. Left: switch on GitHub Pages for the `gh-pages` branch after the first release creates it (owner agreed), and optionally private vulnerability reporting.
