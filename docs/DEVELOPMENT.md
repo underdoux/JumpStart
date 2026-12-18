@@ -77,8 +77,8 @@ Never add real media folders to this server. Use generated sample files only.
 A release is published only with the owner's go-ahead.
 
 1. Move the Unreleased notes in `CHANGELOG.md` under `## [X.Y.Z] - YYYY-MM-DD` and set the version in `Directory.Build.props` and `build.yaml` (`scripts/check-versions.sh` must pass). Merge that through a pull request.
-2. Tag the merged commit on `main`: `git tag vX.Y.Z <sha> && git push origin vX.Y.Z`.
-3. `release.yml` builds, tests, packages, publishes the release (a pre-release for 0.x) and adds the version to `manifest.json` on the `gh-pages` branch.
+2. Tag the merged commit on `main`: `git tag vX.Y.Z <sha> && git push origin vX.Y.Z`. Without git, publish a release on GitHub instead (Releases → Draft a new release → choose a tag → type `vX.Y.Z` → target `main` → Publish release); that makes the tag. Leave its description empty to get the CHANGELOG notes.
+3. `release.yml` builds, tests, packages, publishes the release (a pre-release for 0.x) and adds the version to `manifest.json` on the `gh-pages` branch. For a release made on GitHub's page it adds the package and checksums to that release instead, and never replaces a file already attached.
 4. Make sure GitHub Pages publishes the `gh-pages` branch (Settings → Pages). The first release creates the branch, so this is set once, after it. The manifest is then at `https://underdoux.github.io/JumpStart/manifest.json`.
 
 To try the packaging without publishing, run the Release workflow by hand (Actions → Release → Run workflow), or locally:
