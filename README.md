@@ -38,7 +38,7 @@ Jump Start is a native plugin for [Jellyfin](https://jellyfin.org) 12.x. It is p
 | 7. Sidecars | ✅ Done |
 | 8. Automatic processing | ✅ Done (plans only; moves wait for approval) |
 | 9. Dashboard | 🟡 All sections built; real-browser check open |
-| 10. Advanced | 🟡 Started: Trakt ratings, AniList scores, Fanart.tv images, TheTVDB, the metadata quality score and duplicate candidates built |
+| 10. Advanced | ✅ Built: Trakt ratings, AniList scores, Fanart.tv images, TheTVDB, the metadata quality score, duplicate candidates and missing-image fetching (absolute-number anime ordering waits for an authorized provider) |
 | 11–12 | ⏳ Planned |
 
 ## Documentation

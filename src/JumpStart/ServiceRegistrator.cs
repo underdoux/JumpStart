@@ -57,6 +57,7 @@ public class ServiceRegistrator : IPluginServiceRegistrator
         AddHttpClients(serviceCollection);
         serviceCollection.AddSingleton<ProviderHttpClient>();
         serviceCollection.AddSingleton<ArtworkDownloader>();
+        serviceCollection.AddSingleton<IMissingArtworkRefresher, JellyfinMissingArtworkRefresher>();
 
         serviceCollection.AddSingleton<TmdbAdapter>();
         serviceCollection.AddSingleton<OmdbAdapter>();

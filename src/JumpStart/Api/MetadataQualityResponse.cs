@@ -17,6 +17,9 @@ public sealed class MetadataQualityResponse
     /// <summary>Gets how many items have incomplete metadata.</summary>
     public required int Incomplete { get; init; }
 
+    /// <summary>Gets how many incomplete items lack a poster, backdrop or logo that Jellyfin could fetch.</summary>
+    public int MissingArtwork { get; init; }
+
     /// <summary>Gets the incomplete items with the lowest scores first, at most the requested number.</summary>
     public required IReadOnlyList<MetadataQualityItem> Items { get; init; }
 }

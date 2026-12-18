@@ -10,6 +10,7 @@ using Jellyfin.Data.Enums;
 using JumpStart.Api;
 using JumpStart.Configuration;
 using JumpStart.Core.Enums;
+using JumpStart.Jellyfin;
 using JumpStart.Tests.FileOperations;
 using JumpStart.Tests.Providers;
 using JumpStart.Tests.TestSupport;
@@ -27,11 +28,12 @@ namespace JumpStart.Tests.Api;
 public sealed class MetadataControllerTests : IDisposable
 {
     private readonly ProviderTestHost _host = new();
+    private readonly RecordingArtworkRefresher _artwork = new();
     private readonly MetadataController _controller;
 
     public MetadataControllerTests()
     {
-        _controller = new MetadataController([_host.Tmdb, _host.Omdb, _host.Trakt, _host.FanartTv, _host.Tvdb], _host.Health, new InMemoryEnrichmentStore(), new EnrichmentSettingsSource(_host.Configuration), null!);
+        _controller = new MetadataController([_host.Tmdb, _host.Omdb, _host.Trakt, _host.FanartTv, _host.Tvdb], _host.Health, new InMemoryEnrichmentStore(), new EnrichmentSettingsSource(_host.Configuration), null!, _artwork);
     }
 
     public void Dispose() => _host.Dispose();
@@ -68,7 +70,7 @@ public sealed class MetadataControllerTests : IDisposable
             return null;
         };
 
-        return new MetadataController([_host.Tmdb, _host.Omdb, _host.Trakt, _host.FanartTv, _host.Tvdb], _host.Health, new InMemoryEnrichmentStore(), new EnrichmentSettingsSource(_host.Configuration), library);
+        return new MetadataController([_host.Tmdb, _host.Omdb, _host.Trakt, _host.FanartTv, _host.Tvdb], _host.Health, new InMemoryEnrichmentStore(), new EnrichmentSettingsSource(_host.Configuration), library, _artwork);
     }
 
     [Fact]
@@ -144,6 +146,7 @@ public sealed class MetadataControllerTests : IDisposable
         Assert.Equal(1, report.Complete);
         Assert.Equal(3, report.Incomplete);
         Assert.Equal(68.8, report.Average);
+        Assert.Equal(2, report.MissingArtwork);
         Assert.Collection(
             report.Items,
             first =>
@@ -208,6 +211,61 @@ public sealed class MetadataControllerTests : IDisposable
     }
 
     [Fact]
+    public void FillMissingArtwork_WithoutApproval_IsConflict_AndQueuesNothing()
+    {
+        var queries = new List<InternalItemsQuery>();
+        var controller = WithLibrary(queries, [new Movie { Id = Guid.NewGuid(), Name = "Cube" }]);
+
+        Assert.IsType<ConflictObjectResult>(controller.FillMissingArtwork(null, approved: false).Result);
+        Assert.Empty(queries);
+        Assert.Empty(_artwork.Queued);
+    }
+
+    [Fact]
+    public void FillMissingArtwork_QueuesOnlyItemsThatLackImages_LeastCompleteFirst()
+    {
+        var complete = CompleteMovie("Alien");
+        var noOverview = CompleteMovie("Brazil");
+        noOverview.Overview = null;
+        var noLogo = CompleteMovie("Heat");
+        noLogo.ImageInfos = [.. noLogo.ImageInfos.Where(i => i.Type != ImageType.Logo)];
+        var bare = new Movie { Id = Guid.NewGuid(), Name = "Cube" };
+        var controller = WithLibrary([], [complete, noOverview, noLogo, bare]);
+
+        var result = controller.FillMissingArtwork(" movie ", approved: true).Value!;
+
+        Assert.Equal(2, result.Queued);
+        Assert.Equal(0, result.Remaining);
+        Assert.Equal([bare.Id, noLogo.Id], _artwork.Queued);
+    }
+
+    [Fact]
+    public void FillMissingArtwork_QueuesAtMostTheCap_AndReportsTheRest()
+    {
+        var items = Enumerable.Range(0, MetadataController.MaxArtworkItems + 3)
+            .Select(i => (BaseItem)new Movie { Id = Guid.NewGuid(), Name = $"Movie {i:D3}" })
+            .ToList();
+        var controller = WithLibrary([], items);
+
+        var result = controller.FillMissingArtwork(null, approved: true).Value!;
+
+        Assert.Equal(MetadataController.MaxArtworkItems, result.Queued);
+        Assert.Equal(3, result.Remaining);
+        Assert.Equal(MetadataController.MaxArtworkItems, _artwork.Queued.Count);
+        Assert.Equal(items[0].Id, _artwork.Queued[0]);
+    }
+
+    [Fact]
+    public void FillMissingArtwork_UnknownKind_IsBadRequest_EvenWhenApproved()
+    {
+        var queries = new List<InternalItemsQuery>();
+
+        Assert.IsType<BadRequestObjectResult>(WithLibrary(queries, []).FillMissingArtwork("Season", approved: true).Result);
+        Assert.Empty(queries);
+        Assert.Empty(_artwork.Queued);
+    }
+
+    [Fact]
     public void Controller_RequiresAdministrator()
     {
         var authorize = typeof(MetadataController).GetCustomAttributes(typeof(AuthorizeAttribute), inherit: true).Cast<AuthorizeAttribute>().Single();
@@ -256,5 +314,12 @@ public sealed class MetadataControllerTests : IDisposable
 
         Assert.False(result.Success);
         Assert.Contains("401", result.Message, StringComparison.Ordinal);
+    }
+
+    private sealed class RecordingArtworkRefresher : IMissingArtworkRefresher
+    {
+        public List<Guid> Queued { get; } = [];
+
+        public void QueueMissingImages(Guid itemId) => Queued.Add(itemId);
     }
 }
