@@ -4,9 +4,9 @@
 
 **Last updated:** 2026-12-18
 **Current phase:** Phase 10 (advanced providers and checks) is built as planned; absolute-number anime ordering waits for an authorized provider (Later list). Phase 11 (GitHub automation) is built; switching on GitHub Pages waits for the first release. Phase 12 (QA and release) is next, and a release needs the owner's go-ahead. Phase 9 (dashboard) is built; only the real-browser walkthrough under Live checks is open. Phases 1–5, 7 and 8 are done; Phase 6 is done except for the live checks listed under Known issues.
-**Being merged:** branch `claude/jumpstart-phase6-skpccx`: issue and pull request templates and community documents.
+**Being merged:** branch `claude/jumpstart-phase6-skpccx`: Phase 12 live checks, and an undo into the inbox no longer waits for Jellyfin.
 **Next task:** Phase 12: QA and release preparation (no tag or release without the owner's go-ahead). See [Next actions](#next-actions).
-**Latest on `main`:** PR #43 (code-quality workflow).
+**Latest on `main`:** PR #44 (community documents and templates).
 
 ## Project identity
 
@@ -193,10 +193,10 @@ An inbox item, or a film Jellyfin added to a library, moves only when an adminis
 
 - `dotnet build JumpStart.slnx -c Release --no-restore`: succeeded, 0 warnings, 0 errors (Jellyfin 12.0.0).
 - `dotnet format JumpStart.slnx --verify-no-changes --no-restore`: clean.
-- `dotnet test JumpStart.slnx -c Release --no-build`: 615 passed, 0 failed, 0 skipped (Linux).
+- `dotnet test JumpStart.slnx -c Release --no-build`: 618 passed, 0 failed, 0 skipped (Linux).
 - Provider tests use **synthetic** fixtures written from the TMDB, OMDb, Trakt, AniList, Fanart.tv and TheTVDB API references (`tests/fixtures/providers/README.md`), not recorded responses. They will be compared with real responses during the live smoke test.
 - Live check on Jellyfin 12.4.0 built from the `v12.4` source tag (2026-12-18, no web client): the plugin loads, migrations 1–4 apply, `Health`, `Secrets`, `Providers` and the configuration page answer; without a token the API returns 401; a saved key shows only as set and appears in no log or configuration file; `Providers/{source}/Test` returns a plain message without a key and on a connection failure. TMDB and OMDb were not reachable from the build environment, so no live provider call and no live move were made. This check found the plan failure fixed under Fixed in the changelog, and that approving an item of a plan just made returned 404 because the plan was never stored (also fixed).
-- Live spikes on Jellyfin 12.4.0: S1–S6 passed for items with a shared provider ID. See [JELLYFIN_INTEGRATION.md §7](docs/JELLYFIN_INTEGRATION.md#7-phase-2-spike-verify-before-building-on-it). Inbox moves have not been tried on a live server.
+- Live spikes on Jellyfin 12.4.0: S1–S6 passed for items with a shared provider ID. See [JELLYFIN_INTEGRATION.md §7](docs/JELLYFIN_INTEGRATION.md#7-phase-2-spike-verify-before-building-on-it). Phase 12 live checks (2026-12-18), with generated videos and test answers placed in the provider cache because TMDB cannot be reached from the build environment: a watched movie with no provider ID kept its watched status through a move and its undo; an inbox file moved into the Movies root and was undone, with the same SHA-256 before and after; two inbox files of the same movie in the same quality were flagged as duplicates; execution was refused with dry run on, without approval, after the file changed, and for a non-administrator (403 on every Jump Start endpoint tried); closing the request during a move did not stop it (the move finished and Jellyfin found the file); planning 10,000 movies with subtitles took about 2 seconds with a stand-in provider.
 
 ## Architecture decisions
 
@@ -206,7 +206,7 @@ Phase 2 correction: Dependabot ignores `Jellyfin.*` and `Microsoft.Data.Sqlite` 
 
 ## Known issues / open verifications
 
-- **S5/S6 limitation:** a generated movie with a shared TMDb ID was rediscovered at its new path and retained `Played=true`/`PlayCount=1` after the move. A control item without a provider ID became unwatched; Jellyfin has no shared user-data key for `ReattachUserDataAsync` in that case. Jump Start now snapshots and restores watch data itself for that case (2026-12-17); this has unit coverage and still needs a live repeat of S5/S6. See [JELLYFIN_INTEGRATION.md §5](docs/JELLYFIN_INTEGRATION.md#5-library-synchronization-after-rename--move).
+- **A move or undo keeps the browser waiting up to two minutes.** The request returns after Jellyfin has found the file at its new path (about 105 seconds in the live check), because watch data is restored then. If the browser or a proxy in front of Jellyfin gives up first, the dashboard shows an error, but the move still finishes; the History tab shows the result. An undo that returns a file to the inbox no longer waits (2026-12-18).
 - Dashboard JavaScript has been checked only in jsdom against a mocked `ApiClient` (2026-12-18). It has not run in a real browser on a Jellyfin server, so Jellyfin's own `ApiClient`, styles and dialogs are unverified.
 - **A prepared plan is lost on restart.** Automatic mode keeps its inbox plan in memory. After a restart the Organize tab says so, and the next full scan plans the inbox again.
 - **Approved items stay in a prepared plan.** The Organize tab opens the plan as it was prepared; items moved since then fail with a plain message when approved again. Making a new plan shows the current inbox.
@@ -275,8 +275,6 @@ A retained source (inbox on another volume) stays in the inbox and is planned ag
 
 Can run at any time. Use a throwaway library with generated files.
 
-- Inbox move and rollback between two folders, with Jellyfin watching the library.
-- Repeat S5/S6 with the item that has no provider ID, to confirm that watched status is restored.
 - Walk through the dashboard's Organize, History, Ratings and Maintenance tabs in a real browser: plan, move, undo, the dry-run block, the inbox queue, an item's ratings, clearing the cache, and keyboard only.
 
 ### 3. Owner tasks

@@ -76,6 +76,7 @@ All notable changes to Jump Start are documented here. The format follows [Keep 
 
 ### Fixed
 
+- Undoing a move that returns a file to the inbox kept the page waiting about two minutes for Jellyfin to find a file it never indexes. It now finishes in about a second.
 - A finished download in the inbox could wait up to 10 minutes before it was noticed, when its recheck fell due while the same file was still being checked. Such a recheck now runs as soon as the check ends.
 - A rejected API key now shows only the reason (for example "The value is empty."), without the technical ending `(Parameter 'value')`.
 - The settings page asked for confirmation that automatic rename + move would "move files without asking". That was never true and is now ruled out; the setting's description says it has no effect.
