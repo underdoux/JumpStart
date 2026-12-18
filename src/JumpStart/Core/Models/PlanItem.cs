@@ -43,4 +43,17 @@ public sealed record PlanItem
 
     /// <summary>Gets the collisions found.</summary>
     public IReadOnlyList<PlanCollision> Collisions { get; init; } = [];
+
+    /// <summary>
+    /// Gets other videos that look like the same movie or episode in the same version: another file in this plan with the
+    /// same identification, resolution, edition and part, or a video with another extension already at the destination's name.
+    /// They are reported for a person to decide; Jump Start never merges or deletes either file.
+    /// </summary>
+    public IReadOnlyList<string> DuplicateCandidates { get; init; } = [];
+
+    /// <summary>
+    /// Gets the identity used to find duplicate candidates within a plan: the matched TMDB subject with resolution, edition and part.
+    /// <see langword="null"/> when the item was not identified with at least high confidence.
+    /// </summary>
+    public string? DuplicateKey { get; init; }
 }

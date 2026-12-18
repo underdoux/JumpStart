@@ -144,6 +144,8 @@ Movie Name (2024)/
 
 Two files are treated as versions of one movie when they resolve to the same external ID with confidence ≥ High and differ in resolution or edition. If they also share resolution and edition, they are a **duplicate candidate**, reported and never merged automatically.
 
+> Implemented state (2026-12-18): within one plan, items identified with confidence of at least 80 (High) that share the TMDB subject (movie, or series with season and episode), the last episode of a multi-episode file, the resolution, the edition and the part are duplicate candidates. Resolution and edition are compared without regard to case, and a missing value matches only another missing value; stacked parts never match each other. A planned item is also a duplicate candidate when its destination folder already holds a video with the planned name and another extension (for example `The Matrix (1999) - 1080p.mp4` next to a planned `.mkv`). Each candidate lists the other paths (`DuplicateCandidates`), gets a reason and is `RequiresReview`, so automatic mode never treats it as ready; its steps stay, so a person can approve the copy to keep. Nothing is merged or deleted. Duplicates of files that are elsewhere in the library, outside the plan and the destination folder, are not found.
+
 **Multi-part movies** keep a part suffix Jellyfin stacks: `Movie Name (2024) - part1.mkv`, `- part2.mkv`.
 
 ### Series

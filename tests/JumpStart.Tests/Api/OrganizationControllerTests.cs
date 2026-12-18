@@ -117,6 +117,20 @@ public sealed class OrganizationControllerTests : IDisposable
         Assert.True(File.Exists(plan.Items[0].DestinationPath));
     }
 
+    [Fact]
+    public async Task PlanRoot_ReturnsDuplicateCandidates()
+    {
+        var plan = CreatePlan();
+        var other = Path.Combine(Root, "inbox", "Arrival.2016.mp4");
+        plan = plan with { Items = [plan.Items[0] with { DuplicateCandidates = [other], DuplicateKey = "movie:tmdb:329865||||" }] };
+        var controller = new OrganizationController(new FixedPlanner(plan), _operations, new FixedConfiguration(new PluginConfiguration { MoviesRootPath = Root, DryRun = false }), _plans);
+
+        var planned = await controller.PlanRoot("Movies", CancellationToken.None);
+
+        var response = Assert.IsType<OrganizationPlanResponse>(planned.Value);
+        Assert.Equal([other], Assert.Single(response.Items).DuplicateCandidates);
+    }
+
     private OrganizationPlan CreatePlan()
     {
         var source = Path.Combine(Root, "inbox", "Arrival_final.mkv");

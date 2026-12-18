@@ -1320,6 +1320,12 @@
                         });
                         cell.appendChild(collisions);
                     }
+                    if (item.DuplicateCandidates && item.DuplicateCandidates.length > 0) {
+                        cell.appendChild(make('p', 'May be the same video (nothing is merged or deleted):'));
+                        var duplicates = make('ul');
+                        item.DuplicateCandidates.forEach(function (path) { duplicates.appendChild(make('li', path, 'jsPath')); });
+                        cell.appendChild(duplicates);
+                    }
                     if (item.Steps && item.Steps.length > 0) {
                         cell.appendChild(make('p', 'Steps:'));
                         var steps = make('ol');

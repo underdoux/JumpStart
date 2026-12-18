@@ -25,6 +25,7 @@ public class OrganizationPlanner
     private readonly IPluginConfigurationAccessor _configuration;
     private readonly MediaScanner _scanner;
     private readonly MediaNameParser _parser = new();
+    private readonly HashSet<string> _videoExtensions;
 
     /// <summary>Initializes a new instance of the <see cref="OrganizationPlanner"/> class.</summary>
     /// <param name="enricher">The metadata enrichment engine.</param>
@@ -34,6 +35,7 @@ public class OrganizationPlanner
         _enricher = enricher ?? throw new ArgumentNullException(nameof(enricher));
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
         _scanner = new MediaScanner(_parser.Options);
+        _videoExtensions = _parser.Options.VideoFileExtensions.ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>Plans a configured root using the saved naming templates and confidence threshold. Never touches files.</summary>
@@ -123,7 +125,7 @@ public class OrganizationPlanner
             RootKind = rootKind,
             RootPath = canonicalRoot,
             CreatedAt = DateTimeOffset.UtcNow,
-            Items = planned,
+            Items = MarkDuplicates(planned),
             OrphanSidecars = scan.OrphanSidecars.Select(f => f.Path).ToList(),
             Skipped = scan.Skipped,
             Truncated = scan.Truncated,
@@ -224,6 +226,49 @@ public class OrganizationPlanner
             Status = status,
             Reasons = [reason],
         };
+
+    /// <summary>
+    /// Marks items of one plan that share a duplicate key: the same matched movie or episode in the same resolution, edition
+    /// and part. Each one names the others and waits for review, so automatic mode moves neither; nothing is merged or deleted.
+    /// </summary>
+    private static List<PlanItem> MarkDuplicates(List<PlanItem> items)
+    {
+        var groups = items
+            .Where(i => i.DuplicateKey is not null)
+            .GroupBy(i => i.DuplicateKey!, StringComparer.Ordinal)
+            .Where(g => g.Count() > 1)
+            .ToDictionary(g => g.Key, g => g.Select(i => i.SourcePath).ToList(), StringComparer.Ordinal);
+        if (groups.Count == 0)
+        {
+            return items;
+        }
+
+        return items
+            .Select(item =>
+            {
+                if (item.DuplicateKey is null || !groups.TryGetValue(item.DuplicateKey, out var paths))
+                {
+                    return item;
+                }
+
+                var what = item.Class is MediaClass.Episode or MediaClass.Special ? "episode" : "movie";
+                var reasons = item.Reasons
+                    .Append("Another file in this plan looks like the same " + what + " in the same version. Both files are kept; choose which one to move.")
+                    .ToList();
+                return item with
+                {
+                    DuplicateCandidates = item.DuplicateCandidates
+                        .Concat(paths.Where(p => !string.Equals(p, item.SourcePath, PathValidator.Comparison)))
+                        .Distinct(PathValidator.Comparer)
+                        .ToList(),
+                    Reasons = reasons,
+                    Status = item.Status == PlanItemStatus.Ready ? PlanItemStatus.RequiresReview : item.Status,
+                };
+            })
+            .ToList();
+    }
+
+    private static string? Normalize(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToUpperInvariant();
 
     private static string? Render(NamingTemplate template, TemplateValues values, bool fileStem)
         => FilenameSanitizer.SanitizeComponent(ComponentRenderer.Render(template, values, fileStem), isFileStem: fileStem);
@@ -430,7 +475,24 @@ public class OrganizationPlanner
             collisions.Add(collision);
         }
 
+        var sameName = FindSameNameVideos(directory, stem, destination, video.File.Path);
+        var subjectId = isEpisode ? query.SeriesIds.Tmdb : record.Ids.Tmdb;
+        var duplicateKey = confidence >= ConfidenceScore.HighThreshold && subjectId is not null
+            ? string.Join(
+                '|',
+                query.SubjectKey(subjectId),
+                values.EpisodeNumberEnd?.ToString(CultureInfo.InvariantCulture),
+                Normalize(values.Resolution),
+                Normalize(values.Edition),
+                values.Part?.ToString(CultureInfo.InvariantCulture))
+            : null;
+
         var reasons = new List<string>();
+        if (sameName.Count > 0)
+        {
+            reasons.Add("The destination folder already has a video with the same name and another file type. It may be the same " + (isEpisode ? "episode" : "movie") + "; both files are kept, so check which one you want.");
+        }
+
         if (confidence < minimumConfidence)
         {
             reasons.Add($"Match confidence {confidence} is below the required {minimumConfidence}.");
@@ -508,7 +570,40 @@ public class OrganizationPlanner
             Reasons = reasons,
             Steps = steps,
             Collisions = collisions,
+            DuplicateCandidates = sameName,
+            DuplicateKey = duplicateKey,
         };
+    }
+
+    /// <summary>
+    /// Lists videos in the destination folder that have the planned name with another extension. Reads only; a folder that
+    /// does not exist or cannot be read gives none.
+    /// </summary>
+    private List<string> FindSameNameVideos(string directory, string stem, string destination, string source)
+    {
+        if (!Directory.Exists(directory))
+        {
+            return [];
+        }
+
+        try
+        {
+            var options = new EnumerationOptions { RecurseSubdirectories = false, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System };
+            return Directory.EnumerateFiles(directory, "*", options)
+                .Where(path => !string.Equals(path, destination, PathValidator.Comparison) && !string.Equals(path, source, PathValidator.Comparison))
+                .Where(path => _videoExtensions.Contains(Path.GetExtension(path))
+                    && string.Equals(Path.GetFileNameWithoutExtension(path), stem, PathValidator.Comparison))
+                .Order(StringComparer.Ordinal)
+                .ToList();
+        }
+        catch (IOException)
+        {
+            return [];
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return [];
+        }
     }
 
     /// <summary>Remembers, for one plan, that the identity provider could not be reached.</summary>

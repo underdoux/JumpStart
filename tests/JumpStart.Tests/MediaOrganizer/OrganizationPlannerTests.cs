@@ -320,6 +320,7 @@ public sealed class OrganizationPlannerTests
             new[] { "Sample Movie (2020) - Part 01.mkv", "Sample Movie (2020) - Part 02.mkv" },
             plan.Items.Select(item => Path.GetFileName(item.DestinationPath!)).OrderBy(name => name, StringComparer.Ordinal).ToArray());
         Assert.All(plan.Items, item => Assert.Equal(PlanItemStatus.Ready, item.Status));
+        Assert.All(plan.Items, item => Assert.Empty(item.DuplicateCandidates)); // parts of one movie are not duplicates
     }
 
     [Fact]
@@ -418,6 +419,121 @@ public sealed class OrganizationPlannerTests
         var item = Assert.Single(plan.Items);
         Assert.Equal(PlanItemStatus.Blocked, item.Status);
         Assert.Contains("overlap", item.Reasons[0], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task SameMovieInTheSameQualityTwice_IsADuplicateCandidate_AndNothingIsReady()
+    {
+        using var temp = new TempDirectory();
+        var inbox = Directory.CreateDirectory(temp.Combine("inbox")).FullName;
+        var movies = Directory.CreateDirectory(temp.Combine("movies")).FullName;
+        var mkv = Path.Combine(inbox, "The.Matrix.1999.1080p.mkv");
+        var mp4 = Path.Combine(inbox, "the matrix (1999) 1080P.mp4");
+        await File.WriteAllTextAsync(mkv, "one", TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(mp4, "two", TestContext.Current.CancellationToken);
+        var planner = new OrganizationPlanner(new FixedEnricher(Record("The Matrix", 1999, "603"), 100), new FakeConfigurationAccessor());
+
+        var plan = await planner.PlanAsync(inbox, OrganizerRootKind.Inbox, 100, 95, NamingTemplateSet.Default, TestContext.Current.CancellationToken, LibraryRoots(movies: movies));
+
+        Assert.Equal(2, plan.Items.Count);
+        var first = Assert.Single(plan.Items, i => i.SourcePath == mkv);
+        var second = Assert.Single(plan.Items, i => i.SourcePath == mp4);
+        Assert.Equal([mp4], first.DuplicateCandidates);
+        Assert.Equal([mkv], second.DuplicateCandidates);
+        Assert.Equal(first.DuplicateKey, second.DuplicateKey);
+        Assert.All(plan.Items, item =>
+        {
+            Assert.Equal(PlanItemStatus.RequiresReview, item.Status);
+            Assert.Empty(item.Collisions); // different file types plan to different names
+            Assert.NotEmpty(item.Steps); // a person can still approve the one to keep
+            Assert.Contains(item.Reasons, r => r.Contains("same movie in the same version", StringComparison.Ordinal));
+        });
+        Assert.True(File.Exists(mkv));
+        Assert.True(File.Exists(mp4));
+    }
+
+    [Fact]
+    public async Task SameMovieInDifferentQualities_IsNotADuplicate()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(temp.Combine("The.Matrix.1999.1080p.mkv"), "one", TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(temp.Combine("The.Matrix.1999.2160p.mkv"), "two", TestContext.Current.CancellationToken);
+        var planner = new OrganizationPlanner(new FixedEnricher(Record("The Matrix", 1999, "603"), 100), new FakeConfigurationAccessor());
+
+        var plan = await planner.PlanAsync(temp.Path, OrganizerRootKind.Movies, 100, 95, NamingTemplateSet.Default, TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, plan.Items.Count);
+        Assert.NotEqual(plan.Items[0].DuplicateKey, plan.Items[1].DuplicateKey);
+        Assert.All(plan.Items, item =>
+        {
+            Assert.Equal(PlanItemStatus.Ready, item.Status);
+            Assert.Empty(item.DuplicateCandidates);
+        });
+    }
+
+    [Fact]
+    public async Task MatchBelowHighConfidence_IsNeverCalledADuplicate()
+    {
+        using var temp = new TempDirectory();
+        await File.WriteAllTextAsync(temp.Combine("The.Matrix.1999.1080p.mkv"), "one", TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(temp.Combine("The.Matrix.1999.1080p.mp4"), "two", TestContext.Current.CancellationToken);
+        var planner = new OrganizationPlanner(new FixedEnricher(Record("The Matrix", 1999, "603"), ConfidenceScore.HighThreshold - 1), new FakeConfigurationAccessor());
+
+        var plan = await planner.PlanAsync(temp.Path, OrganizerRootKind.Movies, 100, 50, NamingTemplateSet.Default, TestContext.Current.CancellationToken);
+
+        Assert.All(plan.Items, item =>
+        {
+            Assert.Null(item.DuplicateKey);
+            Assert.Empty(item.DuplicateCandidates);
+            Assert.Equal(PlanItemStatus.Ready, item.Status);
+        });
+    }
+
+    [Fact]
+    public async Task SameEpisodeTwice_IsADuplicateCandidate()
+    {
+        using var temp = new TempDirectory();
+        var first = temp.Combine("Breaking.Bad.S01E02.mkv");
+        var second = temp.Combine("Breaking Bad - 1x02.avi");
+        await File.WriteAllTextAsync(first, "one", TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(second, "two", TestContext.Current.CancellationToken);
+        var episode = Record("Cat's in the Bag...", 2008, "1399") with { Kind = MediaKind.Episode };
+        var planner = new OrganizationPlanner(new FixedEnricher(episode, 100), new FakeConfigurationAccessor());
+
+        var plan = await planner.PlanAsync(temp.Path, OrganizerRootKind.Tv, 100, 95, NamingTemplateSet.Default, TestContext.Current.CancellationToken);
+
+        Assert.Equal([second], Assert.Single(plan.Items, i => i.SourcePath == first).DuplicateCandidates);
+        Assert.All(plan.Items, item =>
+        {
+            Assert.StartsWith("episode:tmdb:1399:1:2|", item.DuplicateKey, StringComparison.Ordinal);
+            Assert.Equal(PlanItemStatus.RequiresReview, item.Status);
+            Assert.Contains(item.Reasons, r => r.Contains("same episode", StringComparison.Ordinal));
+        });
+    }
+
+    [Fact]
+    public async Task VideoWithTheSameNameAndAnotherTypeAtTheDestination_IsADuplicateCandidate()
+    {
+        using var temp = new TempDirectory();
+        var inbox = Directory.CreateDirectory(temp.Combine("inbox")).FullName;
+        var movies = Directory.CreateDirectory(temp.Combine("movies")).FullName;
+        var folder = Directory.CreateDirectory(Path.Combine(movies, "The Matrix (1999)")).FullName;
+        var existing = Path.Combine(folder, "The Matrix (1999) - 1080p.mp4");
+        var poster = Path.Combine(folder, "The Matrix (1999) - 1080p.jpg");
+        await File.WriteAllTextAsync(existing, "already here", TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(poster, "image", TestContext.Current.CancellationToken);
+        var source = Path.Combine(inbox, "The.Matrix.1999.1080p.mkv");
+        await File.WriteAllTextAsync(source, "new", TestContext.Current.CancellationToken);
+        var planner = new OrganizationPlanner(new FixedEnricher(Record("The Matrix", 1999, "603"), 100), new FakeConfigurationAccessor());
+
+        var plan = await planner.PlanAsync(inbox, OrganizerRootKind.Inbox, 100, 95, NamingTemplateSet.Default, TestContext.Current.CancellationToken, LibraryRoots(movies: movies));
+
+        var item = Assert.Single(plan.Items);
+        Assert.Equal([existing], item.DuplicateCandidates); // the image with the same name is not a video
+        Assert.Equal(PlanItemStatus.RequiresReview, item.Status);
+        Assert.Contains(item.Reasons, r => r.Contains("same name and another file type", StringComparison.Ordinal));
+        Assert.Equal("already here", await File.ReadAllTextAsync(existing, TestContext.Current.CancellationToken));
+        Assert.True(File.Exists(source));
     }
 
     private static Dictionary<OrganizerRootKind, string> LibraryRoots(string movies = "", string tv = "")
