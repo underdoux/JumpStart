@@ -40,7 +40,7 @@ Jump Start is a native plugin for [Jellyfin](https://jellyfin.org) 12.x. It is p
 | 9. Dashboard | 🟡 All sections built; real-browser check open |
 | 10. Advanced | ✅ Built: Trakt ratings, AniList scores, Fanart.tv images, TheTVDB, the metadata quality score, duplicate candidates and missing-image fetching (absolute-number anime ordering waits for an authorized provider) |
 | 11. GitHub automation | ✅ Built: release workflow, plugin manifest, code checks and contributor templates |
-| 12. QA and release | ⏳ Planned |
+| 12. QA and release | 🟡 Started: [release readiness](docs/RELEASE_READINESS.md) checked; the release waits for the owner |
 
 ## Documentation
 
@@ -88,3 +88,5 @@ Jump Start is free software: you can redistribute it and/or modify it under the 
 ## Disclaimer
 
 Jump Start is an independent community project. It is not affiliated with or endorsed by the Jellyfin project, TMDB, IMDb, TheTVDB, Trakt, AniList, Fanart.tv or any other provider. You are responsible for complying with each provider's terms of use when you configure your own API keys.
+
+This product uses the TMDB API but is not endorsed or certified by TMDB. Information courtesy of IMDb (https://www.imdb.com). Used with permission. Ratings data from OMDb is licensed under CC BY-NC 4.0. The dashboard lists every data source under **Data sources and credits** on the Settings tab.

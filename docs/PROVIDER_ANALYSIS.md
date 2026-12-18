@@ -6,7 +6,7 @@
 
 1. **User-supplied credentials only.** Jump Start ships no API keys. Shared keys in an open-source repository leak, and several providers license keys per project or per user.
 2. **Official APIs or official datasets only.** No HTML scraping in 1.0. If a scraper is ever added, it is an isolated, disabled-by-default adapter with its own legal review.
-3. **Attribution.** Required attributions (TMDB logo and notice, TVDB link, and so on) appear on the dashboard's *About & Credits* page (Phase 9). Until then, the dashboard's Providers section shows the TMDB notice and the OMDb license as text.
+3. **Attribution.** The Settings tab has a **Data sources and credits** section with each provider's notice: TMDB's "This product uses the TMDB API but is not endorsed or certified by TMDB", IMDb's "Information courtesy of IMDb (https://www.imdb.com). Used with permission.", OMDb's CC BY-NC 4.0 license, and links to TheTVDB, Trakt, AniList and Fanart.tv. The README repeats the TMDB, IMDb and OMDb notices. TMDB's terms also ask for one of its approved logos in that section; the logo file is not in the repository yet, because the build environment cannot reach themoviedb.org.
 4. **Respect limits.** Per-provider token-bucket rate limiter, `Retry-After` honored, exponential backoff with jitter, response cache.
 5. **Non-commercial.** Jump Start is a free, non-commercial open-source plugin. Several sources below are licensed only for that use. The README states that users are responsible for complying with each provider's terms in their own deployment.
 

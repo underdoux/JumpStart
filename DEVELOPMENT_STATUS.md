@@ -4,9 +4,9 @@
 
 **Last updated:** 2026-12-18
 **Current phase:** Phase 10 (advanced providers and checks) is built as planned; absolute-number anime ordering waits for an authorized provider (Later list). Phase 11 (GitHub automation) is built; switching on GitHub Pages waits for the first release. Phase 12 (QA and release) is next, and a release needs the owner's go-ahead. Phase 9 (dashboard) is built; only the real-browser walkthrough under Live checks is open. Phases 1–5, 7 and 8 are done; Phase 6 is done except for the live checks listed under Known issues.
-**Being merged:** branch `claude/jumpstart-phase6-skpccx`: anime in the inbox is planned into the Anime root when one is set; SQLite pools are cleared per database only.
-**Next task:** Phase 12: QA and release preparation (no tag or release without the owner's go-ahead). See [Next actions](#next-actions).
-**Latest on `main`:** PR #49 (saving settings that turn Dry run off or remove originals asks first, PRD D-3).
+**Being merged:** branch `claude/jumpstart-phase6-skpccx`: release readiness report ([docs/RELEASE_READINESS.md](docs/RELEASE_READINESS.md)) and the Data sources and credits section.
+**Next task:** Phase 12: the steps under "Before the first release" in [RELEASE_READINESS](docs/RELEASE_READINESS.md#before-the-first-release) (no tag or release without the owner's go-ahead).
+**Latest on `main`:** PR #50 (anime in the inbox goes to the Anime root when one is set; SQLite pools are cleared per database only).
 
 ## Project identity
 
@@ -168,6 +168,7 @@ An inbox item, or a film Jellyfin added to a library, moves only when an adminis
 | Queue: the Organize tab lists files still arriving in the inbox (with the next size check) and finished downloads waiting to be planned, refreshed every 30 s while the tab is open. `GET Organization/Inbox/Review` returns `ArrivingFiles`, `Arriving` and `Waiting` (at most 100 each) | `MediaOrganizer/Automation/InboxPipeline.cs`, `InboxReviewService.cs`, `Api/OrganizationController.cs`, `configPage.html` | ✅ `InboxPipelineTests`, `InboxReviewServiceTests`; scripted jsdom test of the list |
 | Ratings tab (PRD M-11): search the libraries by name (movies, series, seasons, episodes; at least two letters, first 20 by name), then see the stored ratings with votes and provider, the Unified Score, and which provider each field came from. `GET Items?search=` uses the existing `GET Items/{id}/Ratings`. It only reads | `Api/MetadataController.cs`, `configPage.html` | ✅ `MetadataControllerTests`; scripted jsdom test of the tab |
 | Locked fields on the Ratings tab (PRD M-11, M-12): `GET Items/{id}/Ratings` also returns `LockedFields` (Jellyfin's locked fields as Jump Start field keys) and `ItemLocked`; the field table gets an **In Jellyfin** column that marks a locked field "Locked. Jellyfin kept your value, not this one.", and a locked item gets a line in the facts. It only reads | `Api/MetadataController.cs`, `Api/ItemRatingsResponse.cs`, `configPage.html` | ✅ 3 controller tests; jsdom check (some fields locked, whole item locked, an answer without the new fields). ✅ Live on Jellyfin 12.4 (2026-12-18): Name and Cast locked gave Title and People, a locked item gave every field |
+| Data sources and credits on the Settings tab: TMDB notice, IMDb's "Information courtesy of IMDb" line, OMDb license, TheTVDB, Trakt, AniList and Fanart.tv (PROVIDER_ANALYSIS §1.3). The approved TMDB logo is still missing | `configPage.html` | ✅ jsdom checks |
 | Confirmation for riskier settings (PRD D-3): saving the Settings tab asks first when the save turns Dry run off or switches to removing the original after a move to another drive, and lists each such change; Cancel saves nothing | `configPage.html` | ✅ jsdom check (a plain save asks nothing, Cancel stores nothing, Save stores the change, a value that is already off asks nothing, the removal choice is listed) |
 | Maintenance tab: database state, schema version and size on disk; cached provider answers per provider against the size limit; **Clear cached provider data** with a confirmation dialog. `GET Maintenance` and `POST Maintenance/ProviderCache/Clear?approved=true` (409 without approval, 503 when the database is unavailable). Clearing touches only `provider_cache`, never identifications, ratings, the journal or media | `Api/MaintenanceController.cs`, `Storage/SqliteProviderCache.cs`, `Storage/JumpStartPaths.cs`, `configPage.html` | ✅ `MaintenanceControllerTests`, `SqliteStoresTests`; scripted jsdom test of the tab |
 | Manual matching (PRD I-4): **Choose match** in a movie's or episode's details on the Organize tab searches TMDB (movies, or series for an episode) with the file name's title and year or a typed title and year, lists up to 10 matches with fit, year, summary and a TMDB link, and also takes a TMDB ID. `GET Organization/Plans/{id}/Candidates` reads only; `POST Organization/Plans/{id}/Match` looks the ID up on TMDB (an unknown ID is refused, so there is no silent title search), plans that one item again with the ID as a verified match while the plan's other destinations stay reserved, marks a new duplicate on both items, and stores the plan under the same ID. No file moves; the item still needs approval. Unknown files and extras are refused, as are a changed organizer folder and a file that is gone | `MediaOrganizer/Planning/OrganizationPlanner.cs`, `Api/OrganizationController.cs`, `Api/MatchCandidateResponse.cs`, `Configuration/configPage.html` | ✅ 12 planner tests (`ManualMatchTests`) and 5 controller tests on generated files; the panel checked in jsdom (search from the file name and typed, TMDB link, script-looking titles shown as text, bad ID, refusal, the row turning Ready, no move). ✅ Live on Jellyfin 12.4 (2026-12-18) with test answers in the provider cache: a movie blocked because TMDB could not be reached became Ready with the chosen ID, the plan kept its ID, a bad ID gave 400, and the file stayed where it was |
@@ -229,6 +230,7 @@ Phase 2 correction: Dependabot ignores `Jellyfin.*` and `Microsoft.Data.Sqlite` 
 - repo.jellyfin.org publishes no checksums; the dev-server script pins hashes recorded at first download.
 - GitHub Pages is not switched on yet. Before the first release the owner (or an agent with the owner's go-ahead) sets Pages to publish the `gh-pages` branch; the manifest address is then `https://underdoux.github.io/JumpStart/manifest.json`.
 - The GitHub social preview must be uploaded by hand in the repository settings (no API).
+- **TMDB logo missing from the credits.** TMDB's terms ask for one of its approved logos next to the notice. The notice and IMDb's required "Information courtesy of IMDb" line are on the Settings tab under Data sources and credits, but the approved logo file has to come from themoviedb.org, which the build environment cannot reach. Add it before the first release.
 
 ## Blockers
 
@@ -245,6 +247,7 @@ Newest first. Older ones are in [PRD §5](docs/PRD.md#5-confirmed-product-decisi
 
 | Date | Decision |
 |---|---|
+| 2026-12-18 | The owner installs Jump Start on their own Jellyfin only once everything is finished; do not ask them to try parts before that |
 | 2026-12-18 | Build the option to remove the original after a verified cross-volume copy; it stays off until the owner turns it on |
 | 2026-12-18 | Coding agents merge their own pull requests once all required checks pass, and carry on through the remaining phases without asking; publishing a release and any feature that deletes media files still need the owner |
 | 2026-12-18 | Files are moved one at a time; the unused `MaxConcurrentFileOperations` setting is removed |
@@ -285,7 +288,7 @@ Can run at any time. Use a throwaway library with generated files.
 
 - Enter TMDB and OMDb keys on the dashboard, so the live smoke test (movie, series, season, episode) can run.
 - Upload the social preview by hand.
-- Open the Organize and History tabs on a Jellyfin server and say whether they read clearly.
+- After the release: open the Organize and History tabs on a Jellyfin server and say whether they read clearly (the owner installs only once everything is finished).
 
 ### 4. Unfinished items (owner, 2026-12-18: finish these before the rest of Phase 9)
 
