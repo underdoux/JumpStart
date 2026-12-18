@@ -38,6 +38,16 @@ public class JellyfinMappingTests
         Assert.Equal(("pt", "BR", "pt-BR"), (query.Language, query.Country, query.LanguageTag));
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Query_RefreshesTheCache_OnlyForARefreshStartedFromTheDashboard(bool isAutomated, bool refreshCache)
+    {
+        var query = LookupQueryFactory.Create(new MovieInfo { Name = "The Matrix", IsAutomated = isAutomated });
+
+        Assert.Equal(refreshCache, query.RefreshCache);
+    }
+
     [Fact]
     public void Query_FromEpisodeInfo_CarriesSeriesIdsAndNumbers()
     {

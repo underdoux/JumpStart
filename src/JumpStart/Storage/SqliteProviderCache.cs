@@ -117,6 +117,31 @@ public sealed partial class SqliteProviderCache : IProviderCache
         }
     }
 
+    /// <inheritdoc />
+    public async Task RemoveProviderAsync(MetadataSource source, CancellationToken cancellationToken)
+    {
+        if (_database.SchemaVersion < 1)
+        {
+            return;
+        }
+
+        try
+        {
+            var connection = await _database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using (connection.ConfigureAwait(false))
+            {
+                using var command = connection.CreateCommand();
+                command.CommandText = "DELETE FROM provider_cache WHERE provider = $provider;";
+                command.Parameters.AddWithValue("$provider", source.ToString());
+                await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (SqliteException ex)
+        {
+            LogCacheFailed(_logger, ex);
+        }
+    }
+
     /// <summary>
     /// Removes expired entries, then the least recently used ones until the cache fits its size cap.
     /// </summary>

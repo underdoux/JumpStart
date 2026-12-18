@@ -77,6 +77,19 @@ public sealed class OmdbAdapterTests : IDisposable
     }
 
     [Fact]
+    public async Task DashboardRefresh_FetchesTheTitleAgain_AndRefillsTheCache()
+    {
+        _host.Handler.On("i=tt0133093", HttpStatusCode.OK, Fixtures.Read("providers", "omdb", "tt0133093.json"));
+        var query = new MediaQuery { Kind = MediaKind.Movie };
+
+        await _host.Omdb.GetDetailsAsync("tt0133093", query, CancellationToken.None);
+        await _host.Omdb.GetDetailsAsync("tt0133093", query with { RefreshCache = true }, CancellationToken.None);
+        await _host.Omdb.GetRatingsAsync(MediaKind.Movie, _matrix, CancellationToken.None);
+
+        Assert.Equal(2, _host.Handler.Requests.Count);
+    }
+
+    [Fact]
     public async Task NotFound_IsNull_AndNotCached()
     {
         _host.Handler.On("i=tt9999999", HttpStatusCode.OK, Fixtures.Read("providers", "omdb", "not-found.json"));

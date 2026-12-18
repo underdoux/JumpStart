@@ -17,4 +17,7 @@ internal sealed record ProviderRequest(MetadataSource Source, string PathAndQuer
 
     /// <summary>Gets a check that a 200 response body is worth caching.</summary>
     public Func<string, bool>? IsCacheable { get; init; }
+
+    /// <summary>Gets a value indicating whether a cached response is skipped; a fresh response is still cached.</summary>
+    public bool RefreshCache { get; init; }
 }

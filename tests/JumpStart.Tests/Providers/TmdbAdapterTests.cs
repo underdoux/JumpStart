@@ -166,6 +166,72 @@ public sealed class TmdbAdapterTests : IDisposable
     }
 
     [Fact]
+    public async Task DashboardRefresh_FetchesTheDetailsAgain_AndRefillsTheCache()
+    {
+        _host.Handler.On("/3/movie/603?", HttpStatusCode.OK, Fixtures.Read("providers", "tmdb", "movie-603.json"));
+
+        await _host.Tmdb.GetDetailsAsync("603", Movie(), CancellationToken.None);
+        await _host.Tmdb.GetDetailsAsync("603", Movie() with { RefreshCache = true }, CancellationToken.None);
+        await _host.Tmdb.GetDetailsAsync("603", Movie(), CancellationToken.None);
+
+        Assert.Equal(2, _host.Handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task DashboardRefresh_SearchesAgain()
+    {
+        _host.Handler.On("/3/search/movie?", HttpStatusCode.OK, "{\"results\":[]}");
+
+        await _host.Tmdb.SearchAsync(Movie("Dune"), CancellationToken.None);
+        await _host.Tmdb.SearchAsync(Movie("Dune") with { RefreshCache = true }, CancellationToken.None);
+
+        Assert.Equal(2, _host.Handler.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData("Ended", 30)]
+    [InlineData("Canceled", 30)]
+    [InlineData("Returning Series", 3)]
+    public async Task SeasonsAndEpisodes_OfAnEndedSeries_AreCachedLonger(string status, int days)
+    {
+        var series = Fixtures.Read("providers", "tmdb", "tv-1399.json").Replace("\"status\": \"Ended\"", "\"status\": \"" + status + "\"", StringComparison.Ordinal);
+        Assert.Contains("\"status\": \"" + status + "\"", series, StringComparison.Ordinal);
+        SeasonAndEpisodeRoutes(series);
+
+        await _host.Tmdb.GetDetailsAsync("1399", new MediaQuery { Kind = MediaKind.Season, SeasonNumber = 1 }, CancellationToken.None);
+        await _host.Tmdb.GetDetailsAsync("1399", new MediaQuery { Kind = MediaKind.Episode, SeasonNumber = 1, EpisodeNumber = 1 }, CancellationToken.None);
+
+        var cached = _host.Cache.TimesToLive.Where(e => e.Key.Contains("/season/", StringComparison.Ordinal)).ToList();
+        Assert.Equal(2, cached.Count);
+        Assert.All(cached, e => Assert.Equal(TimeSpan.FromDays(days), e.Value));
+        Assert.Single(_host.Handler.RequestUris, u => u.Contains("/3/tv/1399?", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task SeasonsAndEpisodes_WithoutSeriesDetails_KeepTheShortCache()
+    {
+        _host.Handler.On("/3/tv/1399/season/1?", HttpStatusCode.OK, Fixtures.Read("providers", "tmdb", "tv-1399-season-1.json"));
+
+        await _host.Tmdb.GetDetailsAsync("1399", new MediaQuery { Kind = MediaKind.Season, SeasonNumber = 1 }, CancellationToken.None);
+
+        var cached = Assert.Single(_host.Cache.TimesToLive);
+        Assert.Equal(TimeSpan.FromDays(3), cached.Value);
+    }
+
+    [Fact]
+    public async Task DashboardRefreshOfEpisodes_FetchesEachEpisodeAgain_ButTheSeriesStatusOnlyOnce()
+    {
+        SeasonAndEpisodeRoutes(Fixtures.Read("providers", "tmdb", "tv-1399.json"));
+        var episode = new MediaQuery { Kind = MediaKind.Episode, SeasonNumber = 1, EpisodeNumber = 1, RefreshCache = true };
+
+        await _host.Tmdb.GetDetailsAsync("1399", episode, CancellationToken.None);
+        await _host.Tmdb.GetDetailsAsync("1399", episode, CancellationToken.None);
+
+        Assert.Equal(2, _host.Handler.RequestUris.Count(u => u.Contains("/episode/1?", StringComparison.Ordinal)));
+        Assert.Single(_host.Handler.RequestUris, u => u.Contains("/3/tv/1399?", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task Series_IsNormalized()
     {
         _host.Handler.On("/3/tv/1399?", HttpStatusCode.OK, Fixtures.Read("providers", "tmdb", "tv-1399.json"));
@@ -258,6 +324,12 @@ public sealed class TmdbAdapterTests : IDisposable
         _host.Configuration.Current.EnableTmdb = false;
         Assert.False(_host.Tmdb.IsConfigured);
     }
+
+    private void SeasonAndEpisodeRoutes(string series)
+        => _host.Handler
+            .On("/3/tv/1399/season/1/episode/1?", HttpStatusCode.OK, Fixtures.Read("providers", "tmdb", "tv-1399-season-1-episode-1.json"))
+            .On("/3/tv/1399/season/1?", HttpStatusCode.OK, Fixtures.Read("providers", "tmdb", "tv-1399-season-1.json"))
+            .On("/3/tv/1399?", HttpStatusCode.OK, series);
 
     private static MediaQuery Movie(string? title = null, int? year = null) => new() { Kind = MediaKind.Movie, Title = title, Year = year };
 }

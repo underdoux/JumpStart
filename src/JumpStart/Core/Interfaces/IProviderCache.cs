@@ -29,4 +29,12 @@ public interface IProviderCache
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A task.</returns>
     Task SetAsync(MetadataSource source, string key, string value, TimeSpan timeToLive, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Deletes every stored value of a provider, for example after the provider was turned off.
+    /// </summary>
+    /// <param name="source">Provider.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task.</returns>
+    Task RemoveProviderAsync(MetadataSource source, CancellationToken cancellationToken);
 }

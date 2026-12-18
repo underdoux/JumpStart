@@ -1,0 +1,58 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using JumpStart.BackgroundJobs;
+using JumpStart.Configuration;
+using JumpStart.Core.Enums;
+using JumpStart.Tests.TestSupport;
+using Xunit;
+
+namespace JumpStart.Tests.Providers;
+
+public sealed class ProviderCachePurgeServiceTests
+{
+    private readonly InMemoryProviderCache _cache = new();
+    private readonly FakeConfigurationAccessor _configuration = new();
+
+    [Fact]
+    public async Task TurnedOffProvider_LosesItsCachedResponses_OthersKeepTheirs()
+    {
+        await Fill();
+        _configuration.Current.EnableTmdb = false;
+
+        await Service().PurgeDisabledProvidersAsync(CancellationToken.None);
+
+        Assert.Equal(["Omdb|?i=tt0133093"], _cache.Entries.Keys);
+    }
+
+    [Fact]
+    public async Task ProvidersThatAreOn_KeepTheirCachedResponses()
+    {
+        await Fill();
+
+        await Service().PurgeDisabledProvidersAsync(CancellationToken.None);
+
+        Assert.Equal(2, _cache.Entries.Count);
+    }
+
+    [Fact]
+    public async Task ServerStart_PurgesTurnedOffProviders()
+    {
+        await Fill();
+        _configuration.Current.EnableOmdb = false;
+        var service = Service();
+
+        await service.StartAsync(CancellationToken.None);
+        await service.StopAsync(CancellationToken.None);
+
+        Assert.Equal(["Tmdb|movie/603"], _cache.Entries.Keys);
+    }
+
+    private ProviderCachePurgeService Service() => new(_cache, _configuration, new CapturingLogger<ProviderCachePurgeService>());
+
+    private async Task Fill()
+    {
+        await _cache.SetAsync(MetadataSource.Tmdb, "movie/603", "tmdb", TimeSpan.FromHours(1), CancellationToken.None);
+        await _cache.SetAsync(MetadataSource.Omdb, "?i=tt0133093", "omdb", TimeSpan.FromHours(1), CancellationToken.None);
+    }
+}
