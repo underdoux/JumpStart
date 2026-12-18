@@ -183,6 +183,9 @@ public sealed class InboxReviewServiceTests
 
         var before = Assert.IsType<InboxReviewResponse>(controller.GetInboxReview().Value);
         Assert.Equal(1, before.WaitingFiles);
+        Assert.Equal("/inbox/a.mkv", Assert.Single(before.Waiting).Path);
+        Assert.Null(Assert.Single(before.Waiting).NextCheckAt);
+        Assert.Empty(before.Arriving);
         Assert.Null(before.PlanId);
 
         _clock.Advance(InboxReviewService.QuietPeriod);

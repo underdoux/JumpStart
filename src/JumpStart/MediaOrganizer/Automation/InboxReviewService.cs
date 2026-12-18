@@ -94,6 +94,16 @@ public sealed partial class InboxReviewService : BackgroundService, IStableFileH
         }
     }
 
+    /// <summary>Lists the finished downloads that are not yet in a prepared plan, by path.</summary>
+    /// <returns>A copy of the waiting paths.</returns>
+    public IReadOnlyList<string> GetWaitingPaths()
+    {
+        lock (_gate)
+        {
+            return [.. _waiting.Keys.Order(StringComparer.Ordinal)];
+        }
+    }
+
     /// <inheritdoc />
     public Task HandleAsync(string path, CancellationToken cancellationToken)
     {

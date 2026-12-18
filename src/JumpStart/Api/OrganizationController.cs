@@ -34,6 +34,7 @@ public class OrganizationController : ControllerBase
     private readonly PlanRegistry _plans;
     private readonly InboxReviewService? _review;
     private readonly LibraryReviewService? _libraryReview;
+    private readonly InboxPipeline? _pipeline;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="OrganizationController"/> class.
@@ -44,8 +45,10 @@ public class OrganizationController : ControllerBase
     /// <param name="plans">The registry that keeps each generated plan until a person approves its items.</param>
     /// <param name="review">The automatic-mode service that prepares inbox plans for approval.</param>
     /// <param name="libraryReview">The service that prepares plans for items Jellyfin added to a library root.</param>
-    public OrganizationController(OrganizationPlanner planner, SafeFileOperationService operations, IPluginConfigurationAccessor configuration, PlanRegistry plans, InboxReviewService? review = null, LibraryReviewService? libraryReview = null)
+    /// <param name="pipeline">The automatic-mode queue of inbox files that are still arriving.</param>
+    public OrganizationController(OrganizationPlanner planner, SafeFileOperationService operations, IPluginConfigurationAccessor configuration, PlanRegistry plans, InboxReviewService? review = null, LibraryReviewService? libraryReview = null, InboxPipeline? pipeline = null)
     {
+        _pipeline = pipeline;
         _review = review;
         _libraryReview = libraryReview;
         _planner = planner;
@@ -109,14 +112,25 @@ public class OrganizationController : ControllerBase
     [ProducesResponseType(StatusCodes.Status200OK)]
     public ActionResult<InboxReviewResponse> GetInboxReview()
     {
+        var arriving = _pipeline?.GetPending() ?? [];
+        var arrivingFiles = arriving
+            .Take(InboxReviewResponse.MaxListedFiles)
+            .Select(pending => new InboxQueuedFileResponse { Path = pending.Key, NextCheckAt = pending.Value })
+            .ToArray();
         if (_review is null)
         {
-            return new InboxReviewResponse();
+            return new InboxReviewResponse { ArrivingFiles = arriving.Count, Arriving = arrivingFiles };
         }
 
         var latest = _review.Latest;
         return new InboxReviewResponse
         {
+            ArrivingFiles = arriving.Count,
+            Arriving = arrivingFiles,
+            Waiting = _review.GetWaitingPaths()
+                .Take(InboxReviewResponse.MaxListedFiles)
+                .Select(path => new InboxQueuedFileResponse { Path = path })
+                .ToArray(),
             WaitingFiles = _review.WaitingCount,
             PlanId = latest?.PlanId,
             PlanAvailable = latest is not null && _plans.Get(latest.PlanId) is not null,

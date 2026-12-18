@@ -4,7 +4,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using JumpStart.Api;
 using JumpStart.Configuration;
+using JumpStart.FileOperations;
 using JumpStart.MediaOrganizer.Automation;
 using JumpStart.Tests.TestSupport;
 using Xunit;
@@ -106,6 +108,26 @@ public sealed class InboxPipelineTests
 
         Assert.Equal(0, pipeline.PendingCount);
         Assert.Empty(handler.Paths);
+    }
+
+    [Fact]
+    public async Task ArrivingFilesAreListedWithTheirNextCheck_AndReportedByTheApi()
+    {
+        var (pipeline, probe, _, _) = Create();
+        probe.Set(_path, 700 * Megabyte, _start.AddMinutes(-10));
+        await pipeline.ProcessAsync(_path, TestContext.Current.CancellationToken);
+
+        var pending = Assert.Single(pipeline.GetPending());
+        Assert.Equal(_path, pending.Key);
+        Assert.True(pending.Value > _start);
+
+        var controller = new OrganizationController(null!, null!, null!, new PlanRegistry(), pipeline: pipeline);
+        var response = Assert.IsType<InboxReviewResponse>(controller.GetInboxReview().Value);
+        Assert.Equal(1, response.ArrivingFiles);
+        var listed = Assert.Single(response.Arriving);
+        Assert.Equal(_path, listed.Path);
+        Assert.Equal(pending.Value, listed.NextCheckAt);
+        Assert.Empty(response.Waiting);
     }
 
     [Fact]
