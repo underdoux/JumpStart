@@ -6,9 +6,11 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using JumpStart.Aggregation;
+using JumpStart.Configuration;
 using JumpStart.Core.Models;
 using JumpStart.Providers.Http;
 using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Providers;
 using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.Providers;
@@ -28,6 +30,8 @@ public abstract partial class JumpStartMetadataProvider<TItem, TLookup> : IRemot
 {
     private readonly IMetadataEnricher _enricher;
     private readonly ArtworkDownloader _downloader;
+    private readonly ILibraryManager _libraryManager;
+    private readonly IPluginConfigurationAccessor _configuration;
     private readonly ILogger _logger;
 
     /// <summary>
@@ -35,11 +39,15 @@ public abstract partial class JumpStartMetadataProvider<TItem, TLookup> : IRemot
     /// </summary>
     /// <param name="enricher">The aggregation engine.</param>
     /// <param name="downloader">Image downloader for search result thumbnails.</param>
+    /// <param name="libraryManager">Jellyfin's library, to read the values an item already has.</param>
+    /// <param name="configuration">The plugin configuration.</param>
     /// <param name="logger">Logger.</param>
-    protected JumpStartMetadataProvider(IMetadataEnricher enricher, ArtworkDownloader downloader, ILogger logger)
+    protected JumpStartMetadataProvider(IMetadataEnricher enricher, ArtworkDownloader downloader, ILibraryManager libraryManager, IPluginConfigurationAccessor configuration, ILogger logger)
     {
         _enricher = enricher ?? throw new ArgumentNullException(nameof(enricher));
         _downloader = downloader ?? throw new ArgumentNullException(nameof(downloader));
+        _libraryManager = libraryManager ?? throw new ArgumentNullException(nameof(libraryManager));
+        _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
@@ -55,7 +63,14 @@ public abstract partial class JumpStartMetadataProvider<TItem, TLookup> : IRemot
         try
         {
             var result = await _enricher.EnrichAsync(query, cancellationToken).ConfigureAwait(false);
-            return result is null ? new MetadataResult<TItem>() : JellyfinMapper.ToResult<TItem>(result, query, ProviderNames.JumpStart);
+            if (result is null)
+            {
+                return new MetadataResult<TItem>();
+            }
+
+            var metadata = JellyfinMapper.ToResult<TItem>(result, query, ProviderNames.JumpStart);
+            KeepExistingValues(info, metadata);
+            return metadata;
         }
         catch (ProviderUnavailableException ex)
         {
@@ -104,4 +119,18 @@ public abstract partial class JumpStartMetadataProvider<TItem, TLookup> : IRemot
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Jump Start returned no {Kind} metadata because a provider failed: {Reason}")]
     private static partial void LogProviderFailed(ILogger logger, string kind, string reason);
+
+    private void KeepExistingValues(TLookup info, MetadataResult<TItem> metadata)
+    {
+        if (!_configuration.Current.PreserveExistingMetadata || !info.IsAutomated || string.IsNullOrEmpty(info.Path))
+        {
+            return;
+        }
+
+        if (_libraryManager.FindByPath(info.Path, null) is TItem existing
+            && ExistingMetadataKeeper.Applies(preserveExisting: true, info.IsAutomated, existing))
+        {
+            ExistingMetadataKeeper.KeepFilledFields(metadata, existing, _libraryManager.GetPeople(existing).Count > 0);
+        }
+    }
 }

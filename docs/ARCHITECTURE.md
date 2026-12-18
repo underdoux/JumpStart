@@ -118,7 +118,7 @@ Jellyfin refresh ─► JumpStartMovieProvider.GetMetadata(MovieInfo)
 3. Skip values that fail validation (for example a year more than 1 away from the identified release year, empty strings, overviews in the wrong language when a correct-language one exists).
 4. For lists (genres, studios): the primary provider's list, de-duplicated case-insensitively. No unions across providers by default, because unions produce noisy genre lists. A union is available as an option.
 5. For people: the highest-priority provider that has any cast, merged with crew from the same provider. Cross-provider person matching is by external ID only.
-6. *(Not implemented yet; planned with the dashboard in Phase 9.)* Every change versus the item's current value is logged in metadata history. With "Preserve existing data" on (the default), an existing non-empty value is replaced only if the user approved overwrites for that field.
+6. With "Preserve existing metadata" on (the default), a refresh Jellyfin starts by itself never changes a field that already has a value; ratings still update. An administrator's "Refresh metadata" counts as the approval to replace values. Details in [JELLYFIN_INTEGRATION §3](JELLYFIN_INTEGRATION.md#locked-fields-and-manual-edits). *(Planned with the dashboard in Phase 9: a metadata history that logs every change versus the item's current value.)*
 
 ---
 

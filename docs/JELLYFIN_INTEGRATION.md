@@ -90,6 +90,14 @@ Jellyfin ProviderManager
 
 Jellyfin enforces `LockedFields` and `IsLocked` when it merges a provider result, so a locked field is never overwritten. Jellyfin's `GetMetadata` call only receives lookup info (name, year, IDs), not the item, so the engine cannot read the locks first. As a consequence, provenance may record a value for a field Jellyfin then kept locked. The Phase 9 dashboard compares provenance with the item before showing it.
 
+"Preserve existing metadata" (on by default) protects unlocked fields as well. The lookup info carries the item's path and `IsAutomated`, so Jump Start reads the item with `ILibraryManager.FindByPath`. During a refresh Jellyfin starts by itself (`IsAutomated` true: library scans, the scheduled metadata refresh, and Identify, which Jellyfin also marks as automatic), Jump Start returns the item's current value for every field that already has one, and an empty cast list when the item already has people. Jellyfin's merge then changes nothing that was filled in, even in the periodic refresh, which otherwise replaces provider fields. Three exceptions:
+
+- Ratings (`CommunityRating`, `CriticRating`) always update. Lock the field to keep your own.
+- An item that was never refreshed (`DateLastRefreshed` unset) holds only what Jellyfin read from the file name, so providers replace it as usual.
+- "Refresh metadata" from an item's or library's menu (`IsAutomated` false) is the administrator's request, so Jump Start returns its own values and Jellyfin's chosen mode decides what is replaced. Use it with "Replace all metadata" to correct an item after Identify kept old values.
+
+This guards only Jump Start's result. A provider below Jump Start in the fetcher order can still fill or, in a periodic refresh, replace a field. Provenance records what Jump Start found, not what Jellyfin kept.
+
 ---
 
 ## 4. Ratings and Jellyfin's two rating fields
