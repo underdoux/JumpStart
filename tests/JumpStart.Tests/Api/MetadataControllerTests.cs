@@ -10,6 +10,8 @@ using Jellyfin.Data.Enums;
 using JumpStart.Api;
 using JumpStart.Configuration;
 using JumpStart.Core.Enums;
+using JumpStart.Core.Interfaces;
+using JumpStart.Core.Models;
 using JumpStart.Jellyfin;
 using JumpStart.Tests.FileOperations;
 using JumpStart.Tests.Providers;
@@ -56,7 +58,7 @@ public sealed class MetadataControllerTests : IDisposable
         ],
     };
 
-    private MetadataController WithLibrary(List<InternalItemsQuery> queries, IReadOnlyList<BaseItem> items)
+    private MetadataController WithLibrary(List<InternalItemsQuery> queries, IReadOnlyList<BaseItem> items, IEnrichmentStore? store = null)
     {
         var library = DispatchProxy.Create<ILibraryManager, JellyfinFileLibrarySynchronizerTests.JellyfinServiceProxy>();
         ((JellyfinFileLibrarySynchronizerTests.JellyfinServiceProxy)(object)library).Handler = (method, args) =>
@@ -67,10 +69,15 @@ public sealed class MetadataControllerTests : IDisposable
                 return items;
             }
 
+            if (method.Name == nameof(ILibraryManager.GetItemById) && args.Length == 1 && args[0] is Guid id)
+            {
+                return items.FirstOrDefault(item => item.Id == id);
+            }
+
             return null;
         };
 
-        return new MetadataController([_host.Tmdb, _host.Omdb, _host.Trakt, _host.FanartTv, _host.Tvdb], _host.Health, new InMemoryEnrichmentStore(), new EnrichmentSettingsSource(_host.Configuration), library, _artwork);
+        return new MetadataController([_host.Tmdb, _host.Omdb, _host.Trakt, _host.FanartTv, _host.Tvdb], _host.Health, store ?? new InMemoryEnrichmentStore(), new EnrichmentSettingsSource(_host.Configuration), library, _artwork);
     }
 
     [Fact]
@@ -321,5 +328,55 @@ public sealed class MetadataControllerTests : IDisposable
         public List<Guid> Queued { get; } = [];
 
         public void QueueMissingImages(Guid itemId) => Queued.Add(itemId);
+    }
+
+    [Fact]
+    public async Task ItemRatings_NamesTheFieldsJellyfinKeepsLocked()
+    {
+        var movie = CompleteMovie("The Matrix");
+        movie.LockedFields = [MetadataField.Name, MetadataField.Cast, MetadataField.Overview, MetadataField.Name];
+        var store = new InMemoryEnrichmentStore();
+        var subject = SubjectKeys.ForItem(movie)!;
+        await store.SaveEnrichmentAsync(
+            subject,
+            [],
+            [new FieldProvenance(MetadataFieldKey.Title, MetadataSource.Tmdb, "h1"), new FieldProvenance(MetadataFieldKey.Genres, MetadataSource.Tmdb, "h2")],
+            TestContext.Current.CancellationToken);
+        var controller = WithLibrary([], [movie], store);
+
+        var result = (await controller.GetItemRatings(movie.Id, TestContext.Current.CancellationToken)).Value!;
+
+        Assert.False(result.ItemLocked);
+        Assert.Equal([MetadataFieldKey.Title, MetadataFieldKey.Overview, MetadataFieldKey.People], result.LockedFields);
+        Assert.Equal(2, result.Provenance.Count);
+    }
+
+    [Fact]
+    public async Task ItemRatings_LockedItem_KeepsEveryField()
+    {
+        var movie = CompleteMovie("The Matrix");
+        movie.IsLocked = true;
+        var store = new InMemoryEnrichmentStore();
+        await store.SaveEnrichmentAsync(SubjectKeys.ForItem(movie)!, [], [], TestContext.Current.CancellationToken);
+        var controller = WithLibrary([], [movie], store);
+
+        var result = (await controller.GetItemRatings(movie.Id, TestContext.Current.CancellationToken)).Value!;
+
+        Assert.True(result.ItemLocked);
+        Assert.Equal(Enum.GetValues<MetadataFieldKey>(), result.LockedFields);
+    }
+
+    [Fact]
+    public async Task ItemRatings_NoLocks_ListsNone()
+    {
+        var movie = CompleteMovie("The Matrix");
+        var store = new InMemoryEnrichmentStore();
+        await store.SaveEnrichmentAsync(SubjectKeys.ForItem(movie)!, [], [], TestContext.Current.CancellationToken);
+        var controller = WithLibrary([], [movie], store);
+
+        var result = (await controller.GetItemRatings(movie.Id, TestContext.Current.CancellationToken)).Value!;
+
+        Assert.False(result.ItemLocked);
+        Assert.Empty(result.LockedFields);
     }
 }

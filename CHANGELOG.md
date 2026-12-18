@@ -6,6 +6,7 @@ All notable changes to Jump Start are documented here. The format follows [Keep 
 
 ### Added
 
+- The Ratings tab shows which fields Jellyfin keeps locked on an item. Where a field is locked, the list of field sources says that Jellyfin kept your value and not the provider's, so the list no longer suggests that a locked field was changed.
 - **Choose match** on the Organize tab. When Jump Start is not sure which movie or series a file is, or picked the wrong one, open the file's details, search TMDB by title and year, and choose the right match, or enter its TMDB ID. Jump Start plans that file again with your choice and shows where it would go; nothing moves until you approve it as usual. Files Jump Start cannot recognize as a movie or an episode still need a clearer name. New API: `GET /JumpStart/Organization/Plans/{id}/Candidates` and `POST /JumpStart/Organization/Plans/{id}/Match`.
 - A release package and plugin repository for Jellyfin. Each release will be installable by adding the Jump Start repository address under Repositories in Jellyfin's plugin settings.
 - **Fetch missing images** in the metadata quality check on the Ratings tab. After you confirm, Jellyfin is asked for the posters, backdrops and logos that items lack, at most 200 items each time. Images that are already there and all other metadata stay as they are, and no media file moves.

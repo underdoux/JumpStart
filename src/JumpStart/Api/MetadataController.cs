@@ -16,6 +16,7 @@ using JumpStart.Ratings;
 using MediaBrowser.Common.Api;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Model.Entities;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -272,6 +273,8 @@ public class MetadataController : ControllerBase
             Ratings = stored.Ratings,
             UnifiedScore = UnifiedScoreCalculator.Calculate(stored.Ratings, _settings.Current.UnifiedScore),
             Provenance = stored.Provenance,
+            LockedFields = LockedFieldKeys(item!),
+            ItemLocked = item!.IsLocked,
             UpdatedAt = stored.UpdatedAt,
         };
     }
@@ -301,6 +304,36 @@ public class MetadataController : ControllerBase
 
     private static ProblemDetails UnknownKind()
         => new() { Title = "Unknown item kind.", Detail = "Use Movie, Series or Episode." };
+
+    /// <summary>
+    /// Maps the fields Jellyfin keeps locked on an item to Jump Start's field keys. A locked item keeps every field.
+    /// </summary>
+    private static MetadataFieldKey[] LockedFieldKeys(BaseItem item)
+    {
+        if (item.IsLocked)
+        {
+            return Enum.GetValues<MetadataFieldKey>();
+        }
+
+        return (item.LockedFields ?? [])
+            .Select(field => field switch
+            {
+                MetadataField.Name => MetadataFieldKey.Title,
+                MetadataField.Overview => MetadataFieldKey.Overview,
+                MetadataField.Runtime => MetadataFieldKey.Runtime,
+                MetadataField.Genres => MetadataFieldKey.Genres,
+                MetadataField.Studios => MetadataFieldKey.Studios,
+                MetadataField.ProductionLocations => MetadataFieldKey.ProductionLocations,
+                MetadataField.OfficialRating => MetadataFieldKey.OfficialRating,
+                MetadataField.Cast => MetadataFieldKey.People,
+                MetadataField.Tags => MetadataFieldKey.Tags,
+                _ => (MetadataFieldKey?)null,
+            })
+            .OfType<MetadataFieldKey>()
+            .Distinct()
+            .Order()
+            .ToArray();
+    }
 
     private static bool MissesArtwork(MetadataQualityResult result)
         => result.Missing.Any(check => check is QualityCheck.PrimaryImage or QualityCheck.Backdrop or QualityCheck.Logo);
