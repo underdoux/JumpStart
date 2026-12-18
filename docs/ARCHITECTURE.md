@@ -168,7 +168,7 @@ Filename parsing uses Jellyfin's own `Emby.Naming` (`VideoResolver`, `EpisodePat
 | Extra / trailer / behind-the-scenes | `Emby.Naming` extra rules (suffixes like `-trailer`, folders like `extras/`, `behind the scenes/`) |
 | Episode | Episode pattern (`S01E02`, `1x02`, date-based) or inside a series/season folder |
 | Special | Season 0 / `Specials` folder / provider marks it special |
-| Anime | Inside the Anime root, or an AniList match outranks TMDB with confidence ≥ High |
+| Anime | Inside the Anime root. As built for the inbox: TMDB lists the film, or the episode's series, under Animation and its original language is Japanese (`AnimeRule`); such an item is planned into the Anime root when one is set. The AniList rule is not built |
 | Multi-part movie | `StackResolver` (`cd1`, `part2`, …) |
 | Movie version | Same identified movie, different resolution or edition |
 | Movie | Default for an identified feature without episode signals |

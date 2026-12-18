@@ -6,6 +6,7 @@ All notable changes to Jump Start are documented here. The format follows [Keep 
 
 ### Added
 
+- Anime in the inbox now goes to your Anime folder when you have set one. Jump Start counts a film or series as anime when TMDB lists it as animation in Japanese. Without an Anime folder, anime goes to the TV or Movies folder as before.
 - Jump Start asks before it saves settings that let it move files for real (Dry run turned off) or delete originals after a move to another drive. Cancel keeps the saved settings as they were.
 - Films and series named by another of their titles, such as a regional, translated or former title, are now recognized. When Jump Start is unsure about a file, it also compares the file name with the other titles TMDB lists for the best few matches.
 - The Ratings tab shows which fields Jellyfin keeps locked on an item. Where a field is locked, the list of field sources says that Jellyfin kept your value and not the provider's, so the list no longer suggests that a locked field was changed.

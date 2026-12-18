@@ -33,6 +33,9 @@ public sealed record ProviderRecord
     /// </summary>
     public IReadOnlyList<string> AlternativeTitles { get; init; } = [];
 
+    /// <summary>Gets a value indicating whether the provider files the item under animation.</summary>
+    public bool IsAnimation { get; init; }
+
     /// <summary>Gets the original language as an ISO 639-1 code (for example <c>ja</c>), when the provider reports it.</summary>
     public string? OriginalLanguage { get; init; }
 

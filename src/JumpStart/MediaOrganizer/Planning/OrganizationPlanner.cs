@@ -268,7 +268,17 @@ public class OrganizationPlanner
             return (sourceKind, sourceRoot, null);
         }
 
-        var target = kind == MediaKind.Episode ? OrganizerRootKind.Tv : OrganizerRootKind.Movies;
+        return CheckLibraryRoot(sourceRoot, kind == MediaKind.Episode ? OrganizerRootKind.Tv : OrganizerRootKind.Movies, libraryRoots);
+    }
+
+    /// <summary>
+    /// Checks that a library root an inbox item would move into exists and does not overlap the inbox.
+    /// </summary>
+    private static (OrganizerRootKind Kind, string? Root, string? Problem) CheckLibraryRoot(
+        string sourceRoot,
+        OrganizerRootKind target,
+        IReadOnlyDictionary<OrganizerRootKind, string>? libraryRoots)
+    {
         var configured = libraryRoots is not null && libraryRoots.TryGetValue(target, out var path) ? PathValidator.Canonicalize(path) : null;
         if (configured is null || !Directory.Exists(configured))
         {
@@ -501,6 +511,11 @@ public class OrganizationPlanner
             return Basic(video, classification.Class, classification.IsAnime, PlanItemStatus.Blocked, outage.Reason);
         }
 
+        // Only an inbox item can change roots, and only when the user has an Anime root.
+        var animeRootConfigured = rootKind == OrganizerRootKind.Inbox
+            && libraryRoots is not null
+            && libraryRoots.TryGetValue(OrganizerRootKind.Anime, out var animePath)
+            && !string.IsNullOrWhiteSpace(animePath);
         EnrichmentResult? seriesEnrichment = null;
         EnrichmentResult? enriched;
         try
@@ -516,6 +531,11 @@ public class OrganizationPlanner
                 }
 
                 query = query with { SeriesIds = seriesEnrichment.Metadata.Values.Ids.Merge(parsed.Ids) };
+            }
+            else if (kind == MediaKind.Episode && animeRootConfigured)
+            {
+                // The series is known by ID; its language and genres decide whether the episode is anime.
+                seriesEnrichment = await _enricher.EnrichAsync(query with { Kind = MediaKind.Series, Ids = query.SeriesIds }, cancellationToken).ConfigureAwait(false);
             }
 
             enriched = await _enricher.EnrichAsync(query, cancellationToken).ConfigureAwait(false);
@@ -546,6 +566,23 @@ public class OrganizationPlanner
         if (string.IsNullOrWhiteSpace(title))
         {
             return Basic(video, classification.Class, classification.IsAnime, PlanItemStatus.Blocked, "The matched metadata has no usable title.", confidence);
+        }
+
+        var isAnime = classification.IsAnime;
+        if (animeRootConfigured)
+        {
+            // The movie, or the series of an episode, decides; an episode's own record has no language or genres.
+            var subject = (kind == MediaKind.Episode ? seriesEnrichment : enriched)?.Metadata.Values;
+            if (subject is not null && AnimeRule.IsAnime(subject))
+            {
+                (destinationRootKind, destinationRoot, rootProblem) = CheckLibraryRoot(root, OrganizerRootKind.Anime, libraryRoots);
+                if (destinationRoot is null)
+                {
+                    return Basic(video, classification.Class, true, PlanItemStatus.Blocked, "This is anime, and " + char.ToLowerInvariant(rootProblem![0]) + rootProblem[1..], confidence);
+                }
+
+                isAnime = true;
+            }
         }
 
         var isEpisode = kind == MediaKind.Episode;
@@ -589,7 +626,7 @@ public class OrganizationPlanner
             var seriesFolder = Render(templates[TemplateKind.SeriesFolder], values, false);
             var seasonNumber = query.SeasonNumber;
             var seasonFolder = seasonNumber is null ? null : seasonNumber == 0 ? "Specials" : Render(templates[TemplateKind.SeasonFolder], values, false);
-            var episodeTemplate = classification.IsAnime && parsed.AbsoluteNumber is not null
+            var episodeTemplate = isAnime && parsed.AbsoluteNumber is not null
                 ? templates[TemplateKind.AnimeAbsoluteEpisodeFile]
                 : templates[TemplateKind.EpisodeFile];
             var filename = Render(episodeTemplate, values, true);
@@ -713,7 +750,7 @@ public class OrganizationPlanner
             DestinationPath = destination,
             DestinationRootKind = destinationRootKind,
             Class = classification.Class,
-            IsAnime = classification.IsAnime,
+            IsAnime = isAnime,
             Confidence = confidence,
             Match = $"{classification.Class} · {id} · {matchTitle} ({yearText})",
             Status = status,
