@@ -9,7 +9,7 @@
 - Of the P1 requirements, one is built only in part: TheTVDB's absolute anime ordering (M-5) waits for an authorized provider. AniList (M-7) gives scores only.
 - One P2 requirement is not built: MyAnimeList and Wikidata (M-9). The other P2 requirement, duplicate candidates (O-12), is built.
 - No known bug can lose a file. Known issues are listed in [DEVELOPMENT_STATUS](../DEVELOPMENT_STATUS.md#known-issues--open-verifications); none is critical.
-- The compliance gap is closed on `main`: TMDB's approved logo, supplied by the owner, is in the credits and ships in the next release (0.1.0 has the text notice only).
+- The compliance gap is closed: TMDB's approved logo, supplied by the owner, is in the credits from 0.1.1 (0.1.0 has the text notice only), with IMDb's and Trakt's logos.
 - Recommendation: release as **0.1.0, marked as a pre-release**. PRD §10 asks for a successful install from the custom repository before 1.0, and that cannot be checked until a release exists.
 
 ## Metadata enrichment (PRD §6.1)
@@ -115,5 +115,6 @@ Status on 2026-12-18:
 2. ~~Move the CHANGELOG's Unreleased entries under the release version and date~~ done: `## [0.1.0] - 2026-12-18`.
 3. ~~Tag `v0.1.0` on `main`~~ done: the owner published release `v0.1.0` on GitHub's Releases page on 2026-12-18 (the build environment cannot push tags). `release.yml` attached the package and checksums and wrote `manifest.json` to `gh-pages`.
 4. ~~Switch on GitHub Pages for the `gh-pages` branch~~ done: the owner switched it on on 2026-12-18 and the Pages deployment succeeded. The repository address is `https://underdoux.github.io/JumpStart/manifest.json`.
-5. ~~Add one of TMDB's approved logos to **Data sources and credits**~~ done after 0.1.0: the owner supplied the files on 2026-12-18; the "Alt short blue" logo is shown 12 px high, smaller than Jump Start's 36 px logo, and ships in the next release.
-6. After the release, install from the repository address on a Jellyfin 12 server and check that the plugin loads. That closes the last release criterion.
+5. ~~Add one of TMDB's approved logos to **Data sources and credits**~~ done after 0.1.0: the owner supplied the files on 2026-12-18; the "Alt short blue" logo is shown 12 px high, smaller than Jump Start's 36 px logo, and ships in 0.1.1.
+6. The owner publishes `v0.1.1` on GitHub's Releases page, as for 0.1.0; `release.yml` adds it to the manifest next to 0.1.0.
+7. After the release, install from the repository address on a Jellyfin 12 server and check that the plugin loads. That closes the last release criterion.

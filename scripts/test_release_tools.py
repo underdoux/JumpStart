@@ -7,6 +7,7 @@ import contextlib
 import hashlib
 import io
 import json
+import re
 import shutil
 import tempfile
 import unittest
@@ -41,7 +42,10 @@ class ReleaseToolsTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.work, ignore_errors=True)
         self.repo = self.work / "repo"
         self.repo.mkdir()
-        shutil.copy(ROOT / "build.yaml", self.repo / "build.yaml")
+        # The repository's build.yaml with its version pinned to the one these tests release, so that
+        # raising the project version does not break them.
+        build_yaml = re.sub(r'(?m)^version: .*$', 'version: "0.1.0.0"', (ROOT / "build.yaml").read_text(encoding="utf-8"))
+        (self.repo / "build.yaml").write_text(build_yaml, encoding="utf-8")
         (self.repo / "CHANGELOG.md").write_text(CHANGELOG_RELEASED, encoding="utf-8")
         self.binaries = self.work / "bin"
         self.binaries.mkdir()

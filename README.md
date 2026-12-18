@@ -12,13 +12,13 @@
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Jellyfin%2012.x-00A4DC)](https://jellyfin.org)
 [![.NET](https://img.shields.io/badge/.NET-10-512BD4)](https://dotnet.microsoft.com)
-[![Version](https://img.shields.io/badge/version-0.1.0%20pre--release-orange)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.1.1%20pre--release-orange)](CHANGELOG.md)
 [![Status](https://img.shields.io/badge/status-pre--release-orange)](DEVELOPMENT_STATUS.md)
 [![CI](https://github.com/underdoux/JumpStart/actions/workflows/ci.yml/badge.svg)](https://github.com/underdoux/JumpStart/actions/workflows/ci.yml)
 [![Code style](https://img.shields.io/badge/code%20style-analyzers%20%2B%20StyleCop-blueviolet)](.editorconfig)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](docs/DEVELOPMENT.md)
 
-> ⚠️ **Pre-release 0.1.0, for trying out.** Every feature is built and has automatic tests, but Jump Start has not yet been tried on a real library with real provider keys. Try it on a test server or after a backup. Dry run is on by default, and no file moves without an administrator's approval. Progress is tracked in [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
+> ⚠️ **Pre-release 0.1.1, for trying out.** Every feature is built and has automatic tests, but Jump Start has not yet been tried on a real library with real provider keys. Try it on a test server or after a backup. Dry run is on by default, and no file moves without an administrator's approval. Progress is tracked in [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
 
 Jump Start is a native plugin for [Jellyfin](https://jellyfin.org) 12.x. It is planned to combine two systems:
 
@@ -40,7 +40,7 @@ Jump Start is a native plugin for [Jellyfin](https://jellyfin.org) 12.x. It is p
 | 9. Dashboard | 🟡 All sections built; real-browser check open |
 | 10. Advanced | ✅ Built: Trakt ratings, AniList scores, Fanart.tv images, TheTVDB, the metadata quality score, duplicate candidates and missing-image fetching (absolute-number anime ordering waits for an authorized provider) |
 | 11. GitHub automation | ✅ Built: release workflow, plugin manifest, code checks and contributor templates |
-| 12. QA and release | 🟡 0.1.0 pre-release published ([release readiness](docs/RELEASE_READINESS.md)); an install on a real server is open; TMDB's, IMDb's and Trakt's logos are on `main` for the next release |
+| 12. QA and release | 🟡 0.1.0 pre-release published ([release readiness](docs/RELEASE_READINESS.md)); 0.1.1 with TMDB's, IMDb's and Trakt's logos is ready to publish; an install on a real server is open |
 
 ## Installing
 
