@@ -33,6 +33,7 @@
 - **TVDB** is the best source for alternative episode orderings, but its licensing makes it opt-in, requiring the user's subscriber PIN or a negotiated key. If TVDB is not configured, TMDB's episode groups are the fallback for alternative orderings.
 - **Trakt** adds community ratings, but its developer program is tightening (verified developer accounts, paid premium tier). It is valuable, not critical. Built in Phase 10 as a ratings-only adapter (`Providers/Trakt/`): rating and votes for movies, series and episodes, looked up by IMDb ID (TMDB ID for movies and series without one), client ID in the `trakt-api-key` header, answers cached 24 hours.
 - **AniList** is the anime source of choice: free, keyless reads and rich relations, but the currently degraded rate limit (30/min) requires aggressive caching. Built in Phase 10 for scores only (`Providers/AniList/`): off by default, matched by name and year to the TMDB record because AniList has no TMDB or IMDb ID, one request per 2 s, answers cached 7 days.
+- **Fanart.tv** fills the image kinds TMDB lacks (banners, clear art, discs, more logos). Built in Phase 10 as an image-only adapter (`Providers/FanartTv/`): movies by TMDB or IMDb ID, series by TheTVDB ID, project key plus optional personal key added to the address only at send time, answers cached 3 days, images only from `assets.fanart.tv` over HTTPS.
 
 ## 3. Adapter contract
 

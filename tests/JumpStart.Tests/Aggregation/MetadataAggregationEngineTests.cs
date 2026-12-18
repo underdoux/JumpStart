@@ -373,6 +373,25 @@ public class MetadataAggregationEngineTests
         Assert.Contains(result.Ratings, r => r.Source == RatingSource.Imdb);
     }
 
+    [Fact]
+    public async Task Artwork_AddsExtraProvidersAfterTmdb_WithTmdbsIds_AndSurvivesTheirFailure()
+    {
+        var poster = new ArtworkCandidate(MetadataSource.Tmdb, ArtworkKind.Primary, new Uri("https://image.tmdb.org/t/p/original/poster.jpg"));
+        _tmdb.Details["603"] = _tmdb.Details["603"] with { Ids = new ExternalIds { Tmdb = "603", Imdb = "tt0133093" }, Artwork = [poster] };
+        var disc = new ArtworkCandidate(MetadataSource.FanartTv, ArtworkKind.Disc, new Uri("https://assets.fanart.tv/fanart/movies/603/moviedisc/disc.png"));
+        var fanart = new ExtraArtwork(disc, poster);
+        var broken = new ExtraArtwork { Failure = new ProviderUnavailableException("Fanart.tv answered HTTP 500.") };
+        var engine = new MetadataAggregationEngine([_tmdb, _omdb, fanart, broken], [_omdb], _store, new FixedSettings(EnrichmentSettings.Default), _lengths, new CapturingLogger<MetadataAggregationEngine>());
+
+        var artwork = await engine.GetArtworkAsync(Movie(ids: new ExternalIds { Tmdb = "603" }), CancellationToken.None);
+        var enriched = await engine.EnrichAsync(Movie(ids: new ExternalIds { Tmdb = "603" }), CancellationToken.None);
+
+        Assert.Equal([poster, disc], artwork);
+        Assert.Equal(("603", "tt0133093"), (fanart.Asked.Single().Tmdb, fanart.Asked.Single().Imdb));
+        Assert.NotNull(enriched);
+        Assert.Single(fanart.Asked); // enrichment never asks an image-only provider
+    }
+
     private static MediaQuery DuneFile()
         => new() { Kind = MediaKind.Movie, Title = "Dune", Path = "/media/inbox/Dune.mkv", CompareRuntime = true };
 
@@ -451,6 +470,35 @@ public class MetadataAggregationEngineTests
             Asked.Add(title);
             return Task.FromResult<IReadOnlyList<ProviderRating>>(ratings);
         }
+    }
+
+    private sealed class ExtraArtwork(params ArtworkCandidate[] artwork) : IMetadataSourceAdapter, IArtworkSourceAdapter
+    {
+        public List<ExternalIds> Asked { get; } = [];
+
+        public ProviderUnavailableException? Failure { get; init; }
+
+        public MetadataSource Source => MetadataSource.FanartTv;
+
+        public bool IsConfigured => true;
+
+        public Task<IReadOnlyList<ArtworkCandidate>> GetArtworkAsync(MediaKind kind, ExternalIds ids, CancellationToken cancellationToken)
+        {
+            Asked.Add(ids);
+            return Failure is null ? Task.FromResult<IReadOnlyList<ArtworkCandidate>>(artwork) : Task.FromException<IReadOnlyList<ArtworkCandidate>>(Failure);
+        }
+
+        public Task<IReadOnlyList<MatchCandidate>> SearchAsync(MediaQuery query, CancellationToken cancellationToken)
+            => throw new NotSupportedException();
+
+        public Task<string?> FindIdAsync(MediaKind kind, ExternalIds ids, CancellationToken cancellationToken)
+            => throw new NotSupportedException();
+
+        public Task<ProviderRecord?> GetDetailsAsync(string providerItemId, MediaQuery query, CancellationToken cancellationToken)
+            => throw new NotSupportedException();
+
+        public Task<ConnectionTestResult> TestConnectionAsync(CancellationToken cancellationToken)
+            => throw new NotSupportedException();
     }
 
     private sealed class FixedRatings(MetadataSource source, params ProviderRating[] ratings) : IRatingSourceAdapter

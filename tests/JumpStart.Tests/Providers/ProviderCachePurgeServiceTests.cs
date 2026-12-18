@@ -49,6 +49,20 @@ public sealed class ProviderCachePurgeServiceTests
     }
 
     [Fact]
+    public async Task TurningFanartTvOff_PurgesOnlyFanartTv()
+    {
+        await Fill();
+        await _cache.SetAsync(MetadataSource.FanartTv, "v3/movies/603", "fanart", TimeSpan.FromDays(3), CancellationToken.None);
+        _configuration.Current.EnableFanartTv = false;
+        _configuration.Current.EnableAniList = true;
+
+        await Service().PurgeDisabledProvidersAsync(CancellationToken.None);
+
+        Assert.Equal(2, _cache.Entries.Count);
+        Assert.DoesNotContain(_cache.Entries.Keys, k => k.StartsWith("FanartTv|", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task TurningTraktOff_PurgesOnlyTrakt()
     {
         await Fill();

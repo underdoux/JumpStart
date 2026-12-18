@@ -49,8 +49,12 @@ public sealed partial class JumpStartImageProvider : IRemoteImageProvider
     public bool Supports(BaseItem item) => item is Movie or Series or Season or Episode;
 
     /// <inheritdoc />
-    public IEnumerable<ImageType> GetSupportedImages(BaseItem item)
-        => item is Movie or Series ? [ImageType.Primary, ImageType.Backdrop, ImageType.Logo] : [ImageType.Primary];
+    public IEnumerable<ImageType> GetSupportedImages(BaseItem item) => item switch
+    {
+        Movie => [ImageType.Primary, ImageType.Backdrop, ImageType.Logo, ImageType.Banner, ImageType.Thumb, ImageType.Art, ImageType.Disc],
+        Series => [ImageType.Primary, ImageType.Backdrop, ImageType.Logo, ImageType.Banner, ImageType.Thumb, ImageType.Art],
+        _ => [ImageType.Primary],
+    };
 
     /// <inheritdoc />
     public async Task<IEnumerable<RemoteImageInfo>> GetImages(BaseItem item, CancellationToken cancellationToken)
@@ -87,6 +91,22 @@ public sealed partial class JumpStartImageProvider : IRemoteImageProvider
     public Task<HttpResponseMessage> GetImageResponse(string url, CancellationToken cancellationToken)
         => _downloader.GetAsync(url, cancellationToken);
 
+    /// <summary>
+    /// Maps an image kind to Jellyfin's image type.
+    /// </summary>
+    /// <param name="kind">The image kind.</param>
+    /// <returns>Jellyfin's image type.</returns>
+    internal static ImageType ToImageType(ArtworkKind kind) => kind switch
+    {
+        ArtworkKind.Backdrop => ImageType.Backdrop,
+        ArtworkKind.Logo => ImageType.Logo,
+        ArtworkKind.Banner => ImageType.Banner,
+        ArtworkKind.Thumb => ImageType.Thumb,
+        ArtworkKind.ClearArt => ImageType.Art,
+        ArtworkKind.Disc => ImageType.Disc,
+        _ => ImageType.Primary,
+    };
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Jump Start could not list artwork: {Reason}")]
     private static partial void LogImagesFailed(ILogger logger, string reason);
 
@@ -100,11 +120,6 @@ public sealed partial class JumpStartImageProvider : IRemoteImageProvider
         CommunityRating = artwork.VoteAverage,
         VoteCount = artwork.VoteCount,
         RatingType = RatingType.Score,
-        Type = artwork.Kind switch
-        {
-            ArtworkKind.Backdrop => ImageType.Backdrop,
-            ArtworkKind.Logo => ImageType.Logo,
-            _ => ImageType.Primary,
-        },
+        Type = ToImageType(artwork.Kind),
     };
 }

@@ -12,6 +12,7 @@ using JumpStart.Jellyfin;
 using JumpStart.MediaOrganizer.Automation;
 using JumpStart.MediaOrganizer.Planning;
 using JumpStart.Providers.AniList;
+using JumpStart.Providers.FanartTv;
 using JumpStart.Providers.Http;
 using JumpStart.Providers.ImdbDataset;
 using JumpStart.Providers.Omdb;
@@ -64,6 +65,8 @@ public class ServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<TraktAdapter>();
         serviceCollection.AddSingleton<IMetadataSourceAdapter>(sp => sp.GetRequiredService<TraktAdapter>());
         serviceCollection.AddSingleton<IRatingSourceAdapter>(sp => sp.GetRequiredService<TraktAdapter>());
+        serviceCollection.AddSingleton<FanartTvAdapter>();
+        serviceCollection.AddSingleton<IMetadataSourceAdapter>(sp => sp.GetRequiredService<FanartTvAdapter>());
         serviceCollection.AddSingleton<AniListAdapter>();
         serviceCollection.AddSingleton<IMetadataSourceAdapter>(sp => sp.GetRequiredService<AniListAdapter>());
         serviceCollection.AddSingleton<IRatingSourceAdapter>(sp => sp.GetRequiredService<AniListAdapter>());
@@ -119,6 +122,7 @@ public class ServiceRegistrator : IPluginServiceRegistrator
         Configure(ProviderHttpClient.ClientName(MetadataSource.Omdb), OmdbAdapter.BaseAddress);
         Configure(ProviderHttpClient.ClientName(MetadataSource.Trakt), TraktAdapter.BaseAddress);
         Configure(ProviderHttpClient.ClientName(MetadataSource.AniList), AniListAdapter.BaseAddress);
+        Configure(ProviderHttpClient.ClientName(MetadataSource.FanartTv), FanartTvAdapter.BaseAddress);
         Configure(ArtworkDownloader.ClientName, null);
 
         services.AddHttpClient(ImdbDatasetImporter.ClientName, client =>

@@ -22,7 +22,7 @@
 
 Jump Start is a native plugin for [Jellyfin](https://jellyfin.org) 12.x. It is planned to combine two systems:
 
-- **Universal metadata enricher.** Field-level merging of metadata from TMDB, OMDb/IMDb, TheTVDB, Trakt, AniList and Fanart.tv, with per-field provenance and transparent multi-provider ratings. *(Implemented for TMDB, OMDb, Trakt ratings, AniList scores for anime and the optional official IMDb ratings file; live smoke test with real keys pending.)*
+- **Universal metadata enricher.** Field-level merging of metadata from TMDB, OMDb/IMDb, TheTVDB, Trakt, AniList and Fanart.tv, with per-field provenance and transparent multi-provider ratings. *(Implemented for TMDB, OMDb, Trakt ratings, AniList scores for anime, Fanart.tv images and the optional official IMDb ratings file; live smoke test with real keys pending.)*
 - **Intelligent media organizer.** Identifies movies, series, episodes and anime, then renames and moves files into a clean folder structure. Subtitles and sidecars move with their videos. Every operation has a dry run, needs approval, is journaled and can be rolled back. *(Plan review, moves and undo work from the dashboard's Organize and History tabs; automatic mode is still open.)*
 
 ## Current status
@@ -38,7 +38,7 @@ Jump Start is a native plugin for [Jellyfin](https://jellyfin.org) 12.x. It is p
 | 7. Sidecars | ✅ Done |
 | 8. Automatic processing | ✅ Done (plans only; moves wait for approval) |
 | 9. Dashboard | 🟡 All sections built; real-browser check open |
-| 10. Advanced | 🟡 Started: Trakt ratings and AniList scores built |
+| 10. Advanced | 🟡 Started: Trakt ratings, AniList scores and Fanart.tv images built |
 | 11–12 | ⏳ Planned |
 
 ## Documentation

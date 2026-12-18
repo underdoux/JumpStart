@@ -91,6 +91,11 @@ public sealed partial class ProviderCachePurgeService : IHostedService
             yield return MetadataSource.Trakt;
         }
 
+        if (!configuration.EnableFanartTv)
+        {
+            yield return MetadataSource.FanartTv;
+        }
+
         if (!configuration.EnableAniList)
         {
             yield return MetadataSource.AniList;

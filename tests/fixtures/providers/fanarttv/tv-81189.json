@@ -1,0 +1,25 @@
+{
+  "name": "Breaking Bad",
+  "thetvdb_id": "81189",
+  "hdtvlogo": [
+    { "id": "101", "url": "http://assets.fanart.tv/fanart/tv/81189/hdtvlogo/breaking-bad-5163b0b2a8a3c.png", "lang": "en", "likes": "15" }
+  ],
+  "tvposter": [
+    { "id": "102", "url": "http://assets.fanart.tv/fanart/tv/81189/tvposter/breaking-bad-52b1c0e2f1a1d.jpg", "lang": "en", "likes": "6" }
+  ],
+  "showbackground": [
+    { "id": "103", "url": "http://assets.fanart.tv/fanart/tv/81189/showbackground/breaking-bad-4f6a2b2c1d0e9.jpg", "lang": "", "likes": "8", "season": "all" }
+  ],
+  "hdclearart": [
+    { "id": "104", "url": "http://assets.fanart.tv/fanart/tv/81189/hdclearart/breaking-bad-50d3a2b1c0f9e.png", "lang": "en", "likes": "4" }
+  ],
+  "tvbanner": [
+    { "id": "105", "url": "http://assets.fanart.tv/fanart/tv/81189/tvbanner/breaking-bad-51e2b3c4d5a6f.jpg", "lang": "en", "likes": "2" }
+  ],
+  "tvthumb": [
+    { "id": "106", "url": "http://assets.fanart.tv/fanart/tv/81189/tvthumb/breaking-bad-52f3c4d5e6b7a.jpg", "lang": "en", "likes": "3" }
+  ],
+  "seasonposter": [
+    { "id": "107", "url": "http://assets.fanart.tv/fanart/tv/81189/seasonposter/breaking-bad-season1.jpg", "lang": "en", "likes": "1", "season": "1" }
+  ]
+}
