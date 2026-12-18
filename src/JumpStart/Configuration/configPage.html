@@ -26,12 +26,14 @@
                     #JumpStartConfigPage .jsTable th, #JumpStartConfigPage .jsTable td { text-align: left; vertical-align: top; padding: 0.45em 0.6em; border-bottom: 1px solid rgba(128, 128, 128, 0.3); }
                     #JumpStartConfigPage .jsPath { font-family: monospace; font-size: 0.9em; word-break: break-all; }
                     #JumpStartConfigPage .jsBadge { display: inline-block; padding: 0.1em 0.6em; border: 1px solid currentColor; border-radius: 1em; font-size: 0.85em; white-space: nowrap; }
-                    #JumpStartConfigPage .jsNotice { margin: 0.75em 0; padding: 0.6em 0.9em; border-left: 4px solid #E0A100; }
+                    #JumpStartConfigPage .jsNotice { margin: 0.75em 0; padding: 0.6em 0.9em; border-left: 4px solid #B07C00; }
                     #JumpStartConfigPage .jsRowResult { display: block; margin-top: 0.3em; font-size: 0.9em; }
                     #JumpStartConfigPage .jsButtonRow { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5em; margin: 1em 0; }
                     #JumpStartConfigPage dialog.jsDialog { width: calc(100% - 2em); max-width: 40em; padding: 1.5em; border: 1px solid rgba(128, 128, 128, 0.5); border-radius: 0.5em; }
                     #JumpStartConfigPage dialog.jsDialog::backdrop { background: rgba(0, 0, 0, 0.6); }
                     #JumpStartConfigPage .jsDialogBody { max-height: 60vh; overflow-y: auto; }
+                    #JumpStartConfigPage .jsVisuallyHidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+                    #JumpStartConfigPage button:focus-visible, #JumpStartConfigPage input[type="checkbox"]:focus-visible { outline: 2px solid #1E6BFF; outline-offset: 2px; }
                     #JumpStartConfigPage .jsDialogButtons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5em; margin-top: 1.25em; }
                 </style>
 
@@ -329,7 +331,7 @@
                                         <th scope="col">Type</th>
                                         <th scope="col">Confidence</th>
                                         <th scope="col">Status</th>
-                                        <th scope="col"><span style="position: absolute; left: -10000px;">Details</span></th>
+                                        <th scope="col"><span class="jsVisuallyHidden">Details</span></th>
                                     </tr>
                                 </thead>
                                 <tbody id="jsPlanRows"></tbody>
@@ -340,7 +342,7 @@
                         </div>
                         <div id="jsPlanExtras"></div>
                         <div class="jsButtonRow">
-                            <button is="emby-button" type="button" id="jsApplySelected" class="raised button-submit emby-button" disabled><span>Move selected</span></button>
+                            <button is="emby-button" type="button" id="jsApplySelected" class="raised button-submit emby-button" aria-describedby="jsApplyHint" disabled><span>Move selected</span></button>
                             <span id="jsApplyHint" class="fieldDescription"></span>
                         </div>
                     </div>
@@ -361,7 +363,7 @@
                                     <th scope="col">Item</th>
                                     <th scope="col">State</th>
                                     <th scope="col">Steps done</th>
-                                    <th scope="col"><span style="position: absolute; left: -10000px;">Details</span></th>
+                                    <th scope="col"><span class="jsVisuallyHidden">Details</span></th>
                                 </tr>
                             </thead>
                             <tbody id="jsHistoryRows"></tbody>
@@ -462,6 +464,7 @@
                         save.className = 'raised emby-button';
                         save.setAttribute('is', 'emby-button');
                         save.textContent = 'Save';
+                        save.setAttribute('aria-label', 'Save ' + credentialLabels[kind]);
                         save.addEventListener('click', function () { saveSecret(kind, input); });
 
                         wrapper.appendChild(label);
@@ -474,6 +477,7 @@
                             clear.className = 'raised emby-button';
                             clear.setAttribute('is', 'emby-button');
                             clear.textContent = 'Remove';
+                            clear.setAttribute('aria-label', 'Remove ' + credentialLabels[kind]);
                             clear.addEventListener('click', function () { removeSecret(kind); });
                             wrapper.appendChild(clear);
                         }
@@ -1152,6 +1156,7 @@
                     var items = filteredItems();
                     items.slice(0, planRowsShown).forEach(function (item) {
                         var row = make('tr');
+                        row.setAttribute('data-plan-row', '');
                         var name = baseName(item.SourcePath);
 
                         var selectCell = make('td');
@@ -1365,8 +1370,18 @@
                     renderPlanRows();
                 });
                 el('jsPlanMore').addEventListener('click', function () {
+                    var firstNew = planRowsShown;
                     planRowsShown += rowPageSize;
                     renderPlanRows();
+
+                    // The button may now be hidden, so move focus to the first row that just appeared.
+                    var rows = el('jsPlanRows').querySelectorAll('tr[data-plan-row]');
+                    if (rows[firstNew]) {
+                        var target = rows[firstNew].querySelector('input:not([disabled]), button:not([disabled])');
+                        if (target) {
+                            target.focus();
+                        }
+                    }
                 });
                 el('jsPlanSelectAll').addEventListener('change', function () {
                     var checked = el('jsPlanSelectAll').checked;

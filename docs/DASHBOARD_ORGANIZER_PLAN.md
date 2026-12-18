@@ -1,6 +1,6 @@
 # Dashboard plan: plan review, execution approval, operation history and rollback
 
-**Status:** steps 0–4 of §4 are built in `Configuration/configPage.html` (Organize and History tabs). They are checked with a scripted DOM test against a mocked Jellyfin API, not yet in a real browser on a Jellyfin server. Step 5 (accessibility pass) is open. What was built and decided is in §6.
+**Status:** steps 0–4 of §4 are built in `Configuration/configPage.html` (Organize and History tabs). They are checked with a scripted DOM test against a mocked Jellyfin API, not yet in a real browser on a Jellyfin server. Step 5 (accessibility pass) is done in code (§6, Accessibility); the keyboard-only walkthrough and the look in light and dark themes in a real browser are still open. What was built and decided is in §6.
 **Requirements:** PRD §6.5 D-1 (Preview, Queue, History), D-3 (confirmation for every significant or destructive action), D-4 (responsive, keyboard accessible, Jellyfin styles).
 
 ## 1. What already exists
@@ -62,7 +62,7 @@ Each step ships with a manual walkthrough on the dev server (`scripts/dev-server
 Both were settled on the proposed default when the screens were built (2026-12-18); the owner can still change them.
 
 - **Apply selected** may include `RequiresReview` items. Their reasons are repeated in the confirmation dialog. This matches the executor, which accepts both `Ready` and `RequiresReview` because a person approved them.
-- No "Remove retained sources" action yet. It comes once cross-volume source removal itself is implemented.
+- No "Remove retained sources" action. Cross-volume source removal now exists as an opt-in setting that runs during the move (2026-12-18); a button that deletes originals kept by earlier moves would be a separate feature that deletes media, so it waits for the owner.
 
 ## 6. As implemented
 
@@ -73,4 +73,5 @@ Both were settled on the proposed default when the screens were built (2026-12-1
 - **Wording.** The dashboard says "undo" where the API says "rollback".
 - **Dialog.** A native `<dialog>` opened with `showModal()`, so focus stays inside and Escape cancels; focus returns to the button that opened it. Its colours are copied from the page body, so it follows the Jellyfin theme. Without `showModal()` the page falls back to `window.confirm`.
 - **Safety.** `approved=true` is sent only from a confirmed dialog and is never stored. Buttons are disabled while a request runs. All text from the server is set with `textContent`; the architecture test still forbids `innerHTML`.
+- **Accessibility (step 5, 2026-12-18).** Reviewed in code: the tabs follow the ARIA tabs pattern; every table has a caption and column headers, and the unlabelled Details column header is visually hidden with the clip pattern; every row checkbox and Details button names its file; credential Save and Remove buttons name their key; status lines are live regions; the confirmation dialog traps focus, starts on Cancel and returns focus; Move selected is described by its hint. Added: a visible focus outline on buttons and checkboxes, focus moves to the first new row after Show more, and the notice border is a darker amber (`#B07C00`) that keeps 3:1 contrast on white and on dark backgrounds (the brand blue `#1E6BFF` tab marker measures 4.6:1 on white and 3.6:1 on `#202020`). A browser could not be installed in the development container, so the keyboard-only walkthrough and the light and dark look still need a real browser on a Jellyfin server.
 - **How it was checked.** A scripted test loads the page in jsdom with a mocked `ApiClient` and `Dashboard`: the settings load, save, credential and provider-test flows, then plan errors, plan rendering (including a file name with markup), filters, details, selection, cancel, confirm, a 409 and a `SyncPending` result, an expired plan, the dry-run block, history paging, details and undo. The script is not in the repository, because adding jsdom would be a new dependency. Not yet checked: a real browser on a Jellyfin server, the look in light and dark themes, and a keyboard-only walkthrough.
