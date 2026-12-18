@@ -164,6 +164,8 @@ internal sealed class TmdbMovie
 
     public string? OriginalTitle { get; set; }
 
+    public string? OriginalLanguage { get; set; }
+
     public string? Overview { get; set; }
 
     public string? Tagline { get; set; }
@@ -206,6 +208,8 @@ internal sealed class TmdbSeries
     public string? Name { get; set; }
 
     public string? OriginalName { get; set; }
+
+    public string? OriginalLanguage { get; set; }
 
     public string? Overview { get; set; }
 

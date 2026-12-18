@@ -187,6 +187,29 @@ public sealed class ProviderHttpClientTests : IDisposable
         Assert.Equal(6, handler.Calls);
     }
 
+    [Fact]
+    public async Task JsonBody_IsPosted_AndCachedUnderItsHash()
+    {
+        string? sent = null;
+        _host.Handler.On(_ => true, r =>
+        {
+            sent = r.Method + " " + r.Content!.ReadAsStringAsync().Result;
+            return FakeHttpHandler.Json(HttpStatusCode.OK, "{\"data\":{}}");
+        });
+        var first = new ProviderRequest(MetadataSource.AniList, string.Empty, TimeSpan.FromHours(1)) { JsonBody = "{\"query\":\"a\"}" };
+        var second = first with { JsonBody = "{\"query\":\"b\"}" };
+
+        await _host.Http.GetAsync(first, CancellationToken.None);
+        await _host.Http.GetAsync(first, CancellationToken.None);
+        await _host.Http.GetAsync(second, CancellationToken.None);
+
+        Assert.Equal("POST {\"query\":\"b\"}", sent);
+        Assert.Equal(2, _host.Handler.Requests.Count);
+        Assert.Equal(2, _host.Cache.Entries.Count);
+        Assert.All(_host.Cache.Entries.Keys, k => Assert.DoesNotContain("query", k, StringComparison.Ordinal));
+        Assert.Equal("https://graphql.anilist.co/", _host.Handler.RequestUris.First());
+    }
+
     private static ProviderRequest Request() => new(MetadataSource.Tmdb, "movie/1", TimeSpan.FromHours(1))
     {
         Authorize = m => m.RequestUri = new Uri(m.RequestUri!.OriginalString + "?api_key=" + Secret, UriKind.Relative),

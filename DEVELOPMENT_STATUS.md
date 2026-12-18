@@ -4,9 +4,9 @@
 
 **Last updated:** 2026-12-18
 **Current phase:** Phase 10 (advanced providers and checks) started on 2026-12-18. Phase 9 (dashboard) is built; only the real-browser walkthrough under Live checks is open. Phases 1–5, 7 and 8 are done; Phase 6 is done except for the live checks listed under Known issues.
-**Being merged:** branch `claude/jumpstart-phase6-skpccx`: Trakt ratings (M-6) for movies, series and episodes, with the client ID in a request header.
-**Next task:** the rest of Phase 10, one PR each: AniList, Fanart.tv artwork, TheTVDB, the metadata quality score, duplicate candidates and artwork management. See [Next actions](#next-actions).
-**Latest on `main`:** PR #34 (the dashboard Ratings tab).
+**Being merged:** branch `claude/jumpstart-phase6-skpccx`: AniList scores (M-7) for anime movies and series, off by default.
+**Next task:** the rest of Phase 10, one PR each: Fanart.tv artwork, TheTVDB, the metadata quality score, duplicate candidates and artwork management. See [Next actions](#next-actions).
+**Latest on `main`:** PR #35 (Trakt ratings).
 
 ## Project identity
 
@@ -173,13 +173,14 @@ An inbox item, or a film Jellyfin added to a library, moves only when an adminis
 | Item | Where | Tested |
 |---|---|---|
 | Trakt ratings (M-6): `TraktAdapter` reads the Trakt community rating with votes and a link to the Trakt page, for movies and series by IMDb ID (or TMDB ID when there is none) and for episodes by IMDb ID. Seasons have none. It needs only a Trakt client ID, sent in the `trakt-api-key` header, never in the URL, cache key or logs. 401/403 is a permanent failure with a plain message; a title nobody rated gives no rating. Setting "Use Trakt" (on, but inactive until a client ID is stored); turning it off deletes Trakt's cached answers | `Providers/Trakt/`, `Configuration/`, `BackgroundJobs/ProviderCachePurgeService.cs` | ✅ 11 adapter tests plus controller, purge and configuration checks, on synthetic fixtures. No live Trakt call: that needs the owner's client ID |
+| AniList scores (M-7): `AniListAdapter` (keyless GraphQL) gives the AniList average score (0–100) with the number of scores and a link, for Japanese, Chinese and Korean animated movies and series. AniList shares no ID with TMDB, so the new `ITitleRatingSourceAdapter` hands it TMDB's record (original language added to it); it searches the original name, then the translated one, and uses a score only when exactly one entry of the same kind (movie, or TV/TV short/ONA) started within a year carries that name (the exact year breaks a tie). Episodes and seasons get none. Setting "Use AniList for anime", **off by default** because no key is asked; turning it off deletes its cached answers. `ProviderHttpClient` now sends POST bodies (cache key = path plus the body's SHA-256) and paces AniList to 1 request per 2 s (30 a minute) and Trakt to 3 a second. The AniList score is shown and stored but has no Unified Score weight | `Providers/AniList/`, `Core/Interfaces/ITitleRatingSourceAdapter.cs`, `Aggregation/MetadataAggregationEngine.cs`, `Providers/Http/` | ✅ 15 adapter tests, an engine test, a POST and cache-key test, purge and configuration checks, on synthetic fixtures. No live AniList call was made |
 
 ## Build status and test results (local, 2026-12-18, branch `claude/jumpstart-phase6-skpccx`)
 
 - `dotnet build JumpStart.slnx -c Release --no-restore`: succeeded, 0 warnings, 0 errors (Jellyfin 12.0.0).
 - `dotnet format JumpStart.slnx --verify-no-changes --no-restore`: clean.
-- `dotnet test JumpStart.slnx -c Release --no-build`: 526 passed, 0 failed, 0 skipped (Linux).
-- Provider tests use **synthetic** fixtures written from the TMDB, OMDb and Trakt API references (`tests/fixtures/providers/README.md`), not recorded responses. They will be compared with real responses during the live smoke test.
+- `dotnet test JumpStart.slnx -c Release --no-build`: 544 passed, 0 failed, 0 skipped (Linux).
+- Provider tests use **synthetic** fixtures written from the TMDB, OMDb, Trakt and AniList API references (`tests/fixtures/providers/README.md`), not recorded responses. They will be compared with real responses during the live smoke test.
 - Live check on Jellyfin 12.4.0 built from the `v12.4` source tag (2026-12-18, no web client): the plugin loads, migrations 1–4 apply, `Health`, `Secrets`, `Providers` and the configuration page answer; without a token the API returns 401; a saved key shows only as set and appears in no log or configuration file; `Providers/{source}/Test` returns a plain message without a key and on a connection failure. TMDB and OMDb were not reachable from the build environment, so no live provider call and no live move were made. This check found the plan failure fixed under Fixed in the changelog, and that approving an item of a plan just made returned 404 because the plan was never stored (also fixed).
 - Live spikes on Jellyfin 12.4.0: S1–S6 passed for items with a shared provider ID. See [JELLYFIN_INTEGRATION.md §7](docs/JELLYFIN_INTEGRATION.md#7-phase-2-spike-verify-before-building-on-it). Inbox moves have not been tried on a live server.
 
@@ -288,5 +289,5 @@ One PR each, in this order. A change to a safe default, or anything that deletes
 ### 5. Later
 
 - Phase 9 dashboard: every section of PRD D-1 now has a place (Overview = Status, Providers, rating settings and Organizer settings on the Settings tab; Preview = Organize; Queue on Organize; History; per-item ratings and field sources on the Ratings tab; Maintenance). What is left is the real-browser walkthrough under item 2, Live checks.
-- Phase 10, one PR each: ~~Trakt ratings~~ done; AniList (keyless, 30 requests a minute); Fanart.tv artwork; TheTVDB (opt-in, project key plus subscriber PIN); metadata quality score and missing-data list (M-13); duplicate candidates (O-12); artwork management.
+- Phase 10, one PR each: ~~Trakt ratings~~ done; ~~AniList~~ done (scores only; AniList numbering for absolute-numbered anime is a separate item); Fanart.tv artwork; TheTVDB (opt-in, project key plus subscriber PIN); metadata quality score and missing-data list (M-13); duplicate candidates (O-12); artwork management.
 - Absolute-number anime ordering, which needs an authorized provider (Phase 10).

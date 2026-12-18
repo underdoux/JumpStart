@@ -1,0 +1,26 @@
+{
+  "data": {
+    "Page": {
+      "media": [
+        {
+          "id": 21519,
+          "format": "MOVIE",
+          "averageScore": 85,
+          "title": { "romaji": "Kimi no Na wa.", "english": "Your Name.", "native": "君の名は。" },
+          "synonyms": ["Kimi no Na wa", "너의 이름은."],
+          "startDate": { "year": 2016 },
+          "stats": { "scoreDistribution": [ { "score": 10, "amount": 120 }, { "score": 90, "amount": 4000 }, { "score": 100, "amount": 6000 } ] }
+        },
+        {
+          "id": 98765,
+          "format": "MOVIE",
+          "averageScore": 60,
+          "title": { "romaji": "Kimi no Na wa. Special", "english": null, "native": "君の名は。特別編" },
+          "synonyms": [],
+          "startDate": { "year": 2017 },
+          "stats": { "scoreDistribution": [] }
+        }
+      ]
+    }
+  }
+}

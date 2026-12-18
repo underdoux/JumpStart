@@ -111,6 +111,12 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool EnableTrakt { get; set; } = true;
 
     /// <summary>
+    /// Gets or sets a value indicating whether AniList scores are looked up for anime movies and series. Off by default:
+    /// AniList needs no key, so turning it on is the only consent to sending anime titles to AniList.
+    /// </summary>
+    public bool EnableAniList { get; set; }
+
+    /// <summary>
     /// Gets or sets a value indicating whether IMDb's official ratings file is downloaded once a day and used for
     /// IMDb ratings. Off by default: the file is about 8 MB, and IMDb allows it for personal, non-commercial use only.
     /// </summary>

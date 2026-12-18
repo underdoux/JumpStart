@@ -27,6 +27,9 @@ public sealed record ProviderRecord
     /// <summary>Gets the original-language title.</summary>
     public string? OriginalTitle { get; init; }
 
+    /// <summary>Gets the original language as an ISO 639-1 code (for example <c>ja</c>), when the provider reports it.</summary>
+    public string? OriginalLanguage { get; init; }
+
     /// <summary>Gets the plot summary.</summary>
     public string? Overview { get; init; }
 

@@ -204,6 +204,13 @@
                         </div>
                         <div class="checkboxContainer checkboxContainer-withDescription">
                             <label class="emby-checkbox-label">
+                                <input id="EnableAniList" type="checkbox" is="emby-checkbox" />
+                                <span>Use AniList for anime</span>
+                            </label>
+                            <div class="fieldDescription checkboxFieldDescription">AniList scores for Japanese, Chinese and Korean animated movies and series. No key needed; when on, the names of those titles are sent to AniList. A score is used only when exactly one AniList entry has the same name and year.</div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
                                 <input id="EnableImdbDataset" type="checkbox" is="emby-checkbox" />
                                 <span>Use the IMDb ratings file</span>
                             </label>
@@ -285,7 +292,7 @@
                         <button id="jsImdbDatasetImport" type="button" is="emby-button" class="raised emby-button">Download IMDb ratings now</button>
                         <div id="jsImdbDatasetResult" class="fieldDescription" aria-live="polite"></div>
                     </div>
-                    <p class="fieldDescription">This product uses the TMDB API but is not endorsed or certified by TMDB. Ratings data from OMDb (omdbapi.com) is licensed under CC BY-NC 4.0. Trakt ratings come from trakt.tv.</p>
+                    <p class="fieldDescription">This product uses the TMDB API but is not endorsed or certified by TMDB. Ratings data from OMDb (omdbapi.com) is licensed under CC BY-NC 4.0. Trakt ratings come from trakt.tv; anime scores from AniList (anilist.co).</p>
                 </section>
 
                 <section class="verticalSection" aria-labelledby="jsCredentialsTitle">
@@ -488,11 +495,11 @@
 
                 var pluginId = '869d2f4b-0e87-4de9-b59b-4c4c1fa12ca2';
                 var page = document.querySelector('#JumpStartConfigPage');
-                var booleanFields = ['DryRun', 'RequireApproval', 'EnableManualOrganization', 'EnableAutomaticOrganization', 'EnableLibraryItemPlanning', 'EnableAutomaticRenameMove', 'PreserveExistingMetadata', 'EnableTmdb', 'EnableOmdb', 'EnableTrakt', 'EnableImdbDataset'];
+                var booleanFields = ['DryRun', 'RequireApproval', 'EnableManualOrganization', 'EnableAutomaticOrganization', 'EnableLibraryItemPlanning', 'EnableAutomaticRenameMove', 'PreserveExistingMetadata', 'EnableTmdb', 'EnableOmdb', 'EnableTrakt', 'EnableAniList', 'EnableImdbDataset'];
                 var numberFields = ['MinimumConfidence', 'MaxScanFiles', 'MetadataMinimumConfidence', 'FileStabilityChecks', 'FileStabilityIntervalSeconds', 'FileSettleDelaySeconds', 'MinimumVideoSizeMegabytes'];
                 var textFields = ['MoviesRootPath', 'TvRootPath', 'AnimeRootPath', 'InboxRootPath', 'MovieFolderTemplate', 'MovieFileTemplate', 'SeriesFolderTemplate', 'SeasonFolderTemplate', 'EpisodeFileTemplate', 'AnimeAbsoluteEpisodeFileTemplate'];
                 var selectFields = ['CrossVolumeSourcePolicy', 'CommunityRatingSource', 'CommunityRatingFallback', 'CriticRatingSource', 'CriticRatingFallback'];
-                var providerLabels = { Tmdb: 'TMDB', Omdb: 'OMDb', Trakt: 'Trakt' };
+                var providerLabels = { Tmdb: 'TMDB', Omdb: 'OMDb', Trakt: 'Trakt', AniList: 'AniList' };
                 var credentialLabels = {
                     TmdbApiKey: 'TMDB API key',
                     OmdbApiKey: 'OMDb API key',

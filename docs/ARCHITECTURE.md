@@ -59,9 +59,9 @@ Organizer filesystem changes are orchestrated by `SafeFileOperationService`, wit
 | `ServiceRegistrator` | Registers all services, hosted services, HTTP clients | `IPluginServiceRegistrator` |
 | `JumpStart{Movie,Series,Season,Episode}Provider` | Jellyfin-facing providers that call the aggregation engine | `IRemoteMetadataProvider<,>` |
 | `JumpStartImageProvider` | Image candidates merged across adapters | `IRemoteImageProvider` |
-| `MetadataAggregationEngine` | Resolve identity → fetch → merge → collect ratings → store provenance and ratings | Adapters, `FieldMerger`, `FieldPriorityPolicy`, `IEnrichmentStore` |
+| `MetadataAggregationEngine` | Resolve identity → fetch → merge → collect ratings → store provenance and ratings. A rating provider without a shared ID (`ITitleRatingSourceAdapter`, so far AniList) gets TMDB's record and must answer only for an unambiguous name-and-year match | Adapters, `FieldMerger`, `FieldPriorityPolicy`, `IEnrichmentStore` |
 | `UnifiedScoreCalculator`, `RatingSelector` | Unified Score; pick the values for Jellyfin's `CommunityRating` and `CriticRating` | Called by the aggregation engine (no separate rating service) |
-| `ProviderHttpClient` | Cache → health check → token bucket → request with retries; never logs URLs | `IProviderCache`, `ProviderHealthMonitor`, `IHttpClientFactory` |
+| `ProviderHttpClient` | Cache → health check → token bucket (TMDB 20/s, Trakt 3/s, AniList 1 per 2 s, others 5/s) → GET, or POST with a JSON body for GraphQL (cache key: path plus the body's SHA-256), with retries; never logs URLs | `IProviderCache`, `ProviderHealthMonitor`, `IHttpClientFactory` |
 | `MediaIdentificationEngine` | Candidates → confidence (title, year, kind, ambiguity) | `MatchScorer`, `TitleSimilarity` |
 | `MediaScanner` | Read-only enumeration; attaches sidecars to their video | `PathValidator` |
 | `MediaClassifier` | Movie / episode / special / extra / trailer / anime | Parser results, folder context, provider type |
