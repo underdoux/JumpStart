@@ -15,6 +15,9 @@ internal static class TmdbMapper
     /// <summary>Base URL of full-size TMDB images.</summary>
     public const string ImageBase = "https://image.tmdb.org/t/p/original";
 
+    /// <summary>At most this many alternative titles are kept per item, so a long list cannot slow identification.</summary>
+    private const int MaxAlternativeTitles = 50;
+
     private static readonly HashSet<string> _writerJobs = new(StringComparer.OrdinalIgnoreCase) { "Screenplay", "Writer", "Story", "Novel", "Author", "Teleplay" };
     private static readonly HashSet<string> _producerJobs = new(StringComparer.OrdinalIgnoreCase) { "Producer", "Executive Producer" };
     private static readonly HashSet<string> _composerJobs = new(StringComparer.OrdinalIgnoreCase) { "Original Music Composer", "Music", "Composer" };
@@ -53,6 +56,7 @@ internal static class TmdbMapper
             Studios = Names(movie.ProductionCompanies),
             ProductionLocations = movie.ProductionCountries.Select(c => c.Name).OfType<string>().ToList(),
             Tags = Names(movie.Keywords?.Keywords ?? []),
+            AlternativeTitles = AlternativeTitles(movie.AlternativeTitles?.Titles),
             OfficialRating = MovieCertification(movie, query.Country),
             HomePage = WebUrl(movie.Homepage),
             CollectionName = NullIfEmpty(movie.BelongsToCollection?.Name),
@@ -92,6 +96,7 @@ internal static class TmdbMapper
             Studios = Names(series.Networks.Count > 0 ? series.Networks : series.ProductionCompanies),
             ProductionLocations = series.ProductionCountries.Select(c => c.Name).OfType<string>().ToList(),
             Tags = Names(series.Keywords?.Results ?? []),
+            AlternativeTitles = AlternativeTitles(series.AlternativeTitles?.Results),
             OfficialRating = SeriesCertification(series, query.Country),
             HomePage = WebUrl(series.Homepage),
             SeriesStatus = SeriesState(series.Status),
@@ -261,6 +266,15 @@ internal static class TmdbMapper
         => average is double score && votes is > 0
             ? [new ProviderRating(RatingSource.Tmdb, MetadataSource.Tmdb, score, 10) { Votes = votes, Url = new Uri("https://www.themoviedb.org/" + path) }]
             : [];
+
+    private static List<string> AlternativeTitles(List<TmdbAlternativeTitle>? titles)
+        => (titles ?? [])
+            .Select(t => NullIfEmpty(t.Title))
+            .OfType<string>()
+            .Where(t => t.Length <= 200)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(MaxAlternativeTitles)
+            .ToList();
 
     private static List<string> Names(List<TmdbNamed> items)
         => items.Select(i => NullIfEmpty(i.Name)).OfType<string>().ToList();

@@ -45,5 +45,6 @@
     "logos": [ { "file_path": "/6Cbnmdfl1sOkaV8E6hySh2wS9lD.png", "width": 1000, "height": 300, "iso_639_1": "en", "vote_average": 5.3, "vote_count": 3 } ]
   },
   "keywords": { "keywords": [ { "id": 310, "name": "artificial intelligence (a.i.)" }, { "id": 4565, "name": "dystopia" } ] },
+  "alternative_titles": { "titles": [ { "iso_3166_1": "BR", "title": "Matrix", "type": "" }, { "iso_3166_1": "US", "title": "matrix", "type": "" }, { "iso_3166_1": "JP", "title": "  ", "type": "" } ] },
   "external_ids": { "imdb_id": "tt0133093", "wikidata_id": "Q83495", "facebook_id": "TheMatrixMovie" }
 }

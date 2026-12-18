@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace JumpStart.Matching;
 
@@ -15,4 +16,7 @@ internal sealed record CandidateChecks
 
     /// <summary>Gets the candidate's runtime in minutes from the provider; <c>null</c> when unknown.</summary>
     public int? RuntimeMinutes { get; init; }
+
+    /// <summary>Gets the candidate's other titles from the provider; <c>null</c> when not checked.</summary>
+    public IReadOnlyList<string>? AlternativeTitles { get; init; }
 }

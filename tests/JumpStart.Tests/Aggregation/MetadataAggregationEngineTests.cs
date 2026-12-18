@@ -105,7 +105,8 @@ public class MetadataAggregationEngineTests
         Assert.Null(outcome.SubjectKey);
         Assert.Equal("/media/inbox/matrix.mkv", outcome.LookupKey);
         Assert.Equal(25, outcome.Confidence);
-        Assert.Empty(_tmdb.DetailCalls);
+        Assert.Equal(["603"], _tmdb.DetailCalls); // only to read its other titles; the match was not used
+
     }
 
     [Fact]
@@ -412,6 +413,49 @@ public class MetadataAggregationEngineTests
         _tmdb.Details["2996"] = new ProviderRecord { Source = MetadataSource.Tmdb, Kind = MediaKind.Series, Title = "The Office", Ids = new ExternalIds { Tmdb = "2996" } };
         _tmdb.Details["2316"] = new ProviderRecord { Source = MetadataSource.Tmdb, Kind = MediaKind.Series, Title = "The Office", Ids = new ExternalIds { Tmdb = "2316" } };
         _tmdb.Episodes["2316:5:1"] = new ProviderRecord { Source = MetadataSource.Tmdb, Kind = MediaKind.Episode, Title = "Weight Loss" };
+    }
+
+    [Fact]
+    public async Task Enrich_FileNamedByAnAlternativeTitle_IsRecognized()
+    {
+        _tmdb.Search = [new MatchCandidate(MetadataSource.Tmdb, "129", "Spirited Away") { Year = 2001, OriginalTitle = "千と千尋の神隠し" }];
+        _tmdb.Details["129"] = new ProviderRecord
+        {
+            Source = MetadataSource.Tmdb,
+            Kind = MediaKind.Movie,
+            Ids = new ExternalIds { Tmdb = "129" },
+            Title = "Spirited Away",
+            AlternativeTitles = ["Sen to Chihiro no Kamikakushi", "Chihiro"],
+        };
+
+        var result = await Engine().EnrichAsync(Movie("Sen to Chihiro no Kamikakushi", 2001), CancellationToken.None);
+
+        Assert.Equal("129", result!.Metadata.Values.Ids.Tmdb);
+        Assert.Equal(80, result.Confidence.Value);
+    }
+
+    [Fact]
+    public async Task Enrich_AlternativeTitleOfAnotherYear_StaysForReview()
+    {
+        _tmdb.Search = [new MatchCandidate(MetadataSource.Tmdb, "129", "Spirited Away") { Year = 2001 }];
+        _tmdb.Details["129"] = new ProviderRecord
+        {
+            Source = MetadataSource.Tmdb,
+            Kind = MediaKind.Movie,
+            Ids = new ExternalIds { Tmdb = "129" },
+            Title = "Spirited Away",
+            AlternativeTitles = ["Sen to Chihiro no Kamikakushi"],
+        };
+
+        Assert.Null(await Engine().EnrichAsync(Movie("Sen to Chihiro no Kamikakushi", 2015), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Enrich_ConfidentSearch_ReadsNoOtherTitles()
+    {
+        await Engine().EnrichAsync(Movie("The Matrix", 1999), CancellationToken.None);
+
+        Assert.Equal(["603"], _tmdb.DetailCalls);
     }
 
     private static MediaQuery Movie(string? title = null, int? year = null, ExternalIds? ids = null)
