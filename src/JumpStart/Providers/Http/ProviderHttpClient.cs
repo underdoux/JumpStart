@@ -4,6 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net;
 using System.Net.Http;
+using System.Text;
 using System.Threading;
 using System.Threading.RateLimiting;
 using System.Threading.Tasks;
@@ -74,7 +75,7 @@ internal sealed partial class ProviderHttpClient : IDisposable
     public static string ClientName(MetadataSource source) => "JumpStart." + source;
 
     /// <summary>
-    /// Sends a GET request, or answers from the cache.
+    /// Sends the request (a GET, or a POST when it has a JSON body), or answers from the cache.
     /// </summary>
     /// <param name="request">The request.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -86,7 +87,7 @@ internal sealed partial class ProviderHttpClient : IDisposable
 
         if (request.CacheDuration > TimeSpan.Zero && !request.RefreshCache)
         {
-            var cached = await _cache.GetAsync(request.Source, request.PathAndQuery, cancellationToken).ConfigureAwait(false);
+            var cached = await _cache.GetAsync(request.Source, request.CacheKey, cancellationToken).ConfigureAwait(false);
             if (cached is not null)
             {
                 return new ProviderResponse(200, cached, FromCache: true);
@@ -104,7 +105,7 @@ internal sealed partial class ProviderHttpClient : IDisposable
             && request.CacheDuration > TimeSpan.Zero
             && (request.IsCacheable?.Invoke(response.Body) ?? true))
         {
-            await _cache.SetAsync(request.Source, request.PathAndQuery, response.Body, request.CacheDuration, cancellationToken).ConfigureAwait(false);
+            await _cache.SetAsync(request.Source, request.CacheKey, response.Body, request.CacheDuration, cancellationToken).ConfigureAwait(false);
         }
 
         return response;
@@ -121,13 +122,20 @@ internal sealed partial class ProviderHttpClient : IDisposable
 
     private static RateLimiter CreateLimiter(MetadataSource source)
     {
-        // Conservative defaults below each provider's documented or observed limits (docs/PROVIDER_ANALYSIS.md §2).
-        var perSecond = source == MetadataSource.Tmdb ? 20 : 5;
+        // Conservative defaults below each provider's documented or observed limits (docs/PROVIDER_ANALYSIS.md §2):
+        // AniList currently allows 30 requests a minute, Trakt 1,000 GET requests in 5 minutes.
+        var (tokens, period) = source switch
+        {
+            MetadataSource.Tmdb => (20, TimeSpan.FromSeconds(1)),
+            MetadataSource.AniList => (1, TimeSpan.FromSeconds(2)),
+            MetadataSource.Trakt => (3, TimeSpan.FromSeconds(1)),
+            _ => (5, TimeSpan.FromSeconds(1)),
+        };
         return new TokenBucketRateLimiter(new TokenBucketRateLimiterOptions
         {
-            TokenLimit = perSecond,
-            TokensPerPeriod = perSecond,
-            ReplenishmentPeriod = TimeSpan.FromSeconds(1),
+            TokenLimit = tokens,
+            TokensPerPeriod = tokens,
+            ReplenishmentPeriod = period,
             QueueLimit = 10_000,
             QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
             AutoReplenishment = true,
@@ -173,7 +181,12 @@ internal sealed partial class ProviderHttpClient : IDisposable
             timeout.CancelAfter(_requestTimeout);
             try
             {
-                using var message = new HttpRequestMessage(HttpMethod.Get, new Uri(request.PathAndQuery, UriKind.Relative));
+                using var message = new HttpRequestMessage(request.JsonBody is null ? HttpMethod.Get : HttpMethod.Post, new Uri(request.PathAndQuery, UriKind.Relative));
+                if (request.JsonBody is not null)
+                {
+                    message.Content = new StringContent(request.JsonBody, Encoding.UTF8, "application/json");
+                }
+
                 request.Authorize?.Invoke(message);
                 using var response = await client.SendAsync(message, HttpCompletionOption.ResponseContentRead, timeout.Token).ConfigureAwait(false);
 

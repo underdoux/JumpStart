@@ -1,0 +1,17 @@
+{
+  "data": {
+    "Page": {
+      "media": [
+        {
+          "id": 154587,
+          "format": "TV",
+          "averageScore": 90,
+          "title": { "romaji": "Sousou no Frieren", "english": "Frieren: Beyond Journey’s End", "native": "葬送のフリーレン" },
+          "synonyms": ["Frieren at the Funeral"],
+          "startDate": { "year": 2023 },
+          "stats": { "scoreDistribution": [ { "score": 90, "amount": 30000 }, { "score": 100, "amount": 50000 } ] }
+        }
+      ]
+    }
+  }
+}

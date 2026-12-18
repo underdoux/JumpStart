@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using JumpStart.Core.Enums;
 using JumpStart.Health;
+using JumpStart.Providers.AniList;
 using JumpStart.Providers.Http;
 using JumpStart.Providers.Omdb;
 using JumpStart.Providers.Tmdb;
@@ -26,11 +27,13 @@ internal sealed class ProviderTestHost : IDisposable
             [ProviderHttpClient.ClientName(MetadataSource.Tmdb)] = TmdbAdapter.BaseAddress,
             [ProviderHttpClient.ClientName(MetadataSource.Omdb)] = OmdbAdapter.BaseAddress,
             [ProviderHttpClient.ClientName(MetadataSource.Trakt)] = TraktAdapter.BaseAddress,
+            [ProviderHttpClient.ClientName(MetadataSource.AniList)] = AniListAdapter.BaseAddress,
         });
         Http = new ProviderHttpClient(factory, Cache, Health, Configuration, TimeProvider.System, Logger) { RetryBaseDelay = TimeSpan.Zero };
         Tmdb = new TmdbAdapter(Http, Secrets, Configuration);
         Omdb = new OmdbAdapter(Http, Secrets, Configuration, Health, TimeProvider.System);
         Trakt = new TraktAdapter(Http, Secrets, Configuration, Health);
+        AniList = new AniListAdapter(Http, Configuration);
     }
 
     public FakeHttpHandler Handler { get; } = new();
@@ -52,6 +55,8 @@ internal sealed class ProviderTestHost : IDisposable
     public OmdbAdapter Omdb { get; }
 
     public TraktAdapter Trakt { get; }
+
+    public AniListAdapter AniList { get; }
 
     public void Dispose()
     {

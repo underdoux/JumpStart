@@ -99,7 +99,9 @@ public sealed partial class MetadataAggregationEngine : IMetadataEnricher
 
         var records = new List<ProviderRecord> { primary };
         var itemIds = primary.Ids.Merge(query.Ids);
-        var secondaries = _metadataAdapters.Where(a => a.Source != MetadataSource.Tmdb && a.IsConfigured).ToList();
+
+        // A provider matched by title shares no ID with TMDB, so it is asked for ratings below, not for metadata.
+        var secondaries = _metadataAdapters.Where(a => a.Source != MetadataSource.Tmdb && a.IsConfigured && a is not ITitleRatingSourceAdapter).ToList();
         foreach (var adapter in secondaries)
         {
             var record = await TryAsync(adapter.Source, () => FetchSecondaryAsync(adapter, query, itemIds, cancellationToken)).ConfigureAwait(false);
@@ -119,7 +121,9 @@ public sealed partial class MetadataAggregationEngine : IMetadataEnricher
         var alreadyAsked = secondaries.Select(a => a.Source).Append(MetadataSource.Tmdb).ToHashSet();
         foreach (var adapter in _ratingAdapters.Where(a => a.IsConfigured && !alreadyAsked.Contains(a.Source)))
         {
-            var extra = await TryAsync(adapter.Source, () => adapter.GetRatingsAsync(query.Kind, merged.Values.Ids, cancellationToken)).ConfigureAwait(false);
+            var extra = adapter is ITitleRatingSourceAdapter byTitle
+                ? await TryAsync(adapter.Source, () => byTitle.GetRatingsByTitleAsync(primary, cancellationToken)).ConfigureAwait(false)
+                : await TryAsync(adapter.Source, () => adapter.GetRatingsAsync(query.Kind, merged.Values.Ids, cancellationToken)).ConfigureAwait(false);
             ratings.AddRange(extra ?? []);
         }
 

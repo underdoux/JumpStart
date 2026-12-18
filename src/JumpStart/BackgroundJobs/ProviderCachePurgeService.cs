@@ -90,6 +90,11 @@ public sealed partial class ProviderCachePurgeService : IHostedService
         {
             yield return MetadataSource.Trakt;
         }
+
+        if (!configuration.EnableAniList)
+        {
+            yield return MetadataSource.AniList;
+        }
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Jump Start could not delete the cached responses of a turned-off provider")]

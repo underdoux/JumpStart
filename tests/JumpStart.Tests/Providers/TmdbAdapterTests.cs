@@ -26,6 +26,7 @@ public sealed class TmdbAdapterTests : IDisposable
 
         Assert.NotNull(record);
         Assert.Equal("The Matrix", record.Title);
+        Assert.Equal("en", record.OriginalLanguage);
         Assert.Equal(new ExternalIds { Tmdb = "603", Imdb = "tt0133093" }, record.Ids);
         Assert.Equal(new DateOnly(1999, 3, 31), record.PremiereDate);
         Assert.Equal(136, record.RuntimeMinutes);
@@ -240,6 +241,7 @@ public sealed class TmdbAdapterTests : IDisposable
         var record = await _host.Tmdb.GetDetailsAsync("1399", new MediaQuery { Kind = MediaKind.Series }, CancellationToken.None);
 
         Assert.Equal(new ExternalIds { Tmdb = "1399", Imdb = "tt0944947", Tvdb = "121361" }, record!.Ids);
+        Assert.Equal("en", record.OriginalLanguage);
         Assert.Equal(SeriesState.Ended, record.SeriesStatus);
         Assert.Equal(new DateOnly(2019, 5, 19), record.EndDate);
         Assert.Equal(["HBO"], record.Studios);

@@ -23,4 +23,7 @@ public enum RatingSource
 
     /// <summary>Trakt user rating, 0–10, with votes.</summary>
     Trakt = 5,
+
+    /// <summary>AniList average score, 0–100, weighted by its users; the vote count is the number of scores.</summary>
+    AniList = 6,
 }

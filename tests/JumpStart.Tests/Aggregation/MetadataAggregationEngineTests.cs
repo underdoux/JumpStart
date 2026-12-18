@@ -358,6 +358,21 @@ public class MetadataAggregationEngineTests
         Assert.Contains(result.Ratings, r => r.Source == RatingSource.RottenTomatoes);
     }
 
+    [Fact]
+    public async Task Enrich_AsksATitleMatchedProviderWithTmdbsRecord_NotForMetadata()
+    {
+        var aniList = new TitleRatings(new ProviderRating(RatingSource.AniList, MetadataSource.AniList, 85, 100) { Votes = 10_000 });
+        var engine = new MetadataAggregationEngine([_tmdb, _omdb, aniList], [_omdb, aniList], _store, new FixedSettings(EnrichmentSettings.Default), _lengths, new CapturingLogger<MetadataAggregationEngine>());
+
+        var result = await engine.EnrichAsync(Movie(ids: new ExternalIds { Tmdb = "603" }), CancellationToken.None);
+
+        var asked = Assert.Single(aniList.Asked);
+        Assert.Equal(("The Matrix", MetadataSource.Tmdb), (asked.Title, asked.Source));
+        Assert.Equal(0, aniList.FindCalls);
+        Assert.Contains(result!.Ratings, r => r.Source == RatingSource.AniList && r.Score == 85);
+        Assert.Contains(result.Ratings, r => r.Source == RatingSource.Imdb);
+    }
+
     private static MediaQuery DuneFile()
         => new() { Kind = MediaKind.Movie, Title = "Dune", Path = "/media/inbox/Dune.mkv", CompareRuntime = true };
 
@@ -402,6 +417,40 @@ public class MetadataAggregationEngineTests
     private sealed class FixedSettings(EnrichmentSettings settings) : IEnrichmentSettingsSource
     {
         public EnrichmentSettings Current => settings;
+    }
+
+    private sealed class TitleRatings(params ProviderRating[] ratings) : IMetadataSourceAdapter, ITitleRatingSourceAdapter
+    {
+        public List<ProviderRecord> Asked { get; } = [];
+
+        public int FindCalls { get; private set; }
+
+        public MetadataSource Source => MetadataSource.AniList;
+
+        public bool IsConfigured => true;
+
+        public Task<IReadOnlyList<MatchCandidate>> SearchAsync(MediaQuery query, CancellationToken cancellationToken)
+            => Task.FromResult<IReadOnlyList<MatchCandidate>>([]);
+
+        public Task<string?> FindIdAsync(MediaKind kind, ExternalIds ids, CancellationToken cancellationToken)
+        {
+            FindCalls++;
+            return Task.FromResult<string?>(null);
+        }
+
+        public Task<ProviderRecord?> GetDetailsAsync(string providerItemId, MediaQuery query, CancellationToken cancellationToken)
+            => Task.FromResult<ProviderRecord?>(null);
+
+        public Task<ConnectionTestResult> TestConnectionAsync(CancellationToken cancellationToken) => Task.FromResult(new ConnectionTestResult(true, "ok"));
+
+        public Task<IReadOnlyList<ProviderRating>> GetRatingsAsync(MediaKind kind, ExternalIds ids, CancellationToken cancellationToken)
+            => Task.FromResult<IReadOnlyList<ProviderRating>>([]);
+
+        public Task<IReadOnlyList<ProviderRating>> GetRatingsByTitleAsync(ProviderRecord title, CancellationToken cancellationToken)
+        {
+            Asked.Add(title);
+            return Task.FromResult<IReadOnlyList<ProviderRating>>(ratings);
+        }
     }
 
     private sealed class FixedRatings(MetadataSource source, params ProviderRating[] ratings) : IRatingSourceAdapter

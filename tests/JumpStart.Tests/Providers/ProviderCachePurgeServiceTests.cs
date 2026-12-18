@@ -54,11 +54,24 @@ public sealed class ProviderCachePurgeServiceTests
         await Fill();
         await _cache.SetAsync(MetadataSource.Trakt, "movies/tt0133093?extended=full", "trakt", TimeSpan.FromHours(1), CancellationToken.None);
         _configuration.Current.EnableTrakt = false;
+        _configuration.Current.EnableAniList = true;
 
         await Service().PurgeDisabledProvidersAsync(CancellationToken.None);
 
         Assert.Equal(2, _cache.Entries.Count);
         Assert.DoesNotContain(_cache.Entries.Keys, k => k.StartsWith("Trakt|", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AniListIsOffByDefault_SoItsCacheIsPurged()
+    {
+        await Fill();
+        await _cache.SetAsync(MetadataSource.AniList, "#abc", "anilist", TimeSpan.FromHours(1), CancellationToken.None);
+
+        await Service().PurgeDisabledProvidersAsync(CancellationToken.None);
+
+        Assert.Equal(2, _cache.Entries.Count);
+        Assert.DoesNotContain(_cache.Entries.Keys, k => k.StartsWith("AniList|", StringComparison.Ordinal));
     }
 
     private ProviderCachePurgeService Service() => new(_cache, _configuration, new CapturingLogger<ProviderCachePurgeService>());
