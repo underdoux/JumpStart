@@ -257,6 +257,7 @@ public class OrganizationController : ControllerBase
                     Message = collision.Message,
                     SuggestedPath = collision.SuggestedPath,
                 }).ToList(),
+                DuplicateCandidates = item.DuplicateCandidates,
             }).ToList(),
             OrphanSidecars = plan.OrphanSidecars,
             Skipped = plan.Skipped.Select(skip => new ScanSkipResponse

@@ -157,7 +157,7 @@ Filename parsing uses Jellyfin's own `Emby.Naming` (`VideoResolver`, `EpisodePat
 - Emits `ScannedFile` records: path, size, mtime, kind (video, subtitle, artwork, nfo, chapter, other), and parse result.
 - Groups videos with candidate sidecars by basename stem and folder.
 - Compliance checks compare the current path with the path the template would generate: compliant, non-compliant, or unknown (not identified).
-- Detects orphan sidecars (no video with a matching stem) and duplicate candidates (same external ID, multiple files that are not stacked parts or editions).
+- Detects orphan sidecars (no video with a matching stem). Duplicate candidates (same external ID, multiple files that are not stacked parts or editions) are found by `OrganizationPlanner` after identification, within one plan and against the destination folder; see FILE_ORGANIZATION §4.
 - Incremental: stores the last scan's `(path, size, mtime)` and re-parses only changed entries.
 
 ### Classification

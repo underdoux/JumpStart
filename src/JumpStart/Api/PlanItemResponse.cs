@@ -40,4 +40,7 @@ public sealed record PlanItemResponse
 
     /// <summary>Gets the collisions that blocked the item.</summary>
     public IReadOnlyList<PlanCollisionResponse> Collisions { get; init; } = [];
+
+    /// <summary>Gets other videos that look like the same movie or episode in the same version. Both are kept; a person decides.</summary>
+    public IReadOnlyList<string> DuplicateCandidates { get; init; } = [];
 }
