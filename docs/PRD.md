@@ -159,7 +159,7 @@ These were verified against the Jellyfin 12.4.0 assemblies. See [JELLYFIN_INTEGR
 
 1. **Single rating fields.** Jellyfin items have one `CommunityRating` (0–10) and one `CriticRating` (0–100). Multi-provider ratings live in Jump Start's own store and are shown in the Jump Start dashboard; Jellyfin's standard clients will show only the two native fields.
 2. **No path-move API.** Jellyfin has no supported call to "change an item's path". After a move, Jellyfin rediscovers the file through a targeted scan. Watched state follows the item through user-data keys derived from provider IDs, which must be confirmed by integration tests on a real server.
-3. **No secret store.** Plugin configuration is stored as XML on the server. Jump Start minimizes exposure (write-only fields, log redaction, optional encryption at rest) but cannot provide a hardware-backed secret store.
+3. **No secret store.** Plugin configuration is stored as XML on the server. Jump Start minimizes exposure (a separate owner-only credentials file, write-only fields, log redaction) but stores keys as plain text and cannot provide a hardware-backed secret store (ARCHITECTURE ADR-016).
 4. **Provider licensing.** TMDB, OMDb and IMDb datasets are licensed for non-commercial use. TVDB requires either a negotiated project key or a per-user subscriber PIN. Users supply their own keys.
 
 ## 10. Release criteria for 1.0
