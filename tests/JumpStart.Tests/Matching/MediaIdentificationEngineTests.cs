@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using JumpStart.Core.Enums;
@@ -56,7 +57,7 @@ public class MediaIdentificationEngineTests
         var query = new MediaQuery { Kind = MediaKind.Series, Title = "The Office", SeasonNumber = 5, EpisodeNumber = 1 };
 
         var alone = MediaIdentificationEngine.Rank(query, office);
-        var ranked = MediaIdentificationEngine.Rank(query, office, new Dictionary<string, bool> { ["2996"] = false, ["2316"] = true });
+        var ranked = MediaIdentificationEngine.Rank(query, office, new Dictionary<string, CandidateChecks> { ["2996"] = new() { EpisodeFound = false }, ["2316"] = new() { EpisodeFound = true } });
 
         Assert.Equal(40, alone[0].Confidence.Value); // 55 - 15: ambiguous
         Assert.Equal("2316", ranked[0].Candidate.ProviderItemId);
@@ -71,10 +72,37 @@ public class MediaIdentificationEngineTests
     {
         var query = new MediaQuery { Kind = MediaKind.Series, Title = "Dune", Year = 2021, SeasonNumber = 1, EpisodeNumber = 1 };
 
-        var ranked = MediaIdentificationEngine.Rank(query, _dune, new Dictionary<string, bool> { ["438631"] = true });
+        var ranked = MediaIdentificationEngine.Rank(query, _dune, new Dictionary<string, CandidateChecks> { ["438631"] = new() { EpisodeFound = true } });
 
         Assert.Equal(90, ranked[0].Confidence.Value);
         Assert.DoesNotContain(ranked[1].Signals, s => s.StartsWith("episode", System.StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(136, 136, 10)] // same length
+    [InlineData(142, 136, 10)] // 4%
+    [InlineData(150, 136, 5)] // 10%
+    [InlineData(165, 136, 0)] // 21%
+    [InlineData(190, 136, -10)] // 40%
+    public void Rank_FileLength_ComparedWithTheRuntime(int fileMinutes, int runtime, int points)
+    {
+        var checks = new Dictionary<string, CandidateChecks> { ["438631"] = new() { FileLength = TimeSpan.FromMinutes(fileMinutes), RuntimeMinutes = runtime } };
+
+        var ranked = MediaIdentificationEngine.Rank(Query("Dune", 2021), _dune, checks);
+
+        Assert.Equal(80 + points, ranked[0].Confidence.Value);
+        Assert.Contains(ranked[0].Signals, s => s.StartsWith(FormattableString.Invariant($"runtime {fileMinutes} min vs {runtime} min"), StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Rank_UnknownRuntime_GivesNoRuntimeSignal()
+    {
+        var checks = new Dictionary<string, CandidateChecks> { ["438631"] = new() { FileLength = TimeSpan.FromMinutes(155) } };
+
+        var ranked = MediaIdentificationEngine.Rank(Query("Dune", 2021), _dune, checks);
+
+        Assert.Equal(80, ranked[0].Confidence.Value);
+        Assert.DoesNotContain(ranked[0].Signals, s => s.StartsWith("runtime", StringComparison.Ordinal));
     }
 
     [Fact]

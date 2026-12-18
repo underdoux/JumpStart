@@ -26,11 +26,13 @@ public sealed class OrganizationPlannerTests
         var subtitle = temp.Combine("movie_final_1080p.en.srt");
         await File.WriteAllTextAsync(source, "video", TestContext.Current.CancellationToken);
         await File.WriteAllTextAsync(subtitle, "subtitle", TestContext.Current.CancellationToken);
-        var planner = new OrganizationPlanner(new FixedEnricher(Record("The Matrix", 1999, "603"), 100), new FakeConfigurationAccessor());
+        var enricher = new FixedEnricher(Record("The Matrix", 1999, "603"), 100);
+        var planner = new OrganizationPlanner(enricher, new FakeConfigurationAccessor());
 
         var plan = await planner.PlanAsync(temp.Path, OrganizerRootKind.Movies, 100, 95, NamingTemplateSet.Default, TestContext.Current.CancellationToken);
 
         var item = Assert.Single(plan.Items);
+        Assert.True(enricher.LastQuery!.CompareRuntime);
         Assert.Equal(PlanItemStatus.Ready, item.Status);
         Assert.Equal(Path.Combine(temp.Path, "The Matrix (1999)", "The Matrix (1999) - 1080p.mkv"), item.DestinationPath);
         Assert.Contains(item.Steps, s => s.Kind == PlanStepKind.CreateDirectory);
@@ -136,6 +138,7 @@ public sealed class OrganizationPlannerTests
         Assert.Equal(MediaKind.Series, enricher.Queries[0].Kind);
         Assert.Equal((1, 1), (enricher.Queries[0].SeasonNumber, enricher.Queries[0].EpisodeNumber)); // checked on each series candidate
         Assert.Equal(MediaKind.Episode, enricher.LastQuery!.Kind);
+        Assert.False(enricher.LastQuery.CompareRuntime);
         Assert.Equal(1, enricher.LastQuery.SeasonNumber);
         Assert.Equal(1, enricher.LastQuery.EpisodeNumber);
         Assert.Equal(Path.Combine(temp.Path, "Breaking Bad (2008)", "Season 01", "Breaking Bad - S01E01 - Pilot.mkv"), item.DestinationPath);
@@ -284,11 +287,13 @@ public sealed class OrganizationPlannerTests
         var second = temp.Combine("Sample Movie (2020) - cd2.mkv");
         await File.WriteAllTextAsync(first, "part one", TestContext.Current.CancellationToken);
         await File.WriteAllTextAsync(second, "part two", TestContext.Current.CancellationToken);
-        var planner = new OrganizationPlanner(new FixedEnricher(Record("Sample Movie", 2020, "42"), 100), new FakeConfigurationAccessor());
+        var enricher = new FixedEnricher(Record("Sample Movie", 2020, "42"), 100);
+        var planner = new OrganizationPlanner(enricher, new FakeConfigurationAccessor());
 
         var plan = await planner.PlanAsync(temp.Path, OrganizerRootKind.Movies, 100, 95, NamingTemplateSet.Default, TestContext.Current.CancellationToken);
 
         Assert.Equal(2, plan.Items.Count);
+        Assert.All(enricher.Queries, query => Assert.False(query.CompareRuntime)); // a part plays shorter than the movie
         Assert.All(plan.Items, item => Assert.Equal(MediaClass.MultiPartMovie, item.Class));
         Assert.Equal(
             new[] { "Sample Movie (2020) - Part 01.mkv", "Sample Movie (2020) - Part 02.mkv" },

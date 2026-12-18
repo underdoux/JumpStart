@@ -19,13 +19,14 @@ namespace JumpStart.Aggregation;
 /// </summary>
 public sealed partial class MetadataAggregationEngine : IMetadataEnricher
 {
-    /// <summary>How many of the best series candidates are checked for the episode of the file.</summary>
-    private const int EpisodeCheckCandidates = 3;
+    /// <summary>How many of the best candidates are checked for the episode or the runtime of the file.</summary>
+    private const int CheckedCandidates = 3;
 
     private readonly IReadOnlyList<IMetadataSourceAdapter> _metadataAdapters;
     private readonly IReadOnlyList<IRatingSourceAdapter> _ratingAdapters;
     private readonly IEnrichmentStore _store;
     private readonly IEnrichmentSettingsSource _settings;
+    private readonly IMediaLengthReader _lengthReader;
     private readonly ILogger<MetadataAggregationEngine> _logger;
 
     /// <summary>
@@ -35,12 +36,14 @@ public sealed partial class MetadataAggregationEngine : IMetadataEnricher
     /// <param name="ratingAdapters">Rating providers.</param>
     /// <param name="store">Ratings and provenance store.</param>
     /// <param name="settings">Settings.</param>
+    /// <param name="lengthReader">Reads the playing time of a movie file for the runtime signal.</param>
     /// <param name="logger">Logger.</param>
     public MetadataAggregationEngine(
         IEnumerable<IMetadataSourceAdapter> metadataAdapters,
         IEnumerable<IRatingSourceAdapter> ratingAdapters,
         IEnrichmentStore store,
         IEnrichmentSettingsSource settings,
+        IMediaLengthReader lengthReader,
         ILogger<MetadataAggregationEngine> logger)
     {
         ArgumentNullException.ThrowIfNull(metadataAdapters);
@@ -49,6 +52,7 @@ public sealed partial class MetadataAggregationEngine : IMetadataEnricher
         _ratingAdapters = ratingAdapters.ToList();
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+        _lengthReader = lengthReader ?? throw new ArgumentNullException(nameof(lengthReader));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
@@ -198,28 +202,29 @@ public sealed partial class MetadataAggregationEngine : IMetadataEnricher
 
     /// <summary>
     /// For a series looked up for an episode file, asks the provider whether each of the best candidates has
-    /// the file's season and episode. Returns <c>null</c> when the query names no episode.
+    /// the file's season and episode. Returns false when the query names no episode.
     /// </summary>
-    private static async Task<Dictionary<string, bool>?> CheckEpisodeAsync(
+    private static async Task<bool> CheckEpisodeAsync(
         IMetadataSourceAdapter adapter,
         MediaQuery query,
         IReadOnlyList<ScoredCandidate> ranked,
+        Dictionary<string, CandidateChecks> checks,
         CancellationToken cancellationToken)
     {
         if (query.Kind != MediaKind.Series || query.SeasonNumber is null || query.EpisodeNumber is null || ranked.Count == 0)
         {
-            return null;
+            return false;
         }
 
         var episodeQuery = query with { Kind = MediaKind.Episode };
-        var checks = new Dictionary<string, bool>(StringComparer.Ordinal);
-        foreach (var scored in ranked.Take(EpisodeCheckCandidates))
+        foreach (var scored in ranked.Take(CheckedCandidates))
         {
             var id = scored.Candidate.ProviderItemId;
-            checks[id] = await adapter.GetDetailsAsync(id, episodeQuery, cancellationToken).ConfigureAwait(false) is not null;
+            var found = await adapter.GetDetailsAsync(id, episodeQuery, cancellationToken).ConfigureAwait(false) is not null;
+            checks[id] = (checks.GetValueOrDefault(id) ?? new CandidateChecks()) with { EpisodeFound = found };
         }
 
-        return checks;
+        return true;
     }
 
     private static async Task<(string Id, ProviderRecord Record)?> ResolveByIdAsync(IMetadataSourceAdapter adapter, MediaQuery query, CancellationToken cancellationToken)
@@ -305,11 +310,16 @@ public sealed partial class MetadataAggregationEngine : IMetadataEnricher
         }
 
         var candidates = await adapter.SearchAsync(query, cancellationToken).ConfigureAwait(false);
+        var checks = new Dictionary<string, CandidateChecks>(StringComparer.Ordinal);
         var ranked = MediaIdentificationEngine.Rank(query, candidates);
-        var episodeChecks = await CheckEpisodeAsync(adapter, query, ranked, cancellationToken).ConfigureAwait(false);
-        if (episodeChecks is not null)
+        if (await CheckEpisodeAsync(adapter, query, ranked, checks, cancellationToken).ConfigureAwait(false))
         {
-            ranked = MediaIdentificationEngine.Rank(query, candidates, episodeChecks);
+            ranked = MediaIdentificationEngine.Rank(query, candidates, checks);
+        }
+
+        if (await CheckRuntimeAsync(adapter, query, ranked, checks, settings.MinimumConfidence, cancellationToken).ConfigureAwait(false))
+        {
+            ranked = MediaIdentificationEngine.Rank(query, candidates, checks);
         }
 
         var best = ranked.Count > 0 ? ranked[0] : null;
@@ -336,6 +346,43 @@ public sealed partial class MetadataAggregationEngine : IMetadataEnricher
         }
 
         return (best!.Candidate.ProviderItemId, best.Confidence, false, null);
+    }
+
+    /// <summary>
+    /// When the search alone is not confident about a movie file, reads the file's playing time and the runtime of
+    /// each of the best candidates. Returns false when nothing was compared.
+    /// </summary>
+    private async Task<bool> CheckRuntimeAsync(
+        IMetadataSourceAdapter adapter,
+        MediaQuery query,
+        IReadOnlyList<ScoredCandidate> ranked,
+        Dictionary<string, CandidateChecks> checks,
+        int minimumConfidence,
+        CancellationToken cancellationToken)
+    {
+        if (!query.CompareRuntime
+            || query.Kind != MediaKind.Movie
+            || string.IsNullOrEmpty(query.Path)
+            || ranked.Count == 0
+            || ranked[0].Confidence.Value >= minimumConfidence)
+        {
+            return false;
+        }
+
+        var length = await _lengthReader.ReadAsync(query.Path, cancellationToken).ConfigureAwait(false);
+        if (length is not TimeSpan fileLength || fileLength <= TimeSpan.Zero)
+        {
+            return false;
+        }
+
+        foreach (var scored in ranked.Take(CheckedCandidates))
+        {
+            var id = scored.Candidate.ProviderItemId;
+            var record = await adapter.GetDetailsAsync(id, query, cancellationToken).ConfigureAwait(false);
+            checks[id] = (checks.GetValueOrDefault(id) ?? new CandidateChecks()) with { FileLength = fileLength, RuntimeMinutes = record?.RuntimeMinutes };
+        }
+
+        return true;
     }
 
     private async Task<T?> TryAsync<T>(MetadataSource source, Func<Task<T>> action)

@@ -295,6 +295,9 @@ public class OrganizationPlanner
             SeasonNumber = parsed.SeasonNumber ?? (classification.Class == MediaClass.Special ? 0 : null),
             EpisodeNumber = parsed.EpisodeNumber ?? parsed.AbsoluteNumber,
             Language = "en",
+
+            // One part of a split movie plays shorter than the movie, so its length says nothing.
+            CompareRuntime = kind == MediaKind.Movie && parsed.Part is null,
         };
         if (outage.Reason is not null)
         {
