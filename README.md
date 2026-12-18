@@ -37,7 +37,7 @@ Jump Start is a native plugin for [Jellyfin](https://jellyfin.org) 12.x. It is p
 | 6. Safe Rename + Move | ✅ Done — some live checks pending |
 | 7. Sidecars | ✅ Done |
 | 8. Automatic processing | ✅ Done (plans only; moves wait for approval) |
-| 9. Dashboard | 🟡 Started: Organize and History tabs |
+| 9. Dashboard | 🟡 All sections built; real-browser check open |
 | 10–12 | ⏳ Planned |
 
 ## Documentation

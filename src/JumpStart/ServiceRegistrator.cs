@@ -43,7 +43,8 @@ public class ServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<IJumpStartDatabase, JumpStartDatabase>();
         serviceCollection.AddSingleton<OperationRecoveryService>();
         serviceCollection.AddSingleton<ISecretStore, FileSecretStore>();
-        serviceCollection.AddSingleton<IProviderCache, SqliteProviderCache>();
+        serviceCollection.AddSingleton<SqliteProviderCache>();
+        serviceCollection.AddSingleton<IProviderCache>(services => services.GetRequiredService<SqliteProviderCache>());
         serviceCollection.AddSingleton<IEnrichmentStore, SqliteEnrichmentStore>();
         serviceCollection.AddHostedService<StartupService>();
         serviceCollection.AddHostedService<LibrarySynchronizationRecoveryService>();

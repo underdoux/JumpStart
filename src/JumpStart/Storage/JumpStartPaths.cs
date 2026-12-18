@@ -39,4 +39,23 @@ public sealed class JumpStartPaths
         ArgumentNullException.ThrowIfNull(applicationPaths);
         return new JumpStartPaths(Path.Combine(applicationPaths.PluginConfigurationsPath, Plugin.InternalName));
     }
+
+    /// <summary>
+    /// Measures the database file together with its write-ahead log and shared-memory files.
+    /// </summary>
+    /// <returns>The combined size in bytes; 0 when none of the files exists.</returns>
+    public long MeasureDatabaseBytes()
+    {
+        long total = 0;
+        foreach (var path in new[] { DatabasePath, DatabasePath + "-wal", DatabasePath + "-shm" })
+        {
+            var file = new FileInfo(path);
+            if (file.Exists)
+            {
+                total += file.Length;
+            }
+        }
+
+        return total;
+    }
 }
