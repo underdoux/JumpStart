@@ -828,6 +828,7 @@ public sealed class SafeFileOperationService : IDisposable
 
         var applied = new List<AppliedStep>();
         var activeSequence = -1;
+        var originalsNote = string.Empty;
         OperationState finalState;
         string? finalMessage;
         try
@@ -887,11 +888,7 @@ public sealed class SafeFileOperationService : IDisposable
                 }
                 catch (CrossDeviceFileMoveException)
                 {
-                    if (settings.CrossVolumeSourcePolicy == CrossVolumeSourcePolicy.RemoveSourceAfterVerification)
-                    {
-                        throw new IOException("Cross-volume source removal is not enabled in this execution build. Choose KeepSource.");
-                    }
-
+                    // The original always stays until every step is verified; the optional removal happens afterwards.
                     await CopyAcrossVolumeAsync(
                         step.SourcePath!,
                         step.DestinationPath,
@@ -920,13 +917,39 @@ public sealed class SafeFileOperationService : IDisposable
                 await _journal.UpdateStepAsync(operationId, sequence, OperationStepState.Done, sourceSize, lastWriteTicks, sourceHash, sourceRetained, false, cancellationToken).ConfigureAwait(false);
             }
 
+            if (settings.CrossVolumeSourcePolicy == CrossVolumeSourcePolicy.RemoveSourceAfterVerification)
+            {
+                var keptOriginals = 0;
+                for (var index = 0; index < applied.Count; index++)
+                {
+                    if (applied[index].Step.Kind != PlanStepKind.MoveFile || !applied[index].SourceRetained)
+                    {
+                        continue;
+                    }
+
+                    if (await RemoveVerifiedSourceAsync(operationId, roots, applied[index], cancellationToken).ConfigureAwait(false))
+                    {
+                        applied[index] = applied[index] with { SourceRetained = false };
+                    }
+                    else
+                    {
+                        keptOriginals++;
+                    }
+                }
+
+                if (keptOriginals > 0)
+                {
+                    originalsNote = $" {keptOriginals} original file(s) on the other drive could not be verified again or removed, so they were kept; you can delete them yourself.";
+                }
+            }
+
             await _journal.UpdateOperationAsync(
                 operationId,
                 OperationState.SyncPending,
                 "The filesystem operation is verified and waiting for Jellyfin to refresh the destination item.",
                 cancellationToken).ConfigureAwait(false);
             finalState = OperationState.Completed;
-            finalMessage = null;
+            finalMessage = originalsNote.Length == 0 ? null : originalsNote.Trim();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException or CryptographicException or InvalidOperationException or ArgumentException or NotSupportedException or SecurityException or Microsoft.Data.Sqlite.SqliteException)
         {
@@ -992,12 +1015,12 @@ public sealed class SafeFileOperationService : IDisposable
         {
             if (synchronized && changeBeginningReported)
             {
-                await _journal.UpdateOperationAsync(operationId, OperationState.Completed, null, CancellationToken.None).ConfigureAwait(false);
+                await _journal.UpdateOperationAsync(operationId, OperationState.Completed, finalMessage, CancellationToken.None).ConfigureAwait(false);
             }
             else
             {
                 finalState = OperationState.SyncPending;
-                finalMessage = "The filesystem operation is verified, but Jellyfin has not confirmed the destination item. Synchronization will be retried on the next server start.";
+                finalMessage = "The filesystem operation is verified, but Jellyfin has not confirmed the destination item. Synchronization will be retried on the next server start." + originalsNote;
                 await _journal.UpdateOperationAsync(operationId, finalState, finalMessage, CancellationToken.None).ConfigureAwait(false);
             }
         }
@@ -1047,6 +1070,13 @@ public sealed class SafeFileOperationService : IDisposable
                     _fileOperations.AfterFileVerified(appliedStep.Step.SourcePath!);
                     _fileOperations.DeleteFile(appliedStep.Step.DestinationPath);
                 }
+                else if (File.Exists(appliedStep.Step.SourcePath)
+                    && await MatchesJournalFingerprintAsync(appliedStep.Step.SourcePath!, stepRecord, CancellationToken.None).ConfigureAwait(false))
+                {
+                    // An earlier copy back already put the verified original in place: only the destination is left.
+                    _fileOperations.AfterFileVerified(appliedStep.Step.SourcePath!);
+                    _fileOperations.DeleteFile(appliedStep.Step.DestinationPath);
+                }
                 else
                 {
                     if (File.Exists(appliedStep.Step.SourcePath) || Directory.Exists(appliedStep.Step.SourcePath))
@@ -1055,9 +1085,23 @@ public sealed class SafeFileOperationService : IDisposable
                     }
 
                     Directory.CreateDirectory(Path.GetDirectoryName(appliedStep.Step.SourcePath!)!);
-                    _fileOperations.MoveFile(appliedStep.Step.DestinationPath, appliedStep.Step.SourcePath!);
+                    try
+                    {
+                        _fileOperations.MoveFile(appliedStep.Step.DestinationPath, appliedStep.Step.SourcePath!);
+                    }
+                    catch (CrossDeviceFileMoveException)
+                    {
+                        // The original was removed from another volume after a verified copy. Copy the verified file
+                        // back, verify it at the original path, and only then remove the destination.
+                        await CopyBackAcrossVolumeAsync(operationId, appliedStep, stepRecord, expectedSize).ConfigureAwait(false);
+                    }
+
                     await VerifyFileAsync(appliedStep.Step.SourcePath!, expectedSize, stepRecord.Sha256, CancellationToken.None).ConfigureAwait(false);
                     _fileOperations.AfterFileVerified(appliedStep.Step.SourcePath!);
+                    if (File.Exists(appliedStep.Step.DestinationPath))
+                    {
+                        _fileOperations.DeleteFile(appliedStep.Step.DestinationPath);
+                    }
                 }
 
                 await _journal.UpdateStepAsync(operationId, appliedStep.Sequence, OperationStepState.Reverted, expectedSize, stepRecord.SourceLastWriteTicks, stepRecord.Sha256, appliedStep.SourceRetained, false, CancellationToken.None).ConfigureAwait(false);
@@ -1069,6 +1113,85 @@ public sealed class SafeFileOperationService : IDisposable
         }
 
         return success;
+    }
+
+    /// <summary>
+    /// Removes the original of a verified cross-volume copy, when the user turned that on. The destination and the
+    /// original are checked again first; a failed check or a failed delete keeps the original and is not an error.
+    /// </summary>
+    /// <returns><see langword="true"/> when the original is gone; <see langword="false"/> when it was kept.</returns>
+    private async Task<bool> RemoveVerifiedSourceAsync(Guid operationId, OperationRoots roots, AppliedStep appliedStep, CancellationToken cancellationToken)
+    {
+        var entry = await _journal.GetAsync(operationId, CancellationToken.None).ConfigureAwait(false);
+        var stepRecord = entry?.Steps[appliedStep.Sequence] ?? throw new IOException("The operation journal entry is missing.");
+        if (stepRecord.SourceSize is not long expectedSize || stepRecord.Sha256 is null || stepRecord.State != OperationStepState.Done || !stepRecord.SourceRetained)
+        {
+            return false;
+        }
+
+        var source = appliedStep.Step.SourcePath!;
+        var destination = appliedStep.Step.DestinationPath;
+        try
+        {
+            ValidateStep(roots, appliedStep.Step);
+            await VerifyFileAsync(destination, expectedSize, stepRecord.Sha256, cancellationToken).ConfigureAwait(false);
+            _fileOperations.AfterFileVerified(destination);
+            if (!await MatchesJournalFingerprintAsync(source, stepRecord, cancellationToken).ConfigureAwait(false))
+            {
+                return false;
+            }
+
+            _fileOperations.AfterFileVerified(source);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException or OperationCanceledException or ArgumentException or NotSupportedException or SecurityException)
+        {
+            return false;
+        }
+
+        // Journal the removal intent first. If the process stops here, recovery decides from the files: both copies
+        // present means the original was kept, the original gone with a matching destination means it was removed.
+        await _journal.UpdateStepAsync(operationId, appliedStep.Sequence, OperationStepState.Started, expectedSize, stepRecord.SourceLastWriteTicks, stepRecord.Sha256, true, false, CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            _fileOperations.DeleteVerifiedSource(source);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Decided from the disk below.
+        }
+
+        var removed = !File.Exists(source) && !Directory.Exists(source);
+        await _journal.UpdateStepAsync(operationId, appliedStep.Sequence, OperationStepState.Done, expectedSize, stepRecord.SourceLastWriteTicks, stepRecord.Sha256, !removed, false, CancellationToken.None).ConfigureAwait(false);
+        return removed;
+    }
+
+    /// <summary>
+    /// Copies a verified destination back to its original path on another volume during a rollback. A staging copy
+    /// left by an interrupted earlier attempt is removed only when it is a plain file and the destination still
+    /// matches its journaled fingerprint, so the destination remains the proven good copy.
+    /// </summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA3003:Review code for file path injection vulnerabilities", Justification = "Callers pass only journaled paths that ValidateStep has confined to a configured root; the staging path sits beside the confined original.")]
+    private async Task CopyBackAcrossVolumeAsync(Guid operationId, AppliedStep appliedStep, JournaledOperationStep stepRecord, long expectedSize)
+    {
+        var source = appliedStep.Step.SourcePath!;
+        var destination = appliedStep.Step.DestinationPath;
+        var staging = TemporaryPath(source, operationId, appliedStep.Sequence);
+        if (File.Exists(staging) || Directory.Exists(staging))
+        {
+            var staged = new FileInfo(staging);
+            if (!staged.Exists || staged.LinkTarget is not null)
+            {
+                throw new IOException("An unexpected entry occupies the rollback staging path.");
+            }
+
+            await VerifyFileAsync(destination, expectedSize, stepRecord.Sha256!, CancellationToken.None).ConfigureAwait(false);
+            _fileOperations.DeleteFile(staging);
+        }
+
+        var lastWrite = stepRecord.SourceLastWriteTicks is long ticks
+            ? new DateTime(ticks, DateTimeKind.Utc)
+            : File.GetLastWriteTimeUtc(destination);
+        await CopyAcrossVolumeAsync(destination, source, operationId, appliedStep.Sequence, expectedSize, stepRecord.Sha256!, lastWrite, static () => { }, CancellationToken.None).ConfigureAwait(false);
     }
 
     private async Task CopyAcrossVolumeAsync(string source, string destination, Guid operationId, int sequence, long expectedSize, string expectedHash, DateTime sourceLastWriteUtc, Action destinationPublished, CancellationToken cancellationToken)

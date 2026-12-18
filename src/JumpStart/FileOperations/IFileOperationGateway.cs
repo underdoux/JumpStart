@@ -31,6 +31,13 @@ internal interface IFileOperationGateway
     /// <param name="path">The file to delete.</param>
     void DeleteFile(string path);
 
+    /// <summary>
+    /// Deletes an original file on another volume after its copy was verified at the destination and the original still
+    /// matched its journaled fingerprint. Used only when the user turned on removal of cross-volume originals.
+    /// </summary>
+    /// <param name="path">The verified original file.</param>
+    void DeleteVerifiedSource(string path);
+
     /// <summary>Deletes a folder that Jump Start created, only when it is empty.</summary>
     /// <param name="path">The folder to delete.</param>
     /// <returns><see langword="true"/> when the folder was removed; <see langword="false"/> when it was absent or not empty.</returns>
