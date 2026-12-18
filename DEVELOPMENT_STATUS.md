@@ -4,9 +4,9 @@
 
 **Last updated:** 2026-12-18
 **Current phase:** Phase 8 (automatic processing) is complete. Phase 9 (dashboard) started at the owner's request on 2026-12-18. Phases 1–5 and 7 are done; Phase 6 is done except for the live checks listed under Known issues.
-**Being merged:** branch `claude/jumpstart-phase6-skpccx`: the provider request limit (`MaxConcurrentProviderRequests`) now takes effect, and a rejected API key shows its reason without the parameter name.
+**Being merged:** branch `claude/jumpstart-phase6-skpccx`: FILE_OPERATION_SAFETY §3 now states the preview rule the executor enforces (every move needs a stored plan and an explicit approval).
 **Next task:** the other unfinished items under Known issues, at the owner's request on 2026-12-18 ("nothing deferred"), then the rest of Phase 9 (dashboard). See [Next actions](#next-actions).
-**Latest on `main`:** PR #18 (plans for films and episodes Jellyfin adds to a library).
+**Latest on `main`:** PR #19 (the provider request limit takes effect; plain messages for rejected API keys).
 
 ## Project identity
 
@@ -184,7 +184,6 @@ Phase 2 correction: Dependabot ignores `Jellyfin.*` and `Microsoft.Data.Sqlite` 
 - **A new library's first scan adds every film.** With "Plan new library items" on, adding a whole library to Jellyfin makes one large plan for it (at most 10,000 waiting items are kept). Nothing moves without approval.
 - **Anime in the inbox** goes to the TV or Movies root. The inbox never targets the Anime root.
 - **A download that pauses with no sign of activity can look finished.** If a download client keeps no partial-download marker (`.part` and similar) and does not hold the file open, a pause longer than the stability checks plus the settle delay (about a minute with the default settings) makes the file look finished. Automatic mode then only plans it; nothing moves without approval, and the executor checks the file's fingerprint before a move. The soak test shows this case.
-- **Preview before the first run.** FILE_OPERATION_SAFETY §3 requires a reviewed preview for a root before dry run can be turned off. No code enforces this.
 - **One unexplained test failure.** `RecoveryService_CrashAfterRollbackStepJournalCommitFinishesTheProvenRestore` failed once on 2026-12-18 in a full run and then passed in 29 further full runs. The error message was not captured, so the cause is unknown. If it fails again, save the output first. One thing to check: `TempDirectory.Dispose` calls `SqliteConnection.ClearAllPools()`, which affects every test running in parallel. On 2026-12-18 another full run (397 tests, while adding `InboxSoakTests`) had one failure whose name was not captured; the next 29 full runs passed. Save the whole test output of every run.
 - Credentials are stored unencrypted (file mode 0600 on Unix). Encryption with ASP.NET Core Data Protection is not implemented; it depends on whether the server registers it.
 - **Live smoke test with real TMDB and OMDb keys not done** (Phase 4 exit criterion). Needs the owner to enter their own keys on the dashboard; keys are never shared in chat.
@@ -258,7 +257,7 @@ One PR each, in this order. A change to a safe default, or anything that deletes
 - ~~`MaxConcurrentProviderRequests`~~ done: at most that many provider requests are in flight at once, across all providers.
 - `MaxConcurrentFileOperations` (stored, no effect yet). The executor moves one item at a time on purpose; ask the owner whether to keep that and drop the setting.
 - `PreserveExistingMetadata` (stored, no effect yet).
-- Preview before the first run (FILE_OPERATION_SAFETY §3).
+- ~~Preview before the first run~~ done: every move already needs a stored plan (the preview) and an explicit approval, which is stricter than one preview per root. FILE_OPERATION_SAFETY §3 now states the rule the code enforces.
 - Restore watch data for executions and rollbacks interrupted by a crash.
 - Provider cache: 30-day lifetime for ended series, purge when a provider is disabled, bypass on "Replace all metadata".
 - Runtime, episode and air-date matching signals.

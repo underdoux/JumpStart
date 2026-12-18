@@ -200,7 +200,7 @@ A file is **never** classified as a movie merely because it is a video.
 
 Manual and automatic modes differ only in who makes the plan. A person always passes the approval gate, and there is no second code path.
 
-**Dry run is mandatory before the first execution:** a scope (root folder) cannot execute until at least one preview has been generated for it, and the global "Dry run" switch is on by default. *(The switch works, and an item can only be executed from a generated plan. Remembering reviewed previews per root is planned.)*
+**Dry run is mandatory before the first execution:** a scope (root folder) cannot execute until at least one preview has been generated for it, and the global "Dry run" switch is on by default. *(As built: every execution names an item of a generated plan for that root and carries an explicit approval, so no root executes without a preview; nothing separately remembers reviewed previews. See FILE_OPERATION_SAFETY §3.)*
 
 ### Automatic mode details
 
