@@ -6,6 +6,7 @@ All notable changes to Jump Start are documented here. The format follows [Keep 
 
 ### Added
 
+- Episodes named by date, such as `The.Daily.Show.2021.01.04.mkv`, are identified by the day they aired. Jump Start looks for the one episode TMDB lists for that day and uses its season and episode number in the new file name. When no episode, or two, aired that day, the file waits for review.
 - When the search alone is not sure which movie a file is, Jump Start compares the file's playing time with each candidate's runtime on TMDB. Two movies with the same title, such as the two films called Dune, are told apart by their length. Parts of a stacked movie (cd1, cd2) are not compared, because each part is shorter than the movie.
 - When Jump Start identifies the series of an episode file, it checks that the series has that season and episode. Two series with the same name, such as The Office (UK) and The Office (US), are now told apart, and a series without the episode goes to review.
 - Refreshing an item from the dashboard now fetches fresh data from TMDB and OMDb instead of the stored copy. Seasons and episodes of a series that has ended are kept 30 days instead of 3, and the stored data of a provider you turn off is deleted.
@@ -54,6 +55,7 @@ All notable changes to Jump Start are documented here. The format follows [Keep 
 
 ### Fixed
 
+- A finished download in the inbox could wait up to 10 minutes before it was noticed, when its recheck fell due while the same file was still being checked. Such a recheck now runs as soon as the check ends.
 - A rejected API key now shows only the reason (for example "The value is empty."), without the technical ending `(Parameter 'value')`.
 - The settings page asked for confirmation that automatic rename + move would "move files without asking". That was never true and is now ruled out; the setting's description says it has no effect.
 - Approving a move on the Organize tab always failed with "plan has expired", because a generated plan was never kept for the approval to find. Plans are now kept until the server restarts (the newest 16).

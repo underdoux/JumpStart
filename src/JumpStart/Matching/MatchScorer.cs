@@ -7,8 +7,8 @@ namespace JumpStart.Matching;
 
 /// <summary>
 /// Scores search candidates with the signal table in docs/ARCHITECTURE.md §5.
-/// The episode check and the runtime are applied when the caller checked them for the candidate.
-/// The air date is not applied yet.
+/// The episode check (by season and episode, or by air date for an episode named by date) and the runtime are
+/// applied when the caller checked them for the candidate.
 /// </summary>
 internal static class MatchScorer
 {
@@ -27,10 +27,10 @@ internal static class MatchScorer
     /// <summary>Points when the candidate is the kind that was searched for.</summary>
     public const int KindAgreement = 10;
 
-    /// <summary>Points when the candidate series has the season and episode of the file.</summary>
+    /// <summary>Points when the candidate series has the season and episode of the file, or an episode on its air date.</summary>
     public const int EpisodeFound = 10;
 
-    /// <summary>Penalty when the candidate series does not have the season and episode of the file.</summary>
+    /// <summary>Penalty when the candidate series does not have the season and episode of the file, or no single episode on its air date.</summary>
     public const int EpisodeMissing = -25;
 
     /// <summary>Points when the file's length is within 5% of the candidate's runtime.</summary>
@@ -92,9 +92,10 @@ internal static class MatchScorer
         {
             var points = found ? EpisodeFound : EpisodeMissing;
             score += points;
-            signals.Add(string.Create(
-                CultureInfo.InvariantCulture,
-                $"episode S{query.SeasonNumber:00}E{query.EpisodeNumber:00} {(found ? "exists" : "missing")} {points:+0;-0}"));
+            var episode = query.SeasonNumber is null && query.EpisodeNumber is null && query.AirDate is DateOnly airDate
+                ? string.Create(CultureInfo.InvariantCulture, $"aired {airDate:yyyy-MM-dd}")
+                : string.Create(CultureInfo.InvariantCulture, $"S{query.SeasonNumber:00}E{query.EpisodeNumber:00}");
+            signals.Add(string.Create(CultureInfo.InvariantCulture, $"episode {episode} {(found ? "exists" : "missing")} {points:+0;-0}"));
         }
 
         if (checks?.FileLength is TimeSpan length && length > TimeSpan.Zero && checks.RuntimeMinutes is int runtime && runtime > 0)

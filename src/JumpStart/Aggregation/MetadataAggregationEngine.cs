@@ -68,6 +68,19 @@ public sealed partial class MetadataAggregationEngine : IMetadataEnricher
             return null;
         }
 
+        EpisodeAddress? foundByDate = null;
+        if (NamesEpisodeByDateOnly(query))
+        {
+            foundByDate = await FindEpisodeByDateAsync(identityAdapter, query, cancellationToken).ConfigureAwait(false);
+            if (foundByDate is null)
+            {
+                LogNoEpisodeOnDate(_logger, query.AirDate!.Value);
+                return null;
+            }
+
+            query = query with { SeasonNumber = foundByDate.SeasonNumber, EpisodeNumber = foundByDate.EpisodeNumber };
+        }
+
         var settings = _settings.Current;
         var identity = await ResolveIdentityAsync(identityAdapter, query, settings, allowSearch: true, cancellationToken).ConfigureAwait(false);
         if (identity is null)
@@ -126,6 +139,7 @@ public sealed partial class MetadataAggregationEngine : IMetadataEnricher
             SubjectKey = subjectKey,
             Confidence = confidence,
             IdentifiedById = byId,
+            EpisodeFoundByDate = foundByDate,
             Metadata = merged,
             Ratings = distinctRatings,
             UnifiedScore = unified,
@@ -180,6 +194,17 @@ public sealed partial class MetadataAggregationEngine : IMetadataEnricher
             return [];
         }
 
+        if (NamesEpisodeByDateOnly(query))
+        {
+            var found = await FindEpisodeByDateAsync(adapter, query, cancellationToken).ConfigureAwait(false);
+            if (found is null)
+            {
+                return [];
+            }
+
+            query = query with { SeasonNumber = found.SeasonNumber, EpisodeNumber = found.EpisodeNumber };
+        }
+
         var identity = await ResolveIdentityAsync(adapter, query, _settings.Current, allowSearch: false, cancellationToken).ConfigureAwait(false);
         if (identity is null)
         {
@@ -201,8 +226,32 @@ public sealed partial class MetadataAggregationEngine : IMetadataEnricher
         => query.Path ?? string.Create(CultureInfo.InvariantCulture, $"{query.Kind}|{TitleNormalizer.Normalize(query.Title)}|{query.Year}");
 
     /// <summary>
+    /// Gets a value indicating whether an episode is named only by the day it aired, so its number has to be
+    /// looked up by that date first.
+    /// </summary>
+    private static bool NamesEpisodeByDateOnly(MediaQuery query)
+        => query.Kind == MediaKind.Episode && query.EpisodeNumber is null && query.AirDate is not null;
+
+    /// <summary>
+    /// Finds the season and episode of an episode named by date. Returns null when the provider cannot look up
+    /// by date, the series is not known, or not exactly one episode aired that day.
+    /// </summary>
+    private static async Task<EpisodeAddress?> FindEpisodeByDateAsync(IMetadataSourceAdapter adapter, MediaQuery query, CancellationToken cancellationToken)
+    {
+        if (adapter is not IEpisodeDateLookup dates || query.AirDate is not DateOnly airDate)
+        {
+            return null;
+        }
+
+        var seriesId = query.SeriesIds.Tmdb
+            ?? await adapter.FindIdAsync(MediaKind.Series, query.SeriesIds, cancellationToken).ConfigureAwait(false);
+        return seriesId is null ? null : await dates.FindEpisodeByAirDateAsync(seriesId, airDate, query, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// For a series looked up for an episode file, asks the provider whether each of the best candidates has
-    /// the file's season and episode. Returns false when the query names no episode.
+    /// the file's season and episode, or, for a file named by date, one episode on that day. Returns false when
+    /// the query names no episode.
     /// </summary>
     private static async Task<bool> CheckEpisodeAsync(
         IMetadataSourceAdapter adapter,
@@ -211,7 +260,9 @@ public sealed partial class MetadataAggregationEngine : IMetadataEnricher
         Dictionary<string, CandidateChecks> checks,
         CancellationToken cancellationToken)
     {
-        if (query.Kind != MediaKind.Series || query.SeasonNumber is null || query.EpisodeNumber is null || ranked.Count == 0)
+        var byNumber = query.SeasonNumber is not null && query.EpisodeNumber is not null;
+        var dates = byNumber || query.AirDate is null ? null : adapter as IEpisodeDateLookup;
+        if (query.Kind != MediaKind.Series || ranked.Count == 0 || (!byNumber && dates is null))
         {
             return false;
         }
@@ -220,7 +271,9 @@ public sealed partial class MetadataAggregationEngine : IMetadataEnricher
         foreach (var scored in ranked.Take(CheckedCandidates))
         {
             var id = scored.Candidate.ProviderItemId;
-            var found = await adapter.GetDetailsAsync(id, episodeQuery, cancellationToken).ConfigureAwait(false) is not null;
+            var found = dates is null
+                ? await adapter.GetDetailsAsync(id, episodeQuery, cancellationToken).ConfigureAwait(false) is not null
+                : await dates.FindEpisodeByAirDateAsync(id, query.AirDate!.Value, query, cancellationToken).ConfigureAwait(false) is not null;
             checks[id] = (checks.GetValueOrDefault(id) ?? new CandidateChecks()) with { EpisodeFound = found };
         }
 
@@ -266,6 +319,9 @@ public sealed partial class MetadataAggregationEngine : IMetadataEnricher
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Jump Start could not identify a {Kind} confidently (best {Confidence}, needs {Minimum}); recorded for review")]
     private static partial void LogNeedsReview(ILogger logger, MediaKind kind, int confidence, int minimum);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Jump Start could not find one episode that aired on {AirDate}")]
+    private static partial void LogNoEpisodeOnDate(ILogger logger, DateOnly airDate);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "TMDB has no {Kind} details for ID {TmdbId}")]
     private static partial void LogDetailsMissing(ILogger logger, MediaKind kind, string tmdbId);

@@ -35,6 +35,13 @@ public sealed record MediaQuery
     /// <summary>Gets the episode number (episodes, or a series lookup made for an episode file).</summary>
     public int? EpisodeNumber { get; init; }
 
+    /// <summary>
+    /// Gets the day an episode first aired, for an episode named by date (such as a daily show) that has no
+    /// season and episode number. The episode is then looked up by this date. Also kept on a series lookup made
+    /// for such a file, so the series candidates are checked for an episode on that day.
+    /// </summary>
+    public DateOnly? AirDate { get; init; }
+
     /// <summary>Gets the preferred metadata language as an ISO 639-1 code, such as <c>en</c>.</summary>
     public string Language { get; init; } = "en";
 

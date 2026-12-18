@@ -64,6 +64,50 @@ public class JellyfinMappingTests
     }
 
     [Fact]
+    public void Query_FromEpisodeNamedByDate_CarriesTheLocalAirDate()
+    {
+        // Jellyfin stores the date of a file named by date as local midnight converted to UTC.
+        var stored = new DateTime(2021, 1, 4, 0, 0, 0, DateTimeKind.Local).ToUniversalTime();
+        var info = new EpisodeInfo { Name = "The Daily Show 2021-01-04", PremiereDate = stored };
+
+        var query = LookupQueryFactory.Create(info);
+
+        Assert.Equal(new DateOnly(2021, 1, 4), query.AirDate);
+        Assert.Null(query.EpisodeNumber);
+    }
+
+    [Theory]
+    [InlineData(7, DateTimeKind.Utc)] // Jakarta: local midnight is 17:00 UTC the day before
+    [InlineData(7, DateTimeKind.Unspecified)]
+    [InlineData(-5, DateTimeKind.Utc)] // New York in winter: 05:00 UTC the same day
+    [InlineData(-5, DateTimeKind.Unspecified)]
+    public void AirDate_FromAStoredValue_IsTheServersLocalDay(int offsetHours, DateTimeKind kind)
+    {
+        var zone = TimeZoneInfo.CreateCustomTimeZone("test", TimeSpan.FromHours(offsetHours), "test", "test");
+        var stored = new DateTime(2021, 1, 4, 0, 0, 0, DateTimeKind.Unspecified).AddHours(-offsetHours);
+
+        Assert.Equal(new DateOnly(2021, 1, 4), LookupQueryFactory.AirDate(DateTime.SpecifyKind(stored, kind), zone));
+    }
+
+    [Theory]
+    [InlineData(7)]
+    [InlineData(-5)]
+    public void AirDate_SetByAProvider_IsKept(int offsetHours)
+    {
+        var zone = TimeZoneInfo.CreateCustomTimeZone("test", TimeSpan.FromHours(offsetHours), "test", "test");
+
+        Assert.Equal(new DateOnly(2021, 1, 4), LookupQueryFactory.AirDate(new DateTime(2021, 1, 4, 0, 0, 0, DateTimeKind.Utc), zone));
+    }
+
+    [Fact]
+    public void Query_FromNumberedEpisode_HasNoAirDate()
+    {
+        var info = new EpisodeInfo { Name = "Pilot", ParentIndexNumber = 1, IndexNumber = 1, PremiereDate = new DateTime(2008, 1, 20, 0, 0, 0, DateTimeKind.Utc) };
+
+        Assert.Null(LookupQueryFactory.Create(info).AirDate);
+    }
+
+    [Fact]
     public void Result_SetsOnlyFieldsWithValues_AndPeople()
     {
         var values = new ProviderRecord

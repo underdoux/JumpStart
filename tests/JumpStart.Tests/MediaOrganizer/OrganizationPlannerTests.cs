@@ -146,6 +146,27 @@ public sealed class OrganizationPlannerTests
     }
 
     [Fact]
+    public async Task EpisodeNamedByDateGetsItsSeasonAndEpisodeFromTheAirDate()
+    {
+        using var temp = new TempDirectory();
+        var source = temp.Combine("The Daily Show", "The.Daily.Show.2021.01.04.mkv");
+        Directory.CreateDirectory(Path.GetDirectoryName(source)!);
+        await File.WriteAllTextAsync(source, "episode", TestContext.Current.CancellationToken);
+        var episode = new ProviderRecord { Source = MetadataSource.Tmdb, Kind = MediaKind.Episode, Title = "Guest Night", Ids = new ExternalIds { Tmdb = "2224" } };
+        var enricher = new FixedEnricher(episode, 100) { FoundByDate = new EpisodeAddress(26, 45) };
+        var planner = new OrganizationPlanner(enricher, new FakeConfigurationAccessor());
+
+        var plan = await planner.PlanAsync(temp.Path, OrganizerRootKind.Tv, 100, 95, NamingTemplateSet.Default, TestContext.Current.CancellationToken);
+
+        var item = Assert.Single(plan.Items);
+        Assert.Equal(new DateOnly(2021, 1, 4), enricher.Queries[0].AirDate); // checked on each series candidate
+        Assert.Equal(new DateOnly(2021, 1, 4), enricher.LastQuery!.AirDate);
+        Assert.Null(enricher.LastQuery.EpisodeNumber);
+        Assert.Equal(Path.Combine(temp.Path, "The Daily Show", "Season 26", "The Daily Show - S26E45 - Guest Night.mkv"), item.DestinationPath);
+        Assert.Equal(PlanItemStatus.Ready, item.Status);
+    }
+
+    [Fact]
     public async Task EpisodePlanCreatesEachMissingFolderLevelOutermostFirst()
     {
         using var temp = new TempDirectory();
@@ -414,6 +435,8 @@ public sealed class OrganizationPlannerTests
 
     private sealed class FixedEnricher(ProviderRecord record, int confidence, bool rejectSeasonlessEpisodes = false) : IMetadataEnricher
     {
+        public EpisodeAddress? FoundByDate { get; init; }
+
         public MediaQuery? LastQuery { get; private set; }
 
         public List<MediaQuery> Queries { get; } = [];
@@ -422,7 +445,7 @@ public sealed class OrganizationPlannerTests
         {
             LastQuery = query;
             Queries.Add(query);
-            if (rejectSeasonlessEpisodes && query.Kind == MediaKind.Episode && query.SeasonNumber is null)
+            if (rejectSeasonlessEpisodes && query.Kind == MediaKind.Episode && query.SeasonNumber is null && query.AirDate is null)
             {
                 return Task.FromResult<EnrichmentResult?>(null);
             }
@@ -432,6 +455,7 @@ public sealed class OrganizationPlannerTests
                 SubjectKey = "movie:tmdb:" + record.Ids.Tmdb,
                 Confidence = new ConfidenceScore(confidence),
                 IdentifiedById = true,
+                EpisodeFoundByDate = query.Kind == MediaKind.Episode ? FoundByDate : null,
                 Metadata = new MergedMetadata(record, []),
                 Ratings = [],
                 UnifiedScore = new UnifiedScoreResult(null, [], 0),

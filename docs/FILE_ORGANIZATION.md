@@ -34,6 +34,8 @@ Files in the inbox are planned into a library root, never to another place in th
 - The Anime root is not a target yet; anime in the inbox follows the table above.
 - An inbox mixes movies and episodes, so a file counts as an episode only with an explicit marker (`S01E02`, `1x02`), a date, or a season folder. A bare number is not enough: `The.Matrix.1999` is a movie, and an absolute anime number such as `Show - 153` is not recognized as an episode here.
 
+An episode named by date (`Show.2021.01.04`) has no season or episode number in its name. The series candidates are checked for an episode on that day, and the planner takes the season and episode number from the one episode TMDB lists as first aired that day. TMDB is asked for the last season that started on or before the day and the season before it; specials are not searched. When no episode, or more than one, aired that day, the file goes to review.
+
 Jellyfin's `StackResolver` groups recognized movie parts (for example `cd1` and `cd2`). The planner keeps each part as a separate file and uses `{Part}` in the default movie filename so parts cannot target the same path.
 
 ---
@@ -232,4 +234,5 @@ movie.idx + movie.sub →  Movie (2024).idx + Movie (2024).sub
 | `Downloads/movie_final_1080p.mkv` | No title signal, confidence 12 | **Not moved** → manual review |
 | `Downloads/breaking_bad_s01e02.mkv` | Episode, series TVDB 81189, 93 | `TV Shows/Breaking Bad (2008)/Season 01/Breaking Bad - S01E02 - Cat's in the Bag....mkv` |
 | `Downloads/Show.S01E01E02.mkv` | Multi-episode | `Show (2020)/Season 01/Show - S01E01-E02 - Title.mkv` (title included only if the provider has a combined title) |
-| `Movies/Dune/Dune.mkv` | Two strong candidates (1984, 2021), no year | **Not moved** → manual review |
+| `Movies/Dune/Dune.mkv` | Two strong candidates (1984, 2021), no year | The file's playing time is compared with each runtime. If it matches one (for example 155 min, the 2021 film), that one is chosen; otherwise **not moved** → manual review |
+| `Downloads/The.Daily.Show.2021.01.04.mkv` | Episode named by date; the one episode TMDB lists as aired that day | `TV Shows/The Daily Show/Season 26/The Daily Show - S26E45 - Title.mkv`. With no episode that day, or two, **not moved** → manual review |
