@@ -7,6 +7,7 @@ All notable changes to Jump Start are documented here. The format follows [Keep 
 ### Added
 
 - TMDB's logo next to its notice under Data sources and credits on the Settings tab, as TMDB's terms ask.
+- IMDb's and Trakt's logos next to their notices under Data sources and credits.
 
 ## [0.1.0] - 2026-12-18
 
