@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using JumpStart.Core.Enums;
 using JumpStart.Core.Models;
@@ -46,6 +47,34 @@ public class MediaIdentificationEngineTests
         Assert.Equal(ConfidenceLevel.ManualReviewRequired, ranked[0].Confidence.Level);
         Assert.Contains(ranked[0].Signals, s => s.StartsWith("ambiguous", System.StringComparison.Ordinal));
         Assert.Equal("438631", ranked[0].Candidate.ProviderItemId); // ties keep the provider's order
+    }
+
+    [Fact]
+    public void Rank_EpisodeCheck_SettlesTwoSeriesWithTheSameTitle()
+    {
+        MatchCandidate[] office = [new(MetadataSource.Tmdb, "2996", "The Office"), new(MetadataSource.Tmdb, "2316", "The Office")];
+        var query = new MediaQuery { Kind = MediaKind.Series, Title = "The Office", SeasonNumber = 5, EpisodeNumber = 1 };
+
+        var alone = MediaIdentificationEngine.Rank(query, office);
+        var ranked = MediaIdentificationEngine.Rank(query, office, new Dictionary<string, bool> { ["2996"] = false, ["2316"] = true });
+
+        Assert.Equal(40, alone[0].Confidence.Value); // 55 - 15: ambiguous
+        Assert.Equal("2316", ranked[0].Candidate.ProviderItemId);
+        Assert.Equal(65, ranked[0].Confidence.Value); // 45 title + 10 kind + 10 episode, no longer ambiguous
+        Assert.Equal(30, ranked[1].Confidence.Value); // 45 + 10 - 25
+        Assert.Contains("episode S05E01 exists +10", ranked[0].Signals);
+        Assert.Contains("episode S05E01 missing -25", ranked[1].Signals);
+    }
+
+    [Fact]
+    public void Rank_CandidatesThatWereNotChecked_GetNoEpisodeSignal()
+    {
+        var query = new MediaQuery { Kind = MediaKind.Series, Title = "Dune", Year = 2021, SeasonNumber = 1, EpisodeNumber = 1 };
+
+        var ranked = MediaIdentificationEngine.Rank(query, _dune, new Dictionary<string, bool> { ["438631"] = true });
+
+        Assert.Equal(90, ranked[0].Confidence.Value);
+        Assert.DoesNotContain(ranked[1].Signals, s => s.StartsWith("episode", System.StringComparison.Ordinal));
     }
 
     [Fact]

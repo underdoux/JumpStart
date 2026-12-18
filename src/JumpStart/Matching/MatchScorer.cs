@@ -7,7 +7,8 @@ namespace JumpStart.Matching;
 
 /// <summary>
 /// Scores search candidates with the signal table in docs/ARCHITECTURE.md §5.
-/// Signals that need data this phase does not have yet (runtime probe, episode check, air date) are not applied.
+/// The episode check is applied when the caller checked the candidate series for the episode of the file.
+/// Runtime and air date are not applied yet.
 /// </summary>
 internal static class MatchScorer
 {
@@ -26,6 +27,12 @@ internal static class MatchScorer
     /// <summary>Points when the candidate is the kind that was searched for.</summary>
     public const int KindAgreement = 10;
 
+    /// <summary>Points when the candidate series has the season and episode of the file.</summary>
+    public const int EpisodeFound = 10;
+
+    /// <summary>Penalty when the candidate series does not have the season and episode of the file.</summary>
+    public const int EpisodeMissing = -25;
+
     /// <summary>Penalty when the two best candidates are closer than <see cref="AmbiguityGap"/>.</summary>
     public const int AmbiguityPenalty = -15;
 
@@ -37,8 +44,9 @@ internal static class MatchScorer
     /// </summary>
     /// <param name="query">The query.</param>
     /// <param name="candidate">The candidate, already of the searched kind.</param>
+    /// <param name="episodeFound">Whether the candidate series has the file's episode; <c>null</c> when not checked.</param>
     /// <returns>The raw score (not clamped) and the contributing signals.</returns>
-    public static (int Score, List<string> Signals) Score(MediaQuery query, MatchCandidate candidate)
+    public static (int Score, List<string> Signals) Score(MediaQuery query, MatchCandidate candidate, bool? episodeFound = null)
     {
         ArgumentNullException.ThrowIfNull(query);
         ArgumentNullException.ThrowIfNull(candidate);
@@ -70,6 +78,15 @@ internal static class MatchScorer
 
         score += KindAgreement;
         signals.Add(string.Create(CultureInfo.InvariantCulture, $"kind {query.Kind} +{KindAgreement}"));
+
+        if (episodeFound is bool found)
+        {
+            var points = found ? EpisodeFound : EpisodeMissing;
+            score += points;
+            signals.Add(string.Create(
+                CultureInfo.InvariantCulture,
+                $"episode S{query.SeasonNumber:00}E{query.EpisodeNumber:00} {(found ? "exists" : "missing")} {points:+0;-0}"));
+        }
 
         return (score, signals);
     }

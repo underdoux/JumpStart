@@ -6,6 +6,7 @@ All notable changes to Jump Start are documented here. The format follows [Keep 
 
 ### Added
 
+- When Jump Start identifies the series of an episode file, it checks that the series has that season and episode. Two series with the same name, such as The Office (UK) and The Office (US), are now told apart, and a series without the episode goes to review.
 - Refreshing an item from the dashboard now fetches fresh data from TMDB and OMDb instead of the stored copy. Seasons and episodes of a series that has ended are kept 30 days instead of 3, and the stored data of a provider you turn off is deleted.
 - Watched status now survives a crash during a move or an undo: after Jellyfin restarts and finds the file, each user's watch history is restored where the video now is. This includes what was watched after the move and before an undo.
 - The setting "Maximum concurrent provider requests" now works: Jump Start keeps at most that many requests to TMDB, OMDb and other providers in flight at once (default 4). A change takes effect without a restart.

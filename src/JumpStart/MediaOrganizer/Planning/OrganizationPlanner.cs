@@ -308,7 +308,8 @@ public class OrganizationPlanner
         {
             if (kind == MediaKind.Episode && query.SeriesIds.IsEmpty)
             {
-                var seriesQuery = query with { Kind = MediaKind.Series, SeriesIds = ExternalIds.Empty, SeasonNumber = null, EpisodeNumber = null };
+                // The season and episode stay on the series query, so candidates without this episode lose points.
+                var seriesQuery = query with { Kind = MediaKind.Series, SeriesIds = ExternalIds.Empty };
                 seriesEnrichment = await _enricher.EnrichAsync(seriesQuery, cancellationToken).ConfigureAwait(false);
                 if (seriesEnrichment is null)
                 {

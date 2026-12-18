@@ -20,14 +20,19 @@ internal static class MediaIdentificationEngine
     /// </summary>
     /// <param name="query">The query.</param>
     /// <param name="candidates">Candidates in the provider's relevance order.</param>
+    /// <param name="episodeChecks">For a series looked up for an episode file: whether each checked candidate
+    /// (by provider item ID) has the file's episode. Candidates that were not checked get no episode signal.</param>
     /// <returns>Scored candidates ordered by raw score, best first; ties keep the provider's order.</returns>
-    public static IReadOnlyList<ScoredCandidate> Rank(MediaQuery query, IReadOnlyList<MatchCandidate> candidates)
+    public static IReadOnlyList<ScoredCandidate> Rank(
+        MediaQuery query,
+        IReadOnlyList<MatchCandidate> candidates,
+        IReadOnlyDictionary<string, bool>? episodeChecks = null)
     {
         ArgumentNullException.ThrowIfNull(query);
         ArgumentNullException.ThrowIfNull(candidates);
 
         var scored = candidates
-            .Select((candidate, index) => (candidate, index, result: MatchScorer.Score(query, candidate)))
+            .Select((candidate, index) => (candidate, index, result: MatchScorer.Score(query, candidate, EpisodeCheck(episodeChecks, candidate))))
             .OrderByDescending(x => x.result.Score)
             .ThenBy(x => x.index)
             .ToList();
@@ -50,4 +55,7 @@ internal static class MediaIdentificationEngine
 
         return ranked;
     }
+
+    private static bool? EpisodeCheck(IReadOnlyDictionary<string, bool>? checks, MatchCandidate candidate)
+        => checks is not null && checks.TryGetValue(candidate.ProviderItemId, out var found) ? found : null;
 }
