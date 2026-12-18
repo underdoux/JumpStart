@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net.Mime;
@@ -28,6 +29,8 @@ namespace JumpStart.Api;
 [Produces(MediaTypeNames.Application.Json)]
 public class OrganizationController : ControllerBase
 {
+    private const int MaxMatchCandidates = 10;
+
     private readonly OrganizationPlanner _planner;
     private readonly SafeFileOperationService _operations;
     private readonly IPluginConfigurationAccessor _configuration;
@@ -178,6 +181,125 @@ public class OrganizationController : ControllerBase
     }
 
     /// <summary>
+    /// Lists TMDB matches a person can choose for one item of a plan: movies for a movie, series for an episode.
+    /// Never touches files.
+    /// </summary>
+    /// <param name="planId">The plan identifier.</param>
+    /// <param name="sourcePath">The item's source path inside that plan.</param>
+    /// <param name="query">The title to search for; empty uses the title read from the file name.</param>
+    /// <param name="year">The year to search for, if any.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The candidates, best first, or a refusal reason.</returns>
+    [HttpGet("Organization/Plans/{planId}/Candidates")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<IReadOnlyList<MatchCandidateResponse>>> GetMatchCandidates(
+        [FromRoute] Guid planId,
+        [FromQuery] string sourcePath,
+        [FromQuery] string? query,
+        [FromQuery] int? year,
+        CancellationToken cancellationToken)
+    {
+        if (_plans.Get(planId) is not { } plan)
+        {
+            return NotFound();
+        }
+
+        if (query is { Length: > 200 } || year is < 1870 or > 2200)
+        {
+            return BadRequest(new ProblemDetails { Title = "The search is not valid.", Detail = "Use a title of up to 200 characters and a four-digit year." });
+        }
+
+        try
+        {
+            var candidates = await _planner.SearchMatchesAsync(plan, sourcePath, query, year, cancellationToken).ConfigureAwait(false);
+            var episode = plan.Items.Any(i => string.Equals(i.SourcePath, sourcePath, StringComparison.Ordinal) && i.Class is MediaClass.Episode or MediaClass.Special);
+            return candidates.Take(MaxMatchCandidates).Select(c => new MatchCandidateResponse
+            {
+                TmdbId = c.Candidate.ProviderItemId,
+                Title = c.Candidate.Title,
+                OriginalTitle = string.Equals(c.Candidate.OriginalTitle, c.Candidate.Title, StringComparison.Ordinal) ? null : c.Candidate.OriginalTitle,
+                Year = c.Candidate.Year,
+                Overview = c.Candidate.Overview,
+                Confidence = c.Confidence.Value,
+                TmdbUrl = TmdbPage(episode, c.Candidate.ProviderItemId),
+            }).ToList();
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound();
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new ProblemDetails { Title = "This item cannot be matched by hand.", Detail = ex.Message });
+        }
+        catch (ProviderUnavailableException ex)
+        {
+            return Conflict(new ProblemDetails { Title = "TMDB could not be reached.", Detail = ex.Message });
+        }
+    }
+
+    /// <summary>
+    /// Plans one item again with the TMDB match a person chose and keeps the updated plan. Never touches files; the
+    /// item still waits for approval like any other.
+    /// </summary>
+    /// <param name="planId">The plan identifier.</param>
+    /// <param name="sourcePath">The item's source path inside that plan.</param>
+    /// <param name="tmdbId">The chosen TMDB ID: the movie's, or the series' for an episode.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The updated plan, or a refusal reason.</returns>
+    [HttpPost("Organization/Plans/{planId}/Match")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<OrganizationPlanResponse>> ChooseMatch(
+        [FromRoute] Guid planId,
+        [FromQuery] string sourcePath,
+        [FromQuery] string tmdbId,
+        CancellationToken cancellationToken)
+    {
+        if (_plans.Get(planId) is not { } plan)
+        {
+            return NotFound();
+        }
+
+        try
+        {
+            var updated = await _planner.PlanWithChosenMatchAsync(plan, sourcePath, tmdbId, cancellationToken).ConfigureAwait(false);
+            if (_plans.Get(planId) is null)
+            {
+                // The plan expired while TMDB answered; storing it again would bring back a plan nobody can see.
+                return NotFound();
+            }
+
+            _plans.Store(updated);
+            return ToResponse(updated);
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound();
+        }
+        catch (ArgumentException)
+        {
+            return BadRequest(new ProblemDetails { Title = "The TMDB ID is not valid.", Detail = "A TMDB ID is a positive number, such as 603." });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new ProblemDetails { Title = "The match cannot be used.", Detail = ex.Message });
+        }
+        catch (ProviderUnavailableException ex)
+        {
+            return Conflict(new ProblemDetails { Title = "TMDB could not be reached.", Detail = ex.Message });
+        }
+        catch (DirectoryNotFoundException ex)
+        {
+            return Conflict(new ProblemDetails { Title = "The configured root is not accessible.", Detail = ex.Message });
+        }
+    }
+
+    /// <summary>
     /// Executes one approved plan item: creates folders, moves and renames the video and its sidecars,
     /// journals every step, and synchronizes Jellyfin. Refuses when approval, manual organization,
     /// dry run, or safety conditions are not satisfied.
@@ -225,6 +347,9 @@ public class OrganizationController : ControllerBase
             return Conflict(new ProblemDetails { Title = "The filesystem changed after the plan was generated.", Detail = ex.Message });
         }
     }
+
+    private static Uri TmdbPage(bool series, string tmdbId)
+        => new(string.Create(CultureInfo.InvariantCulture, $"https://www.themoviedb.org/{(series ? "tv" : "movie")}/{Uri.EscapeDataString(tmdbId)}"));
 
     private static OrganizationPlanResponse ToResponse(OrganizationPlan plan)
         => new()

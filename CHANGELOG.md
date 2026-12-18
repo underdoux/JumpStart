@@ -6,6 +6,7 @@ All notable changes to Jump Start are documented here. The format follows [Keep 
 
 ### Added
 
+- **Choose match** on the Organize tab. When Jump Start is not sure which movie or series a file is, or picked the wrong one, open the file's details, search TMDB by title and year, and choose the right match, or enter its TMDB ID. Jump Start plans that file again with your choice and shows where it would go; nothing moves until you approve it as usual. Files Jump Start cannot recognize as a movie or an episode still need a clearer name. New API: `GET /JumpStart/Organization/Plans/{id}/Candidates` and `POST /JumpStart/Organization/Plans/{id}/Match`.
 - A release package and plugin repository for Jellyfin. Each release will be installable by adding the Jump Start repository address under Repositories in Jellyfin's plugin settings.
 - **Fetch missing images** in the metadata quality check on the Ratings tab. After you confirm, Jellyfin is asked for the posters, backdrops and logos that items lack, at most 200 items each time. Images that are already there and all other metadata stay as they are, and no media file moves.
 - Duplicate warnings when you organize. If two files in a plan are the same movie or episode in the same quality, or the destination folder already has the same video as another file type, both are marked for review and their details on the Organize tab list the other file. Nothing is merged or deleted; you choose which one to move.

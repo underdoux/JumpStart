@@ -131,6 +131,77 @@ public sealed class OrganizationControllerTests : IDisposable
         Assert.Equal([other], Assert.Single(response.Items).DuplicateCandidates);
     }
 
+    [Fact]
+    public async Task MatchCandidates_UnknownPlan_IsNotFound()
+    {
+        var result = await _controller.GetMatchCandidates(Guid.NewGuid(), "whatever.mkv", null, null, CancellationToken.None);
+        Assert.IsType<NotFoundResult>(result.Result);
+    }
+
+    [Fact]
+    public async Task MatchCandidates_ReturnsTheTmdbPageOfEachMatch()
+    {
+        var plan = CreatePlan();
+        plan = plan with { Items = [plan.Items[0] with { Class = MediaClass.Episode }] };
+        _plans.Store(plan);
+        var planner = new MatchingPlanner { Candidates = [new ScoredCandidate(new MatchCandidate(MetadataSource.Tmdb, "1399", "Some Show") { OriginalTitle = "Some Show", Year = 2011 }, new ConfidenceScore(72), [])] };
+        var controller = new OrganizationController(planner, _operations, new FixedConfiguration(new PluginConfiguration { MoviesRootPath = Root }), _plans);
+
+        var result = await controller.GetMatchCandidates(plan.Id, plan.Items[0].SourcePath, "Some Show", 2011, CancellationToken.None);
+
+        var candidate = Assert.Single(Assert.IsAssignableFrom<IReadOnlyList<MatchCandidateResponse>>(result.Value));
+        Assert.Equal("1399", candidate.TmdbId);
+        Assert.Equal(72, candidate.Confidence);
+        Assert.Null(candidate.OriginalTitle);
+        Assert.Equal(new Uri("https://www.themoviedb.org/tv/1399"), candidate.TmdbUrl);
+        Assert.Equal(("Some Show", 2011), (planner.LastTitle, planner.LastYear));
+    }
+
+    [Fact]
+    public async Task MatchCandidates_RefusalsAreConflicts()
+    {
+        var plan = CreatePlan();
+        _plans.Store(plan);
+        var refusing = new OrganizationController(new MatchingPlanner { Failure = new InvalidOperationException("Only a movie or an episode can be matched by hand.") }, _operations, new FixedConfiguration(new PluginConfiguration()), _plans);
+        var offline = new OrganizationController(new MatchingPlanner { Failure = new ProviderUnavailableException("Tmdb is unavailable.") }, _operations, new FixedConfiguration(new PluginConfiguration()), _plans);
+
+        Assert.IsType<ConflictObjectResult>((await refusing.GetMatchCandidates(plan.Id, plan.Items[0].SourcePath, null, null, CancellationToken.None)).Result);
+        Assert.IsType<ConflictObjectResult>((await offline.GetMatchCandidates(plan.Id, plan.Items[0].SourcePath, null, null, CancellationToken.None)).Result);
+        Assert.IsType<BadRequestObjectResult>((await refusing.GetMatchCandidates(plan.Id, plan.Items[0].SourcePath, null, 99, CancellationToken.None)).Result);
+    }
+
+    [Fact]
+    public async Task ChooseMatch_KeepsTheUpdatedPlanUnderTheSameId()
+    {
+        var plan = CreatePlan();
+        _plans.Store(plan);
+        var updated = plan with { Items = [plan.Items[0] with { Reasons = ["You chose this match: TMDB movie 329865."] }] };
+        var controller = new OrganizationController(new MatchingPlanner { Updated = updated }, _operations, new FixedConfiguration(new PluginConfiguration()), _plans);
+
+        var result = await controller.ChooseMatch(plan.Id, plan.Items[0].SourcePath, "329865", CancellationToken.None);
+
+        var response = Assert.IsType<OrganizationPlanResponse>(result.Value);
+        Assert.Equal(plan.Id, response.Id);
+        Assert.Same(updated, _plans.Get(plan.Id));
+        Assert.True(File.Exists(plan.Items[0].SourcePath));
+    }
+
+    [Fact]
+    public async Task ChooseMatch_RefusalsKeepTheOldPlan()
+    {
+        var plan = CreatePlan();
+        _plans.Store(plan);
+        var badId = new OrganizationController(new MatchingPlanner { Failure = new ArgumentException("A TMDB ID is a positive number.") }, _operations, new FixedConfiguration(new PluginConfiguration()), _plans);
+        var unknownId = new OrganizationController(new MatchingPlanner { Failure = new InvalidOperationException("TMDB has no movie with ID 9.") }, _operations, new FixedConfiguration(new PluginConfiguration()), _plans);
+        var unknownItem = new OrganizationController(new MatchingPlanner { Failure = new KeyNotFoundException() }, _operations, new FixedConfiguration(new PluginConfiguration()), _plans);
+
+        Assert.IsType<BadRequestObjectResult>((await badId.ChooseMatch(plan.Id, plan.Items[0].SourcePath, "x", CancellationToken.None)).Result);
+        Assert.IsType<ConflictObjectResult>((await unknownId.ChooseMatch(plan.Id, plan.Items[0].SourcePath, "9", CancellationToken.None)).Result);
+        Assert.IsType<NotFoundResult>((await unknownItem.ChooseMatch(plan.Id, "other.mkv", "9", CancellationToken.None)).Result);
+        Assert.IsType<NotFoundResult>((await badId.ChooseMatch(Guid.NewGuid(), "other.mkv", "9", CancellationToken.None)).Result);
+        Assert.Same(plan, _plans.Get(plan.Id));
+    }
+
     private OrganizationPlan CreatePlan()
     {
         var source = Path.Combine(Root, "inbox", "Arrival_final.mkv");
@@ -191,6 +262,34 @@ public sealed class OrganizationControllerTests : IDisposable
 
         public override Task<OrganizationPlan> PlanConfiguredRootAsync(OrganizerRootKind rootKind, CancellationToken cancellationToken)
             => Task.FromResult(_plan);
+    }
+
+    /// <summary>A planner whose manual-match answers are set by the test.</summary>
+    private sealed class MatchingPlanner : OrganizationPlanner
+    {
+        public MatchingPlanner()
+            : base(new ThrowingEnricher(), new FixedConfiguration(new PluginConfiguration()))
+        {
+        }
+
+        public IReadOnlyList<ScoredCandidate> Candidates { get; init; } = [];
+
+        public OrganizationPlan? Updated { get; init; }
+
+        public Exception? Failure { get; init; }
+
+        public string? LastTitle { get; private set; }
+
+        public int? LastYear { get; private set; }
+
+        public override Task<IReadOnlyList<ScoredCandidate>> SearchMatchesAsync(OrganizationPlan plan, string sourcePath, string? title, int? year, CancellationToken cancellationToken)
+        {
+            (LastTitle, LastYear) = (title, year);
+            return Failure is null ? Task.FromResult(Candidates) : Task.FromException<IReadOnlyList<ScoredCandidate>>(Failure);
+        }
+
+        public override Task<OrganizationPlan> PlanWithChosenMatchAsync(OrganizationPlan plan, string sourcePath, string tmdbId, CancellationToken cancellationToken)
+            => Failure is null ? Task.FromResult(Updated!) : Task.FromException<OrganizationPlan>(Failure);
     }
 
     private sealed class ThrowingEnricher : IMetadataEnricher

@@ -29,6 +29,11 @@
                     #JumpStartConfigPage .jsNotice { margin: 0.75em 0; padding: 0.6em 0.9em; border-left: 4px solid #B07C00; }
                     #JumpStartConfigPage .jsQueueList { margin: 0.3em 0 0; padding-left: 1.2em; max-height: 12em; overflow-y: auto; overflow-wrap: anywhere; }
                     #JumpStartConfigPage .jsRowResult { display: block; margin-top: 0.3em; font-size: 0.9em; }
+                    #JumpStartConfigPage .jsMatchPanel { margin: 0.6em 0; }
+                    #JumpStartConfigPage .jsMatchRow { display: flex; flex-wrap: wrap; gap: 0.5em; align-items: center; margin: 0.4em 0; }
+                    #JumpStartConfigPage .jsMatchRow .emby-input { width: auto; flex: 1 1 12em; }
+                    #JumpStartConfigPage .jsMatchRow .jsMatchYear { flex: 0 1 7em; }
+                    #JumpStartConfigPage .jsMatchList li { margin: 0.4em 0; }
                     #JumpStartConfigPage .jsButtonRow { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5em; margin: 1em 0; }
                     #JumpStartConfigPage dialog.jsDialog { width: calc(100% - 2em); max-width: 40em; padding: 1.5em; border: 1px solid rgba(128, 128, 128, 0.5); border-radius: 0.5em; }
                     #JumpStartConfigPage dialog.jsDialog::backdrop { background: rgba(0, 0, 0, 0.6); }
@@ -1293,6 +1298,189 @@
                     return li;
                 }
 
+                var matchableClasses = { Movie: true, MultiPartMovie: true, Episode: true, Special: true };
+
+                function isMatchable(item) {
+                    var result = planResults[item.SourcePath];
+                    return matchableClasses[item.Class] === true && !(result && result.done);
+                }
+
+                // Lets a person pick the TMDB match for one item. Choosing plans that item again; nothing is moved.
+                function matchPanel(item) {
+                    var name = baseName(item.SourcePath);
+                    var what = item.Class === 'Episode' || item.Class === 'Special' ? 'series' : 'movie';
+                    var panel = make('div', null, 'jsMatchPanel');
+                    var open = makeButton('Choose match');
+                    open.setAttribute('aria-label', 'Choose the ' + what + ' for ' + name);
+                    open.setAttribute('aria-expanded', 'false');
+                    panel.appendChild(open);
+                    var form = make('div');
+                    form.hidden = true;
+                    panel.appendChild(form);
+
+                    form.appendChild(make('p', 'Search TMDB for the right ' + what + '. Choosing one plans this file again; nothing is moved until you approve it.', 'fieldDescription'));
+                    var title = document.createElement('input');
+                    title.type = 'text';
+                    title.maxLength = 200;
+                    title.className = 'emby-input';
+                    title.placeholder = 'Title (empty: from the file name)';
+                    title.setAttribute('aria-label', 'Title to search for ' + name);
+                    var year = document.createElement('input');
+                    year.type = 'number';
+                    year.min = '1870';
+                    year.max = '2200';
+                    year.className = 'emby-input jsMatchYear';
+                    year.placeholder = 'Year';
+                    year.setAttribute('aria-label', 'Year to search for ' + name);
+                    var search = makeButton('Search');
+                    search.setAttribute('aria-label', 'Search TMDB for ' + name);
+                    var searchRow = make('div', null, 'jsMatchRow');
+                    searchRow.appendChild(title);
+                    searchRow.appendChild(year);
+                    searchRow.appendChild(search);
+                    form.appendChild(searchRow);
+
+                    var idInput = document.createElement('input');
+                    idInput.type = 'text';
+                    idInput.inputMode = 'numeric';
+                    idInput.maxLength = 12;
+                    idInput.className = 'emby-input jsMatchYear';
+                    idInput.placeholder = 'TMDB ID';
+                    idInput.setAttribute('aria-label', 'TMDB ' + what + ' ID for ' + name);
+                    var useId = makeButton('Use ID');
+                    useId.setAttribute('aria-label', 'Use this TMDB ID for ' + name);
+                    var idRow = make('div', null, 'jsMatchRow');
+                    idRow.appendChild(idInput);
+                    idRow.appendChild(useId);
+                    form.appendChild(idRow);
+
+                    var status = make('p', '', 'fieldDescription');
+                    status.setAttribute('role', 'status');
+                    form.appendChild(status);
+                    var results = make('ul', null, 'jsMatchList');
+                    form.appendChild(results);
+
+                    function busy(on) {
+                        search.disabled = on;
+                        useId.disabled = on;
+                        Array.prototype.forEach.call(results.querySelectorAll('button'), function (button) { button.disabled = on; });
+                    }
+
+                    function choose(tmdbId, label) {
+                        if (applying || !plan) {
+                            return;
+                        }
+                        busy(true);
+                        status.textContent = 'Planning ' + name + ' as ' + label + '… nothing is moved.';
+                        ApiClient.ajax({
+                            type: 'POST',
+                            url: apiUrl('Organization/Plans/' + encodeURIComponent(plan.Id) + '/Match', { sourcePath: item.SourcePath, tmdbId: tmdbId }),
+                            dataType: 'json'
+                        }).then(function (result) {
+                            plan = result;
+                            planSelected[item.SourcePath] = false;
+                            delete planResults[item.SourcePath];
+                            el('jsPlanStatus').textContent = 'Planned ' + name + ' again with the match you chose. Nothing has moved yet.';
+                            renderSummary();
+                            renderPlanRows();
+                            updateOrganizeControls();
+                        }, function (error) {
+                            return readError(error, 'The match could not be used.').then(function (problem) {
+                                status.textContent = problem.status === 404
+                                    ? 'This plan has expired. Make a new plan, then choose the match again.'
+                                    : problem.message;
+                                busy(false);
+                            });
+                        });
+                    }
+
+                    function showCandidates(candidates) {
+                        results.textContent = '';
+                        if (!candidates || candidates.length === 0) {
+                            status.textContent = 'TMDB found nothing. Try another title, or leave out the year.';
+                            return;
+                        }
+                        status.textContent = plural(candidates.length, 'match', 'matches') + ' found. The best fit is first.';
+                        candidates.forEach(function (candidate) {
+                            var label = candidate.Title + (candidate.Year ? ' (' + candidate.Year + ')' : '');
+                            var li = make('li');
+                            li.appendChild(make('strong', label));
+                            var details = ' · ' + candidate.Confidence + '% fit';
+                            if (candidate.OriginalTitle) {
+                                details += ' · ' + candidate.OriginalTitle;
+                            }
+                            li.appendChild(document.createTextNode(details + ' '));
+                            var tmdbUrl = String(candidate.TmdbUrl || '');
+                            if (tmdbUrl.indexOf('https://www.themoviedb.org/') === 0) {
+                                var link = make('a', 'TMDB page');
+                                link.href = tmdbUrl;
+                                link.target = '_blank';
+                                link.rel = 'noopener noreferrer';
+                                link.setAttribute('aria-label', 'TMDB page for ' + label);
+                                li.appendChild(link);
+                                li.appendChild(document.createTextNode(' '));
+                            }
+                            var use = makeButton('Use this');
+                            use.setAttribute('aria-label', 'Use ' + label + ' for ' + name);
+                            use.addEventListener('click', function () { choose(candidate.TmdbId, label); });
+                            li.appendChild(use);
+                            if (candidate.Overview) {
+                                li.appendChild(make('div', candidate.Overview.length > 240 ? candidate.Overview.slice(0, 240) + '…' : candidate.Overview, 'fieldDescription'));
+                            }
+                            results.appendChild(li);
+                        });
+                    }
+
+                    function runSearch() {
+                        if (!plan) {
+                            return;
+                        }
+                        var params = { sourcePath: item.SourcePath };
+                        if (title.value.trim()) {
+                            params.query = title.value.trim();
+                        }
+                        if (year.value) {
+                            params.year = year.value;
+                        }
+                        busy(true);
+                        status.textContent = 'Searching TMDB…';
+                        ApiClient.ajax({
+                            type: 'GET',
+                            url: apiUrl('Organization/Plans/' + encodeURIComponent(plan.Id) + '/Candidates', params),
+                            dataType: 'json'
+                        }).then(function (candidates) {
+                            showCandidates(candidates);
+                            busy(false);
+                        }, function (error) {
+                            return readError(error, 'TMDB could not be searched.').then(function (problem) {
+                                results.textContent = '';
+                                status.textContent = problem.status === 404
+                                    ? 'This plan has expired. Make a new plan, then choose the match again.'
+                                    : problem.message;
+                                busy(false);
+                            });
+                        });
+                    }
+
+                    open.addEventListener('click', function () {
+                        form.hidden = !form.hidden;
+                        open.setAttribute('aria-expanded', form.hidden ? 'false' : 'true');
+                        if (!form.hidden && results.childNodes.length === 0) {
+                            runSearch();
+                        }
+                    });
+                    search.addEventListener('click', runSearch);
+                    useId.addEventListener('click', function () {
+                        var id = idInput.value.trim();
+                        if (!/^[0-9]{1,12}$/.test(id) || Number(id) < 1) {
+                            status.textContent = 'A TMDB ID is the number in the address of the ' + what + "'s TMDB page.";
+                            return;
+                        }
+                        choose(id, 'TMDB ' + what + ' ' + id);
+                    });
+                    return panel;
+                }
+
                 function planDetailRow(item) {
                     var row = make('tr');
                     var cell = make('td');
@@ -1329,6 +1517,9 @@
                         var duplicates = make('ul');
                         item.DuplicateCandidates.forEach(function (path) { duplicates.appendChild(make('li', path, 'jsPath')); });
                         cell.appendChild(duplicates);
+                    }
+                    if (isMatchable(item)) {
+                        cell.appendChild(matchPanel(item));
                     }
                     if (item.Steps && item.Steps.length > 0) {
                         cell.appendChild(make('p', 'Steps:'));
