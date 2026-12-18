@@ -1,0 +1,61 @@
+name: Bug report
+description: Something in Jump Start does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting. **Never paste API keys, passwords or tokens.** Logs can contain folder names; remove anything you do not want to be public.
+        If a file was lost or moved somewhere unexpected, stop organizing, keep the Jump Start database and logs, and say so below.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Dashboard → Plugins → Jump Start → Organize
+        2. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: files-affected
+    attributes:
+      label: Were media files affected?
+      options:
+        - "No, no file was moved or changed"
+        - "Yes, a file was moved, renamed or is missing"
+        - "I am not sure"
+    validations:
+      required: true
+  - type: input
+    id: jumpstart-version
+    attributes:
+      label: Jump Start version
+      description: Dashboard → Plugins → My Plugins.
+      placeholder: 0.1.0.0
+    validations:
+      required: true
+  - type: input
+    id: jellyfin-version
+    attributes:
+      label: Jellyfin version
+      placeholder: 12.4.0
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Operating system and installation
+      placeholder: Windows 11, Docker on Linux, ...
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log lines
+      description: Lines from the Jellyfin log that mention JumpStart. Remove keys and private names first.
+      render: text
