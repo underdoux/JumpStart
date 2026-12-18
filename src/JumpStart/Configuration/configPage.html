@@ -465,6 +465,42 @@
                             </div>
                         </div>
                     </section>
+
+                    <section class="verticalSection" aria-labelledby="jsQualityTitle">
+                        <h3 id="jsQualityTitle" class="sectionTitle">Metadata quality</h3>
+                        <p class="fieldDescription">
+                            Scores how complete each movie, series and episode is, from 0 to 100, and lists the least complete first with what is missing. Refresh metadata on an item to fill the gaps. This only reads.
+                        </p>
+                        <div class="jsButtonRow">
+                            <div class="selectContainer" style="flex: 1 1 12em; margin: 0;">
+                                <label class="selectLabel" for="jsQualityKind">Check</label>
+                                <select is="emby-select" id="jsQualityKind" class="emby-select-withcolor emby-select">
+                                    <option value="">Movies, series and episodes</option>
+                                    <option value="Movie">Movies</option>
+                                    <option value="Series">Series</option>
+                                    <option value="Episode">Episodes</option>
+                                </select>
+                            </div>
+                            <button is="emby-button" type="button" id="jsQualityCheck" class="raised emby-button"><span>Check the library</span></button>
+                        </div>
+                        <div id="jsQualityStatus" class="fieldDescription" role="status" aria-live="polite"></div>
+                        <div id="jsQualityData" hidden>
+                            <dl id="jsQualityFacts"></dl>
+                            <div class="jsTableWrap">
+                                <table class="jsTable">
+                                    <caption class="fieldDescription" style="text-align: left;">Least complete first</caption>
+                                    <thead>
+                                        <tr>
+                                            <th scope="col">Item</th>
+                                            <th scope="col">Score</th>
+                                            <th scope="col">Missing</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="jsQualityItems"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </section>
                 </div>
 
                 <div id="jsTabMaintenance" role="tabpanel" aria-labelledby="jsTabMaintenanceButton" hidden>
@@ -1669,6 +1705,90 @@
                     });
                 }
 
+                var qualityLabels = {
+                    Title: 'title', Overview: 'plot summary', PremiereDate: 'release date', Genres: 'genres',
+                    PrimaryImage: 'poster or thumbnail', Backdrop: 'backdrop', Logo: 'logo',
+                    CommunityRating: 'community rating', OfficialRating: 'age rating', ProviderId: 'TMDB, IMDb or TVDB ID'
+                };
+                var checkingQuality = false;
+
+                function qualityItemLabel(item) {
+                    var text = item.Name || 'Untitled';
+                    if (item.SeriesName) {
+                        var number = item.SeasonNumber !== null && item.SeasonNumber !== undefined && item.EpisodeNumber !== null && item.EpisodeNumber !== undefined
+                            ? ' S' + String(item.SeasonNumber).padStart(2, '0') + 'E' + String(item.EpisodeNumber).padStart(2, '0')
+                            : '';
+                        text = item.SeriesName + number + ': ' + text;
+                    }
+                    if (item.Year && !item.SeriesName) {
+                        text += ' (' + item.Year + ')';
+                    }
+                    return text + ', ' + enumLabel(item.Kind).toLowerCase();
+                }
+
+                function checkQuality() {
+                    if (checkingQuality) {
+                        return;
+                    }
+                    checkingQuality = true;
+                    el('jsQualityCheck').disabled = true;
+                    el('jsQualityStatus').textContent = 'Checking the library…';
+                    var params = { limit: 50 };
+                    if (el('jsQualityKind').value) {
+                        params.kind = el('jsQualityKind').value;
+                    }
+                    ApiClient.ajax({ type: 'GET', url: apiUrl('Metadata/Quality', params), dataType: 'json' }).then(function (report) {
+                        renderQuality(report);
+                    }, function (error) {
+                        return readError(error, 'The library could not be checked.').then(function (problem) {
+                            el('jsQualityStatus').textContent = problem.message;
+                            el('jsQualityData').hidden = true;
+                        });
+                    }).then(function () {
+                        checkingQuality = false;
+                        el('jsQualityCheck').disabled = false;
+                    });
+                }
+
+                function renderQuality(report) {
+                    var facts = el('jsQualityFacts');
+                    var rows = el('jsQualityItems');
+                    facts.textContent = '';
+                    rows.textContent = '';
+                    if (!report || !report.Total) {
+                        el('jsQualityStatus').textContent = 'There is nothing of this kind in your libraries yet.';
+                        el('jsQualityData').hidden = true;
+                        return;
+                    }
+                    addFact(facts, 'Checked', plural(report.Total, 'item', 'items'));
+                    addFact(facts, 'Average score', formatNumber(report.Average, 1) + ' / 100');
+                    addFact(facts, 'Complete', plural(report.Complete, 'item', 'items'));
+                    addFact(facts, 'Missing something', plural(report.Incomplete, 'item', 'items'));
+                    (report.Items || []).forEach(function (item) {
+                        var row = document.createElement('tr');
+                        row.appendChild(make('td', qualityItemLabel(item)));
+                        row.appendChild(make('td', String(item.Score)));
+                        row.appendChild(make('td', (item.Missing || []).map(function (check) {
+                            return qualityLabels[check] || enumLabel(check).toLowerCase();
+                        }).join(', ')));
+                        rows.appendChild(row);
+                    });
+                    var shown = (report.Items || []).length;
+                    el('jsQualityStatus').textContent = report.Incomplete === 0
+                        ? 'Every item has complete metadata.'
+                        : (shown < report.Incomplete
+                            ? 'The ' + shown + ' least complete of ' + plural(report.Incomplete, 'incomplete item', 'incomplete items') + ' are shown.'
+                            : plural(report.Incomplete, 'item is', 'items are') + ' missing something.');
+                    el('jsQualityData').hidden = false;
+                    if (report.Incomplete === 0) {
+                        var none = document.createElement('tr');
+                        var cell = make('td', 'Nothing is missing.');
+                        cell.colSpan = 3;
+                        none.appendChild(cell);
+                        rows.appendChild(none);
+                    }
+                }
+
                 function showItemRatings(item) {
                     var detail = el('jsItemDetail');
                     el('jsItemTitle').textContent = itemLabel(item);
@@ -1945,6 +2065,7 @@
                     e.preventDefault();
                     searchItems();
                 });
+                el('jsQualityCheck').addEventListener('click', checkQuality);
                 el('jsClearCache').addEventListener('click', clearProviderCache);
                 el('jsHistoryNewer').addEventListener('click', function () { loadHistory(Math.max(0, historyOffset - historyPageSize)); });
                 el('jsHistoryOlder').addEventListener('click', function () { loadHistory(historyOffset + historyPageSize); });

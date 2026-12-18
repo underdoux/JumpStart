@@ -142,3 +142,22 @@ Cache entries are deleted when a provider is disabled. Size cap (default 200 MB)
 - AniList: [rate limiting](https://docs.anilist.co/guide/rate-limiting)
 - IMDb: [non-commercial datasets](https://developer.imdb.com/non-commercial-datasets), [Help Center: using IMDb data](https://help.imdb.com/article/imdb/general-information/can-i-use-imdb-data-in-my-software/G5JTRESSHJBBHTGX)
 - OMDb: [omdbapi.com](https://www.omdbapi.com/) (license CC BY-NC 4.0 and free-tier limit of 1,000 requests/day, confirmed 2026-12-07)
+
+## 8. Metadata quality score
+
+The quality score (PRD M-13) shows how complete an item's metadata is in Jellyfin, from 0 to 100. It is the share of the weighted checks the item passes, rounded to a whole number; a missing check counts as zero. Seasons are not scored.
+
+| Check | Movie or series | Episode |
+|---|---|---|
+| Title | 10 | 20 |
+| Overview | 15 | 25 |
+| Primary image (poster; an episode's thumbnail) | 15 | 20 |
+| TMDB, IMDb or TheTVDB ID | 15 | 15 |
+| Release or air date (a production year also counts) | 10 | 20 |
+| At least one genre | 10 | — |
+| Backdrop | 10 | — |
+| Community rating | 5 | — |
+| Logo | 5 | — |
+| Age (official) rating | 5 | — |
+
+Missing checks are listed in the order of this table, so the most important comes first. The checks read only what Jellyfin stores on the item itself, so scoring a whole library needs one query; cast and crew are not checked because they would need one more query per item. The score reads Jellyfin's data whatever filled it, Jump Start or another provider.

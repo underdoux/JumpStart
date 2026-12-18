@@ -1,6 +1,6 @@
 # Dashboard plan: plan review, execution approval, operation history and rollback
 
-**Status:** steps 0–4 of §4 are built in `Configuration/configPage.html` (Organize and History tabs), together with the inbox queue on the Organize tab, a Ratings tab and a Maintenance tab. They are checked with a scripted DOM test against a mocked Jellyfin API, not yet in a real browser on a Jellyfin server. Step 5 (accessibility pass) is done in code (§6, Accessibility); the keyboard-only walkthrough and the look in light and dark themes in a real browser are still open. What was built and decided is in §6.
+**Status:** steps 0–4 of §4 are built in `Configuration/configPage.html` (Organize and History tabs), together with the inbox queue on the Organize tab, a Ratings tab (ratings lookup and, since 2026-12-18, the metadata quality check) and a Maintenance tab. They are checked with a scripted DOM test against a mocked Jellyfin API, not yet in a real browser on a Jellyfin server. Step 5 (accessibility pass) is done in code (§6, Accessibility); the keyboard-only walkthrough and the look in light and dark themes in a real browser are still open. What was built and decided is in §6.
 **Requirements:** PRD §6.5 D-1 (Preview, Queue, History), D-3 (confirmation for every significant or destructive action), D-4 (responsive, keyboard accessible, Jellyfin styles).
 
 ## 1. What already exists

@@ -17,6 +17,7 @@ using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Model.Entities;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Xunit;
@@ -34,6 +35,24 @@ public sealed class MetadataControllerTests : IDisposable
     }
 
     public void Dispose() => _host.Dispose();
+
+    private static Movie CompleteMovie(string name) => new()
+    {
+        Id = Guid.NewGuid(),
+        Name = name,
+        Overview = "A story.",
+        PremiereDate = new DateTime(1999, 3, 31, 0, 0, 0, DateTimeKind.Utc),
+        Genres = ["Drama"],
+        CommunityRating = 7.5f,
+        OfficialRating = "R",
+        ProviderIds = new Dictionary<string, string> { ["Tmdb"] = "603" },
+        ImageInfos =
+        [
+            new ItemImageInfo { Type = ImageType.Primary, Path = "/images/poster.jpg" },
+            new ItemImageInfo { Type = ImageType.Backdrop, Path = "/images/backdrop.jpg" },
+            new ItemImageInfo { Type = ImageType.Logo, Path = "/images/logo.png" },
+        ],
+    };
 
     private MetadataController WithLibrary(List<InternalItemsQuery> queries, IReadOnlyList<BaseItem> items)
     {
@@ -92,6 +111,100 @@ public sealed class MetadataControllerTests : IDisposable
                 Assert.Equal("Episode", second.Kind);
                 Assert.Equal("Some Show", second.SeriesName);
             });
+    }
+
+    [Fact]
+    public void MetadataQuality_ScoresTheLibrary_AndListsTheLeastCompleteFirst()
+    {
+        var queries = new List<InternalItemsQuery>();
+        var complete = CompleteMovie("Alien");
+        var noOverview = CompleteMovie("Brazil");
+        noOverview.Overview = null;
+        var bare = new Movie { Id = Guid.NewGuid(), Name = "Cube" };
+        var episode = new Episode
+        {
+            Id = Guid.NewGuid(),
+            Name = "Pilot",
+            SeriesName = "Some Show",
+            ParentIndexNumber = 1,
+            IndexNumber = 1,
+            Overview = "It begins.",
+            PremiereDate = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+            ProviderIds = new Dictionary<string, string> { ["Tvdb"] = "349232" },
+        };
+        var season = new Season { Id = Guid.NewGuid(), Name = "Season 1" };
+        var controller = WithLibrary(queries, [complete, noOverview, bare, episode, season]);
+
+        var report = controller.GetMetadataQuality(null, null).Value!;
+
+        var query = Assert.Single(queries);
+        Assert.Equal([BaseItemKind.Movie, BaseItemKind.Series, BaseItemKind.Episode], query.IncludeItemTypes);
+        Assert.Equal(false, query.IsVirtualItem);
+        Assert.Equal(4, report.Total);
+        Assert.Equal(1, report.Complete);
+        Assert.Equal(3, report.Incomplete);
+        Assert.Equal(68.8, report.Average);
+        Assert.Collection(
+            report.Items,
+            first =>
+            {
+                Assert.Equal(bare.Id, first.Id);
+                Assert.Equal(10, first.Score);
+                Assert.Equal(QualityCheck.Overview, first.Missing[0]);
+                Assert.DoesNotContain(QualityCheck.Title, first.Missing);
+            },
+            second =>
+            {
+                Assert.Equal("Episode", second.Kind);
+                Assert.Equal(80, second.Score);
+                Assert.Equal([QualityCheck.PrimaryImage], second.Missing);
+                Assert.Equal("Some Show", second.SeriesName);
+                Assert.Equal(1, second.SeasonNumber);
+                Assert.Equal(1, second.EpisodeNumber);
+            },
+            third =>
+            {
+                Assert.Equal(noOverview.Id, third.Id);
+                Assert.Equal(85, third.Score);
+                Assert.Equal([QualityCheck.Overview], third.Missing);
+                Assert.Null(third.SeasonNumber);
+            });
+    }
+
+    [Fact]
+    public void MetadataQuality_FiltersByKind_AndHonoursTheLimit()
+    {
+        var queries = new List<InternalItemsQuery>();
+        var controller = WithLibrary(queries, [new Movie { Id = Guid.NewGuid(), Name = "A" }, new Movie { Id = Guid.NewGuid(), Name = "B" }]);
+
+        var report = controller.GetMetadataQuality(" series ", 1).Value!;
+
+        Assert.Equal([BaseItemKind.Series], Assert.Single(queries).IncludeItemTypes);
+        Assert.Equal(2, report.Total);
+        Assert.Single(report.Items);
+    }
+
+    [Theory]
+    [InlineData("Season")]
+    [InlineData("Music")]
+    [InlineData("2")]
+    public void MetadataQuality_UnknownKind_IsBadRequest_AndAsksTheLibraryNothing(string kind)
+    {
+        var queries = new List<InternalItemsQuery>();
+        var controller = WithLibrary(queries, []);
+
+        Assert.IsType<BadRequestObjectResult>(controller.GetMetadataQuality(kind, null).Result);
+        Assert.Empty(queries);
+    }
+
+    [Fact]
+    public void MetadataQuality_EmptyLibrary_HasNoAverage()
+    {
+        var report = WithLibrary([], []).GetMetadataQuality(null, 0).Value!;
+
+        Assert.Equal(0, report.Total);
+        Assert.Null(report.Average);
+        Assert.Empty(report.Items);
     }
 
     [Fact]
