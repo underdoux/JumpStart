@@ -41,7 +41,7 @@
 | Admin-only API: Health, Secrets | `Api/JumpStartController.cs` | ✅ controller tests + live 401/403/200 checks (S2) |
 | Core: `ConfidenceScore`, `ConfidenceLevel`, `SecretKind`, `CrossVolumeSourcePolicy`, `ISecretStore` | `Core/` | ✅ |
 | Architecture tests (Core isolation, file-mutation confinement, no overwrite, version/GUID/ABI sync) | `tests/.../Architecture` | ✅ and verified to fail on injected violations |
-| CI workflow, Dependabot | `.github/` | ✅ CI green on GitHub (Linux, Windows, latest-Jellyfin job) |
+| CI workflow, Dependabot | `.github/` | ✅ CI green on GitHub (Linux, Windows, latest-Jellyfin job). Since 2026-12-18 every pull request runs CI, so `main`'s required checks report; one that changes only Markdown, `docs/` or `branding/` skips build and test (before, such a PR could not be merged without an admin bypass) |
 | Local Jellyfin 12.4 test server | `scripts/dev-server.sh` | ✅ setup/install verified |
 | `scripts/check-versions.sh` | `scripts/` | ✅ positive and negative case |
 | `docs/DEVELOPMENT.md`, `CHANGELOG.md` | | |

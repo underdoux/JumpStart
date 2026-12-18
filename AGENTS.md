@@ -53,7 +53,7 @@ scripts/check-versions.sh
 
 Report only results you saw. If a test fails once and then passes, record it under **Known issues** instead of ignoring it.
 
-CI skips changes that touch only Markdown, `docs/` or `branding/`, so a documentation-only PR shows no CI run.
+A pull request that changes only Markdown, `docs/` or `branding/` still runs CI, so `main`'s required checks report, but the build and test steps are skipped. A push to `main` with only such changes runs no CI.
 
 ## Code conventions
 
