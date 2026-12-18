@@ -115,6 +115,8 @@ Trigger: push of a tag matching `v[0-9]+.[0-9]+.[0-9]+`.
 12. update manifest.json (prepend version entry) and publish via pages workflow
 ```
 
+**Implemented (2026-12-18):** `.github/workflows/release.yml` with `scripts/release_tools.py`. Two changes from the outline: the manifest is kept on the `gh-pages` branch (GitHub Pages publishes that branch), so each release adds to the file that is already there and no Pages actions are needed; and `jprm` is not used, because the standard-library script is short and its output was checked by installing it on Jellyfin 12.4. Started by hand, the workflow is a dry run that publishes nothing.
+
 Permissions: `contents: write` for the release job only, `pages: write` + `id-token: write` for the pages job only. No other secrets are required.
 
 Packaging tool: Jellyfin's `jprm` (plugin repository manager) is evaluated in Phase 11. If it handles net10.0/targetAbi 12 correctly it is used; otherwise the small packaging script above is used. Either way the output is validated against the official package layout recorded in [JELLYFIN_INTEGRATION.md §8](JELLYFIN_INTEGRATION.md#8-distribution).
@@ -137,7 +139,7 @@ Publishing a public release always requires the owner's explicit go-ahead.
 | **8. Automatic processing** ✅ (inbox watcher, stability monitor, queue, approval gate, `ItemAdded` and the "Plan the inbox" task; everything only plans) | Inbox watcher, stability monitor, `ItemAdded`, queues, scheduled tasks | Soak test with simulated slow downloads |
 | **9. Dashboard** 🟡 (every D-1 section built: Settings, Organize with the inbox queue, History, Ratings, Maintenance; accessibility pass done in code; live and keyboard-only walkthrough open) | All sections from the brief, admin API, confirmation flows, accessibility pass | Manual walkthrough + keyboard-only check |
 | **10. Advanced** ✅ | TVDB, Trakt, AniList, Fanart.tv, quality score, duplicates, artwork management (the Unified Score calculator was built early, in Phase 4; the IMDb dataset import was built on 2026-12-18 at the owner's request). Built 2026-12-18: Trakt ratings, AniList scores, Fanart.tv images, TheTVDB, the metadata quality score, duplicate candidates and artwork management (fetch missing images). Absolute-number anime ordering waits for an authorized provider | Per-feature tests |
-| **11. GitHub automation** | Remaining workflows, Dependabot, templates, community docs, Pages manifest | Workflows validated by `actionlint` and a dry-run tag on a fork or test tag |
+| **11. GitHub automation** 🟡 | Remaining workflows, Dependabot, templates, community docs, Pages manifest | Workflows validated by `actionlint` and a dry-run tag on a fork or test tag. Started 2026-12-18: release workflow, package and manifest built |
 | **12. QA & release** | Integration tests on Jellyfin 12 (sync, duplicates, watched state), security and performance review, docs review | All §48 acceptance criteria evaluated; owner approves `v1.0.0` |
 
 Releases `v0.x` (pre-release) follow phases 4, 6, 8 and 9 so the plugin can be tried early in dry-run mode.

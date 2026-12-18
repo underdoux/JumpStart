@@ -200,6 +200,8 @@ A plugin repository is a JSON array of plugin entries. Each entry has `guid`, `n
 
 A GitHub Release alone does **not** make a plugin discoverable in Jellyfin; the manifest is required.
 
+**Checked on Jellyfin 12.4 (2026-12-18):** a package and manifest written by `scripts/release_tools.py` were served from a local address and added under Repositories. The catalog listed Jump Start, the install accepted the MD5, Jellyfin saved the plugin as `plugins/Jump Start_0.1.0.0/` with `JumpStart.dll`, `meta.json` and the icon from `imageUrl`, and after a restart the plugin was Active.
+
 ### Versioning
 
 Git tags use SemVer `vMAJOR.MINOR.PATCH`. Jellyfin uses four-part versions, so `v0.1.0` becomes plugin version `0.1.0.0`. The same value is written to `Directory.Build.props`, `build.yaml`, `meta.json`, the manifest and `CHANGELOG.md`; the release workflow fails if they differ.
