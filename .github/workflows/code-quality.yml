@@ -1,0 +1,69 @@
+name: Code quality
+
+# Checks that CI's build and test jobs do not cover: workflow files (actionlint, with shellcheck on
+# their scripts) and known vulnerabilities in NuGet packages, direct and transitive. Formatting and the
+# analyzer build run in ci.yml. The weekly run catches advisories published after a merge.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: code-quality-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  ACTIONLINT_VERSION: v1.7.12
+
+jobs:
+  workflows:
+    name: Workflow files (actionlint)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install actionlint
+        # The Go module proxy and checksum database verify the download. Go and shellcheck come with the runner.
+        run: |
+          go version
+          shellcheck --version | head -n 2
+          GOFLAGS=-mod=mod go install "github.com/rhysd/actionlint/cmd/actionlint@${ACTIONLINT_VERSION}"
+
+      - name: Lint workflows
+        run: '"$(go env GOPATH)/bin/actionlint" -color'
+
+  vulnerable-packages:
+    name: Vulnerable NuGet packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Restore (locked)
+        run: dotnet restore JumpStart.slnx --locked-mode
+
+      - name: List vulnerable packages
+        run: |
+          dotnet list JumpStart.slnx package --vulnerable --include-transitive --format json > vulnerable.json
+          python3 -B scripts/check_vulnerable_packages.py vulnerable.json

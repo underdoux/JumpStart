@@ -86,9 +86,13 @@ Implemented in [`.github/dependabot.yml`](../.github/dependabot.yml).
 
 `dotnet format --verify-no-changes`, Release build with `AnalysisMode=AllEnabledByDefault` + StyleCop, `dotnet list package --vulnerable --include-transitive` (fails on High/Critical), and `actionlint` on workflow files.
 
+**Implemented (2026-12-18):** formatting and the analyzer build already run in `ci.yml`, so `code-quality.yml` holds the other two: `actionlint` (pinned version, installed through the Go module proxy, with the runner's `shellcheck`) and the vulnerable-package listing, read by `scripts/check_vulnerable_packages.py`, which also fails when the listing reports a problem. It runs on pull requests, on `main` and weekly.
+
 ### `dependency-review.yml`
 
 `actions/dependency-review-action` on pull requests; fails on High severity; license deny list for licenses incompatible with GPL-3.0. Passing this check is reported as "no known issues found", never as "secure".
+
+**Not built (decided 2026-12-18):** the dependency-graph comparison this action relies on could not be confirmed for this repository (the API answered 403 to the agent's token, and no SBOM is published), and a check that cannot run would either fail every pull request or pass without looking. Every new dependency already needs the owner's approval (AGENTS.md), which is where its license is reviewed, and known vulnerabilities are caught by the vulnerable-package check above and Dependabot. Revisit if the repository's dependency graph is confirmed on.
 
 ### Supply-chain hygiene
 
@@ -139,7 +143,7 @@ Publishing a public release always requires the owner's explicit go-ahead.
 | **8. Automatic processing** ✅ (inbox watcher, stability monitor, queue, approval gate, `ItemAdded` and the "Plan the inbox" task; everything only plans) | Inbox watcher, stability monitor, `ItemAdded`, queues, scheduled tasks | Soak test with simulated slow downloads |
 | **9. Dashboard** 🟡 (every D-1 section built: Settings, Organize with the inbox queue, History, Ratings, Maintenance; accessibility pass done in code; live and keyboard-only walkthrough open) | All sections from the brief, admin API, confirmation flows, accessibility pass | Manual walkthrough + keyboard-only check |
 | **10. Advanced** ✅ | TVDB, Trakt, AniList, Fanart.tv, quality score, duplicates, artwork management (the Unified Score calculator was built early, in Phase 4; the IMDb dataset import was built on 2026-12-18 at the owner's request). Built 2026-12-18: Trakt ratings, AniList scores, Fanart.tv images, TheTVDB, the metadata quality score, duplicate candidates and artwork management (fetch missing images). Absolute-number anime ordering waits for an authorized provider | Per-feature tests |
-| **11. GitHub automation** 🟡 | Remaining workflows, Dependabot, templates, community docs, Pages manifest | Workflows validated by `actionlint` and a dry-run tag on a fork or test tag. Started 2026-12-18: release workflow, package and manifest built |
+| **11. GitHub automation** 🟡 | Remaining workflows, Dependabot, templates, community docs, Pages manifest | Workflows validated by `actionlint` and a dry-run tag on a fork or test tag. Started 2026-12-18: release workflow, package and manifest built (dry run passed on GitHub); code-quality workflow built; dependency review decided against (§4) |
 | **12. QA & release** | Integration tests on Jellyfin 12 (sync, duplicates, watched state), security and performance review, docs review | All §48 acceptance criteria evaluated; owner approves `v1.0.0` |
 
 Releases `v0.x` (pre-release) follow phases 4, 6, 8 and 9 so the plugin can be tried early in dry-run mode.

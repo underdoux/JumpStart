@@ -54,7 +54,7 @@ jobs:
           fi
           changed=$(git diff --name-only "$BASE_SHA...$HEAD_SHA")
           echo "$changed"
-          if echo "$changed" | grep -qvE '(\.md$|^docs/|^branding/)'; then
+          if grep -qvE '(\.md$|^docs/|^branding/)' <<< "$changed"; then
             echo "code=true" >> "$GITHUB_OUTPUT"
           else
             echo "Only documentation changed; build and test are skipped."
@@ -92,10 +92,10 @@ jobs:
           --results-directory TestResults
           --collect "XPlat Code Coverage"
 
-      - name: Test the release packaging tools
+      - name: Test the release and check scripts
         if: matrix.os == 'ubuntu-latest' && steps.changes.outputs.code == 'true'
         working-directory: scripts
-        run: python3 -B -m unittest test_release_tools
+        run: python3 -B -m unittest discover -p 'test_*.py'
 
       - name: Upload test results
         if: always() && steps.changes.outputs.code == 'true'
@@ -143,7 +143,7 @@ jobs:
           fi
           changed=$(git diff --name-only "$BASE_SHA...$HEAD_SHA")
           echo "$changed"
-          if echo "$changed" | grep -qvE '(\.md$|^docs/|^branding/)'; then
+          if grep -qvE '(\.md$|^docs/|^branding/)' <<< "$changed"; then
             echo "code=true" >> "$GITHUB_OUTPUT"
           else
             echo "Only documentation changed; build and test are skipped."
