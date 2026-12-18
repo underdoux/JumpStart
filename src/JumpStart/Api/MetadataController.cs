@@ -34,6 +34,12 @@ public class MetadataController : ControllerBase
     /// <summary>The most items <see cref="SearchItems"/> returns.</summary>
     public const int MaxSearchResults = 20;
 
+    /// <summary>The most incomplete items <see cref="GetMetadataQuality"/> lists.</summary>
+    public const int MaxQualityItems = 200;
+
+    /// <summary>How many incomplete items <see cref="GetMetadataQuality"/> lists when no limit is given.</summary>
+    public const int DefaultQualityItems = 50;
+
     private readonly IReadOnlyList<IMetadataSourceAdapter> _adapters;
     private readonly ProviderHealthMonitor _health;
     private readonly IEnrichmentStore _store;
@@ -147,6 +153,83 @@ public class MetadataController : ControllerBase
                 SeriesName = (item as IHasSeries)?.SeriesName,
             })
             .ToArray();
+    }
+
+    /// <summary>
+    /// Scores how complete the metadata of the library's movies, series and episodes is, and lists the least complete items.
+    /// </summary>
+    /// <param name="kind">Only score this kind: <c>Movie</c>, <c>Series</c> or <c>Episode</c>. All three when empty.</param>
+    /// <param name="limit">How many incomplete items to list, 1 to <see cref="MaxQualityItems"/>; <see cref="DefaultQualityItems"/> when empty.</param>
+    /// <returns>The totals and the incomplete items with the lowest scores first; 400 for an unknown kind.</returns>
+    [HttpGet("Metadata/Quality")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public ActionResult<MetadataQualityResponse> GetMetadataQuality([FromQuery] string? kind, [FromQuery] int? limit)
+    {
+        BaseItemKind[] kinds;
+        if (string.IsNullOrWhiteSpace(kind))
+        {
+            kinds = [BaseItemKind.Movie, BaseItemKind.Series, BaseItemKind.Episode];
+        }
+        else if (Enum.TryParse<MediaKind>(kind.Trim(), ignoreCase: true, out var parsed) && !int.TryParse(kind, out _) && parsed != MediaKind.Season)
+        {
+            kinds = [parsed switch
+            {
+                MediaKind.Movie => BaseItemKind.Movie,
+                MediaKind.Series => BaseItemKind.Series,
+                _ => BaseItemKind.Episode,
+            }];
+        }
+        else
+        {
+            return BadRequest(new ProblemDetails { Title = "Unknown item kind.", Detail = "Use Movie, Series or Episode." });
+        }
+
+        var take = Math.Clamp(limit ?? DefaultQualityItems, 1, MaxQualityItems);
+        var items = _libraryManager.GetItemList(new InternalItemsQuery
+        {
+            IncludeItemTypes = kinds,
+            IsVirtualItem = false,
+            Recursive = true,
+        });
+
+        var scored = new List<(BaseItem Item, MediaKind Kind, MetadataQualityResult Result)>();
+        foreach (var item in items)
+        {
+            if (MetadataQualityReader.KindOf(item) is MediaKind itemKind
+                && MetadataQualityCalculator.Calculate(itemKind, MetadataQualityReader.Read(item)) is { } result)
+            {
+                scored.Add((item, itemKind, result));
+            }
+        }
+
+        var incomplete = scored.Where(s => s.Result.Score < 100).ToList();
+        return new MetadataQualityResponse
+        {
+            Total = scored.Count,
+            Complete = scored.Count - incomplete.Count,
+            Incomplete = incomplete.Count,
+            Average = scored.Count == 0 ? null : Math.Round(scored.Average(s => s.Result.Score), 1, MidpointRounding.AwayFromZero),
+            Items = incomplete
+                .OrderBy(s => s.Result.Score)
+                .ThenBy(s => (s.Item as IHasSeries)?.SeriesName ?? s.Item.Name, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(s => s.Item.ParentIndexNumber)
+                .ThenBy(s => s.Item.IndexNumber)
+                .Take(take)
+                .Select(s => new MetadataQualityItem
+                {
+                    Id = s.Item.Id,
+                    Name = s.Item.Name ?? string.Empty,
+                    Kind = s.Kind.ToString(),
+                    Year = s.Item.ProductionYear,
+                    SeriesName = (s.Item as IHasSeries)?.SeriesName,
+                    SeasonNumber = s.Kind == MediaKind.Episode ? s.Item.ParentIndexNumber : null,
+                    EpisodeNumber = s.Kind == MediaKind.Episode ? s.Item.IndexNumber : null,
+                    Score = s.Result.Score,
+                    Missing = s.Result.Missing,
+                })
+                .ToArray(),
+        };
     }
 
     /// <summary>
