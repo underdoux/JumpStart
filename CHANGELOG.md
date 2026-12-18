@@ -4,6 +4,10 @@ All notable changes to Jump Start are documented here. The format follows [Keep 
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-18
+
+Second pre-release. It adds the providers' logos to the credits; nothing else changes.
+
 ### Added
 
 - TMDB's logo next to its notice under Data sources and credits on the Settings tab, as TMDB's terms ask.
