@@ -5,15 +5,15 @@
 
 ## 1. What already exists
 
-| API (administrator-only) | Purpose |
-|---|---|
-| `POST /JumpStart/Organization/{rootKind}/Plan` | Read-only plan for `Movies`, `Tv`, `Anime` or `Inbox`. Each item carries `destinationRootKind`; for an inbox item that is the library root it moves into. Plans live in memory (max 16) and expire on restart. |
-| `GET /JumpStart/Organization/Plans/{planId}/Candidates?sourcePath=&query=&year=` | TMDB matches for one movie or episode of a plan (series for an episode), best first, at most 10. Reads only. |
-| `POST /JumpStart/Organization/Plans/{planId}/Match?sourcePath=&tmdbId=` | Plans that one item again with the chosen TMDB ID and keeps the plan under the same ID. Never touches files. |
-| `POST /JumpStart/Organization/Execute?planId=&sourcePath=&approved=true` | Executes one plan item after the full safety re-check. |
-| `GET /JumpStart/Operations?limit=&offset=` | Operation history, newest first. Each entry has `PrimaryDestinationPath`, the first file move's destination. |
-| `GET /JumpStart/Operations/{id}` | One operation with its ordered steps and states. `destinationRootPath` is set when the files changed root. |
-| `POST /JumpStart/Operations/{id}/Rollback?approved=true` | Restores a `Completed`, `SyncPending` or `RollingBack` operation. |
+| API (administrator-only)                                                         | Purpose                                                                                                                                                                                                        |
+| -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /JumpStart/Organization/{rootKind}/Plan`                                   | Read-only plan for `Movies`, `Tv`, `Anime` or `Inbox`. Each item carries `destinationRootKind`; for an inbox item that is the library root it moves into. Plans live in memory (max 16) and expire on restart. |
+| `GET /JumpStart/Organization/Plans/{planId}/Candidates?sourcePath=&query=&year=` | TMDB matches for one movie or episode of a plan (series for an episode), best first, at most 10. Reads only.                                                                                                   |
+| `POST /JumpStart/Organization/Plans/{planId}/Match?sourcePath=&tmdbId=`          | Plans that one item again with the chosen TMDB ID and keeps the plan under the same ID. Never touches files.                                                                                                   |
+| `POST /JumpStart/Organization/Execute?planId=&sourcePath=&approved=true`         | Executes one plan item after the full safety re-check.                                                                                                                                                         |
+| `GET /JumpStart/Operations?limit=&offset=`                                       | Operation history, newest first. Each entry has `PrimaryDestinationPath`, the first file move's destination.                                                                                                   |
+| `GET /JumpStart/Operations/{id}`                                                 | One operation with its ordered steps and states. `destinationRootPath` is set when the files changed root.                                                                                                     |
+| `POST /JumpStart/Operations/{id}/Rollback?approved=true`                         | Restores a `Completed`, `SyncPending` or `RollingBack` operation.                                                                                                                                              |
 
 The current page (`Configuration/configPage.html`) has Status, Organizer safety, roots and naming, Metadata, New file detection, Providers and Provider credentials sections. The page's JavaScript has not yet been exercised in a browser; that check comes first (step 0 below).
 
