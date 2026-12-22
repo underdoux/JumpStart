@@ -152,7 +152,14 @@ public sealed class SafeFileOperationService : IDisposable
         var plan = await _planRegistry.GetAsync(planId, cancellationToken).ConfigureAwait(false) ?? throw new KeyNotFoundException("The plan has expired; generate a new plan.");
         var item = plan.Items.FirstOrDefault(candidate => string.Equals(candidate.SourcePath, sourcePath, StringComparison.Ordinal))
             ?? throw new KeyNotFoundException("The item is not part of the stored plan.");
-        return await ExecuteAsync(plan, item, approved: true, cancellationToken).ConfigureAwait(false);
+        var result = await ExecuteAsync(plan, item, approved: true, cancellationToken).ConfigureAwait(false);
+        if (result.State is OperationState.Completed or OperationState.SyncPending)
+        {
+            // The files are moved and verified: opening the plan again shows only what is still to do.
+            await _planRegistry.RemoveItemAsync(planId, sourcePath, CancellationToken.None).ConfigureAwait(false);
+        }
+
+        return result;
     }
 
     /// <summary>
