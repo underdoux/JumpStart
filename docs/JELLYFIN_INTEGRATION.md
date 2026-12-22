@@ -130,6 +130,7 @@ Jellyfin has **no supported API to change an item's path**. Updating `BaseItem.P
 4. Poll `ILibraryManager.FindByPath(newPath)` every 500 ms for up to 120 seconds, allowing Jellyfin's watcher delay and the targeted scan to finish. When `newPath` is in no Jellyfin library folder (for example an undo that returns a file to the inbox) and there is no watch data to carry, Jump Start does not poll, because Jellyfin will never index that file. Jellyfin still refreshes the old path by itself and removes the item there (seen live after about 110 seconds).
 5. Found      → call `ILibraryManager.ReattachUserDataAsync(item)` and mark the operation `Completed`.
    Not found  → mark the operation `SyncPending`; try again on the next server start.
+   The move request does not wait for steps 4–5: after 3 seconds it answers `SyncPending`, and these steps finish in the background.
 ```
 
 A Jellyfin refresh failure **never** reverses a successful, verified move. The filesystem state and the Jellyfin state are recovered independently.
