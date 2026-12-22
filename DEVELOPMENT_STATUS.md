@@ -217,7 +217,7 @@ Phase 2 correction: Dependabot ignores `Jellyfin.*` and `Microsoft.Data.Sqlite` 
 ## Known issues / open verifications
 
 - Dashboard JavaScript has been checked only in jsdom against a mocked `ApiClient` (2026-12-18). It has not run in a real browser on a Jellyfin server, so Jellyfin's own `ApiClient`, styles and dialogs are unverified.
-- **Inbox on another volume.** With the default `KeepSource`, the verified copy leaves the original in the inbox, so the next plan lists it again as a collision. `RemoveSourceAfterVerification` avoids this. Harmless for manual use; automatic mode must handle it (see Next actions).
+- **Inbox on another volume.** With the default `KeepSource`, the verified copy leaves the original in the inbox. Automatic mode does not plan it again while it is unchanged, also after a restart (since 2026-12-22, PR #59). A plan made by hand lists it as an identical copy that is already organized, and nothing moves. `RemoveSourceAfterVerification` removes the original instead.
 - **A new library's first scan adds every film.** With "Plan new library items" on, adding a whole library to Jellyfin makes one large plan for it (at most 10,000 waiting items are kept). Nothing moves without approval.
 - **A download that pauses with no sign of activity can look finished.** If a download client keeps no partial-download marker (`.part` and similar) and does not hold the file open, a pause longer than the stability checks plus the settle delay (about a minute with the default settings) makes the file look finished. Automatic mode then only plans it; nothing moves without approval, and the executor checks the file's fingerprint before a move. The soak test shows this case.
 - **Test failures from clearing every SQLite pool (fixed, watch for a repeat).** `RecoveryService_CrashAfterRollbackStepJournalCommitFinishesTheProvenRestore` failed once on 2026-12-18 with no captured message, and another full run that day had one uncaptured failure. On 2026-12-18 CI on Windows (PR #50) caught the cause: `InboxStepThatWritesBackIntoTheInboxIsRefused` failed with `ObjectDisposedException` on `SQLitePCL.sqlite3` while another test's `TempDirectory.Dispose` called `SqliteConnection.ClearAllPools()`. `TempDirectory` now clears only the pools of its own database files (`JumpStartDatabase.ClearPool`), and the plugin no longer calls `ClearAllPools` either: before, moving a corrupt database aside cleared every SQLite pool in Jellyfin's process. If a test fails this way again, save the whole output.
@@ -275,7 +275,7 @@ Goal: a finished download in the inbox is planned and moved without a person, bu
 
 8. ~~**`ItemAdded`.**~~ Done: `LibraryReviewService` plans films and episodes Jellyfin adds to a library root, off by default. It only plans.
 
-A retained source (inbox on another volume) stays in the inbox and is planned again after a change or a restart. `InboxReviewService` skips a file that is unchanged since its last plan, which covers the scan every 10 minutes.
+A retained source (inbox on another volume) stays in the inbox and is planned again only after it changes. `InboxReviewService` skips a file that is unchanged since its last plan, which covers the scan every 10 minutes and, since migration 7, a restart.
 
 ### 2. Live checks on the dev server
 
