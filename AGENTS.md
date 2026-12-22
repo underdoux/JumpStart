@@ -77,7 +77,7 @@ A pull request that changes only Markdown, `docs/` or `branding/` still runs CI,
 
 - **Emby.Naming 12.0:** `EpisodeResolver` must be called with `supportsAbsoluteNumbers: true`. With `false` it fails on `S01E02` and reads `The.Matrix.1999` as S19E99. `MediaNameParser` filters false episodes in the inbox instead.
 - **Plan status:** the executor accepts both `Ready` and `RequiresReview` items, because a person approved them. Automatic code must accept only `Ready`.
-- **Settings without effect:** some settings exist on the dashboard before the feature does. The list is in DEVELOPMENT_STATUS under Known issues.
+- **Settings without effect:** a setting may exist on the dashboard before its feature does. Any such setting is listed in DEVELOPMENT_STATUS under Known issues; there is none now.
 - **Dev server:** `pgrep -f jellyfin` matches its own shell; check port 18096 instead. Restart the server after `scripts/dev-server.sh install`.
 - **Merging with `gh pr merge --match-head-commit`** needs the full commit SHA.
 

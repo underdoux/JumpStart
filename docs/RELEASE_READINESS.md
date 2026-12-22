@@ -77,9 +77,9 @@
 
 ## Safe defaults (PRD §7)
 
-All hold in `PluginConfiguration` and are asserted by `PluginConfigurationTests`: automatic organization off, automatic rename and move off, dry run on, approval on, minimum confidence 95, preserve existing metadata on, collision protection always on, cross-volume sources kept. Removing originals after a verified copy exists only as an opt-in setting.
+All hold in `PluginConfiguration` and are asserted by `PluginConfigurationTests`: automatic organization off, dry run on, minimum confidence 95, preserve existing metadata on, collision protection always on, cross-volume sources kept. Removing originals after a verified copy exists only as an opt-in setting.
 
-Two of these settings have no effect, because automatic mode never moves a file (ADR-015): `EnableAutomaticRenameMove` and `RequireApproval`.
+Automatic rename and move stays off and approval stays required without a setting: automatic mode never moves a file, and the executor moves only an item a person approved (ADR-015). The two settings that said so but had no effect (`EnableAutomaticRenameMove`, `RequireApproval`) were removed on 2026-12-22; a settings file that still holds them loads as before.
 
 ## Non-functional requirements (PRD §8)
 

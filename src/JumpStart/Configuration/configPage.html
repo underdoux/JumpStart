@@ -75,16 +75,10 @@
                         </div>
                         <div class="checkboxContainer checkboxContainer-withDescription">
                             <label class="emby-checkbox-label">
-                                <input id="RequireApproval" type="checkbox" is="emby-checkbox" />
-                                <span>Require approval</span>
-                            </label>
-                            <div class="fieldDescription checkboxFieldDescription">Every planned change waits for your approval.</div>
-                        </div>
-                        <div class="checkboxContainer checkboxContainer-withDescription">
-                            <label class="emby-checkbox-label">
                                 <input id="EnableManualOrganization" type="checkbox" is="emby-checkbox" />
                                 <span>Manual organization</span>
                             </label>
+                            <div class="fieldDescription checkboxFieldDescription">Move files from a plan on the Organize tab. Every move waits for your approval there.</div>
                         </div>
                         <div class="checkboxContainer checkboxContainer-withDescription">
                             <label class="emby-checkbox-label">
@@ -99,13 +93,6 @@
                                 <span>Plan new library items</span>
                             </label>
                             <div class="fieldDescription checkboxFieldDescription">When Jellyfin adds a film or episode to the Movies, TV or Anime folder, prepare a plan for it on the Organize tab. Nothing moves until you approve it there.</div>
-                        </div>
-                        <div class="checkboxContainer checkboxContainer-withDescription">
-                            <label class="emby-checkbox-label">
-                                <input id="EnableAutomaticRenameMove" type="checkbox" is="emby-checkbox" />
-                                <span>Automatic rename + move</span>
-                            </label>
-                            <div class="fieldDescription checkboxFieldDescription">Not used. Jump Start moves a file only after you approve it on the Organize tab, even with this on.</div>
                         </div>
                         <div class="checkboxContainer checkboxContainer-withDescription">
                             <label class="emby-checkbox-label">
@@ -577,7 +564,7 @@
 
                 var pluginId = '869d2f4b-0e87-4de9-b59b-4c4c1fa12ca2';
                 var page = document.querySelector('#JumpStartConfigPage');
-                var booleanFields = ['DryRun', 'RequireApproval', 'EnableManualOrganization', 'EnableAutomaticOrganization', 'EnableLibraryItemPlanning', 'EnableAutomaticRenameMove', 'PreserveExistingMetadata', 'EnableTmdb', 'EnableOmdb', 'EnableTrakt', 'EnableTvdb', 'EnableFanartTv', 'EnableAniList', 'EnableImdbDataset'];
+                var booleanFields = ['DryRun', 'EnableManualOrganization', 'EnableAutomaticOrganization', 'EnableLibraryItemPlanning', 'PreserveExistingMetadata', 'EnableTmdb', 'EnableOmdb', 'EnableTrakt', 'EnableTvdb', 'EnableFanartTv', 'EnableAniList', 'EnableImdbDataset'];
                 var numberFields = ['MinimumConfidence', 'MaxScanFiles', 'MetadataMinimumConfidence', 'FileStabilityChecks', 'FileStabilityIntervalSeconds', 'FileSettleDelaySeconds', 'MinimumVideoSizeMegabytes'];
                 var textFields = ['MoviesRootPath', 'TvRootPath', 'AnimeRootPath', 'InboxRootPath', 'MovieFolderTemplate', 'MovieFileTemplate', 'SeriesFolderTemplate', 'SeasonFolderTemplate', 'EpisodeFileTemplate', 'AnimeAbsoluteEpisodeFileTemplate'];
                 var selectFields = ['CrossVolumeSourcePolicy', 'CommunityRatingSource', 'CommunityRatingFallback', 'CriticRatingSource', 'CriticRatingFallback'];

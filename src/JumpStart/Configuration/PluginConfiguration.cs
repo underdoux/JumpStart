@@ -35,14 +35,8 @@ public class PluginConfiguration : BasePluginConfiguration
     /// </summary>
     public bool EnableLibraryItemPlanning { get; set; }
 
-    /// <summary>Gets or sets a value indicating whether approved automatic plans may rename and move files without a person.</summary>
-    public bool EnableAutomaticRenameMove { get; set; }
-
     /// <summary>Gets or sets a value indicating whether operations are only planned, never executed.</summary>
     public bool DryRun { get; set; } = true;
-
-    /// <summary>Gets or sets a value indicating whether every plan item needs explicit approval.</summary>
-    public bool RequireApproval { get; set; } = true;
 
     /// <summary>Gets or sets the minimum identification confidence (60–100) for automatic execution.</summary>
     public int MinimumConfidence { get; set; } = ConfidenceScore.ExactThreshold;

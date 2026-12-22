@@ -4,6 +4,10 @@ All notable changes to Jump Start are documented here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Removed
+
+- The **Require approval** and **Automatic rename + move** settings. Neither did anything: every move already waits for your approval on the Organize tab, and automatic mode only prepares plans. Saved settings load as before.
+
 ### Fixed
 
 - A film you have moved no longer shows in its plan when you open the plan again; only the items still to do are listed.

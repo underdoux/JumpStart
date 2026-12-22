@@ -18,9 +18,7 @@ public class PluginConfigurationTests
         Assert.True(config.EnableManualOrganization);
         Assert.False(config.EnableAutomaticOrganization);
         Assert.False(config.EnableLibraryItemPlanning);
-        Assert.False(config.EnableAutomaticRenameMove);
         Assert.True(config.DryRun);
-        Assert.True(config.RequireApproval);
         Assert.Equal(95, config.MinimumConfidence);
         Assert.True(config.PreserveExistingMetadata);
         Assert.Equal(CrossVolumeSourcePolicy.KeepSource, config.CrossVolumeSourcePolicy);
@@ -129,14 +127,16 @@ public class PluginConfigurationTests
     }
 
     [Fact]
-    public void Configuration_SavedWithTheRemovedConcurrencySetting_StillLoads()
+    public void Configuration_SavedWithRemovedSettings_StillLoads()
     {
-        // Files saved before the setting was removed still hold it; Jellyfin must load them unchanged otherwise.
+        // Files saved before these settings were removed still hold them; Jellyfin must load them unchanged otherwise.
         const string Saved = """
             <?xml version="1.0" encoding="utf-8"?>
             <PluginConfiguration xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
               <DryRun>false</DryRun>
               <MaxConcurrentFileOperations>4</MaxConcurrentFileOperations>
+              <EnableAutomaticRenameMove>true</EnableAutomaticRenameMove>
+              <RequireApproval>false</RequireApproval>
               <MinimumConfidence>88</MinimumConfidence>
             </PluginConfiguration>
             """;
