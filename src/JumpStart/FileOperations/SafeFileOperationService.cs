@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -20,12 +21,16 @@ public sealed class SafeFileOperationService : IDisposable
 {
     private const int BufferSize = 1024 * 1024;
     private const long MinimumCrossVolumeSpaceMargin = 100L * 1024 * 1024;
+    private const string SyncRetriedMessage = "The filesystem operation is verified, but Jellyfin has not confirmed the destination item. Synchronization will be retried on the next server start.";
+
+    private const string SyncInBackgroundMessage = "Moved and verified. Jellyfin is still finding the file at its new place; its watch data follows by itself, and History shows when it is done.";
     private readonly IOperationJournal _journal;
     private readonly IPluginConfigurationAccessor _configuration;
     private readonly IFileOperationGateway _fileOperations;
     private readonly IFileLibrarySynchronizer _librarySynchronizer;
     private readonly PlanRegistry _planRegistry;
     private readonly SemaphoreSlim _singleWriter = new(1, 1);
+    private readonly ConcurrentDictionary<Guid, BackgroundSync> _backgroundSyncs = new();
 
     /// <summary>Initializes a new instance of the <see cref="SafeFileOperationService"/> class.</summary>
     /// <param name="journal">The durable operation journal.</param>
@@ -61,9 +66,23 @@ public sealed class SafeFileOperationService : IDisposable
         _planRegistry = planRegistry ?? throw new ArgumentNullException(nameof(planRegistry));
     }
 
+    /// <summary>
+    /// Gets or sets how long a move or an undo waits for Jellyfin to find the file before the request returns. Jellyfin
+    /// can take minutes; past this point the watch-data restore goes on in the background and History shows the result.
+    /// </summary>
+    internal TimeSpan LibrarySyncGrace { get; set; } = TimeSpan.FromSeconds(3);
+
+    /// <summary>Gets how many library synchronizations are still running in the background.</summary>
+    internal int BackgroundSyncCount => _backgroundSyncs.Count;
+
     /// <inheritdoc />
     public void Dispose()
     {
+        foreach (var sync in _backgroundSyncs.Values)
+        {
+            sync.Cancel();
+        }
+
         _singleWriter.Dispose();
         GC.SuppressFinalize(this);
     }
@@ -153,6 +172,9 @@ public sealed class SafeFileOperationService : IDisposable
         await _singleWriter.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            // A move whose watch data is still being restored in the background: stop that first. It cannot change
+            // the journal while this lock is held, and the undo carries the journaled watch data back itself.
+            await StopBackgroundSyncAsync(operationId).ConfigureAwait(false);
             var settings = _configuration.Current;
             var operation = await _journal.GetAsync(operationId, cancellationToken).ConfigureAwait(false)
                 ?? throw new KeyNotFoundException("The operation does not exist.");
@@ -231,7 +253,7 @@ public sealed class SafeFileOperationService : IDisposable
                 : "The rollback could not verify or revert every file. Nothing was overwritten; inspect the operation manually.";
             await _journal.UpdateOperationAsync(operationId, finalState, message, cancellationToken).ConfigureAwait(false);
 
-            await ReportRollbackCompleteAsync(operationId, operation, rolledBack, rollbackUserData).ConfigureAwait(false);
+            await ReportRollbackWithinGraceAsync(operationId, operation, rolledBack, rollbackUserData).ConfigureAwait(false);
             return new OperationExecutionResult { OperationId = operationId, State = finalState, ErrorMessage = rolledBack ? null : message };
         }
         finally
@@ -581,7 +603,7 @@ public sealed class SafeFileOperationService : IDisposable
             ? "The interrupted rollback was finished after explicit approval; every file passed its fingerprint verification."
             : "The rollback could not verify or revert every file. Nothing was overwritten; inspect the operation manually.";
         await _journal.UpdateOperationAsync(operationId, finalState, message, cancellationToken).ConfigureAwait(false);
-        await ReportRollbackCompleteAsync(operationId, operation, rolledBack, rollbackUserData).ConfigureAwait(false);
+        await ReportRollbackWithinGraceAsync(operationId, operation, rolledBack, rollbackUserData).ConfigureAwait(false);
         return new OperationExecutionResult { OperationId = operationId, State = finalState, ErrorMessage = rolledBack ? null : message };
     }
 
@@ -589,7 +611,7 @@ public sealed class SafeFileOperationService : IDisposable
     /// Tells Jellyfin about a finished rollback and carries the watch data back to the original path. When Jellyfin
     /// does not find the restored file in time, the restore is journaled as owed and the background retry finishes it.
     /// </summary>
-    private async Task ReportRollbackCompleteAsync(Guid operationId, JournaledOperation operation, bool rolledBack, IReadOnlyList<UserDataSnapshot> userData)
+    private async Task ReportRollbackCompleteAsync(Guid operationId, JournaledOperation operation, bool rolledBack, IReadOnlyList<UserDataSnapshot> userData, CancellationToken cancellationToken)
     {
         var primaryMove = operation.Steps.FirstOrDefault(step => step.Kind == PlanStepKind.MoveFile);
         var restored = false;
@@ -599,7 +621,7 @@ public sealed class SafeFileOperationService : IDisposable
                 operation.Steps.Select(ToPlanStep).ToArray(),
                 rolledBack ? primaryMove?.SourcePath : null,
                 rolledBack ? userData : [],
-                CancellationToken.None).ConfigureAwait(false);
+                cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or OperationCanceledException)
         {
@@ -820,6 +842,8 @@ public sealed class SafeFileOperationService : IDisposable
 
         // Read every user's watch data before anything is journaled or moved, so it can be restored even when
         // Jellyfin has no shared provider ID to reattach it by. A failed read stops the move here.
+        // Watch data still on its way to this file (a move or an undo moments ago) has to arrive before it is read.
+        await AwaitBackgroundSyncsForAsync(videoStep.SourcePath!).ConfigureAwait(false);
         var userData = _librarySynchronizer.CaptureUserData(videoStep.SourcePath!);
         var operationId = Guid.NewGuid();
         await _journal.BeginAsync(operationId, roots, item.Steps, cancellationToken).ConfigureAwait(false);
@@ -997,35 +1021,184 @@ public sealed class SafeFileOperationService : IDisposable
             await _journal.UpdateOperationAsync(operationId, finalState, finalMessage, CancellationToken.None).ConfigureAwait(false);
         }
 
-        var synchronized = false;
-        try
+        var moved = finalState == OperationState.Completed;
+        var steps = item.Steps;
+        var destination = moved ? item.DestinationPath : null;
+        IReadOnlyList<UserDataSnapshot> restoreData = moved ? userData : [];
+        var sync = StartBackgroundSync(
+            operationId,
+            destination,
+            token => _librarySynchronizer.ReportChangeCompleteAsync(steps, destination, restoreData, token));
+        if (await FinishesWithinGraceAsync(sync).ConfigureAwait(false))
         {
-            synchronized = await _librarySynchronizer.ReportChangeCompleteAsync(
-                item.Steps,
-                finalState == OperationState.Completed ? item.DestinationPath : null,
-                finalState == OperationState.Completed ? userData : [],
-                CancellationToken.None).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or OperationCanceledException)
-        {
-            // The filesystem operation is already durable. Leave it pending so a later recovery pass can retry.
-        }
-
-        if (finalState == OperationState.Completed)
-        {
-            if (synchronized && changeBeginningReported)
+            var synchronized = await sync.Task.ConfigureAwait(false);
+            ForgetBackgroundSync(operationId, sync);
+            if (moved)
             {
-                await _journal.UpdateOperationAsync(operationId, OperationState.Completed, finalMessage, CancellationToken.None).ConfigureAwait(false);
+                if (synchronized && changeBeginningReported)
+                {
+                    await _journal.UpdateOperationAsync(operationId, OperationState.Completed, finalMessage, CancellationToken.None).ConfigureAwait(false);
+                }
+                else
+                {
+                    finalState = OperationState.SyncPending;
+                    finalMessage = SyncRetriedMessage + originalsNote;
+                    await _journal.UpdateOperationAsync(operationId, finalState, finalMessage, CancellationToken.None).ConfigureAwait(false);
+                }
             }
-            else
-            {
-                finalState = OperationState.SyncPending;
-                finalMessage = "The filesystem operation is verified, but Jellyfin has not confirmed the destination item. Synchronization will be retried on the next server start." + originalsNote;
-                await _journal.UpdateOperationAsync(operationId, finalState, finalMessage, CancellationToken.None).ConfigureAwait(false);
-            }
+        }
+        else if (moved)
+        {
+            // Jellyfin is slow to find the file (often a minute or two). The move is verified and durable, so answer
+            // now; the restore finishes in the background and History shows the result.
+            finalState = OperationState.SyncPending;
+            var completedMessage = finalMessage;
+            finalMessage = SyncInBackgroundMessage + originalsNote;
+            await _journal.UpdateOperationAsync(operationId, finalState, finalMessage, CancellationToken.None).ConfigureAwait(false);
+            _ = FinishBackgroundSyncAsync(operationId, sync, changeBeginningReported, completedMessage, originalsNote);
+        }
+        else
+        {
+            _ = ForgetWhenDoneAsync(operationId, sync);
         }
 
         return new OperationExecutionResult { OperationId = operationId, State = finalState, ErrorMessage = finalMessage };
+    }
+
+    private static async Task<bool> RunSyncAsync(Func<CancellationToken, Task<bool>> work, CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        try
+        {
+            return await work(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or OperationCanceledException)
+        {
+            // The filesystem operation is already durable; a later pass retries the synchronization.
+            return false;
+        }
+    }
+
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "The token source belongs to the BackgroundSync, which is disposed when it is forgotten.")]
+    private BackgroundSync StartBackgroundSync(Guid operationId, string? targetPath, Func<CancellationToken, Task<bool>> work)
+    {
+        var cancellation = new CancellationTokenSource();
+        var sync = new BackgroundSync(cancellation, targetPath, RunSyncAsync(work, cancellation.Token));
+        _backgroundSyncs[operationId] = sync;
+        return sync;
+    }
+
+    private async Task<bool> FinishesWithinGraceAsync(BackgroundSync sync)
+    {
+        try
+        {
+            await sync.Task.WaitAsync(LibrarySyncGrace).ConfigureAwait(false);
+            return true;
+        }
+        catch (TimeoutException)
+        {
+            return false;
+        }
+    }
+
+    private void ForgetBackgroundSync(Guid operationId, BackgroundSync sync)
+    {
+        _backgroundSyncs.TryRemove(new KeyValuePair<Guid, BackgroundSync>(operationId, sync));
+        sync.Dispose();
+    }
+
+    private async Task ForgetWhenDoneAsync(Guid operationId, BackgroundSync sync)
+    {
+        await sync.Task.ConfigureAwait(false);
+        ForgetBackgroundSync(operationId, sync);
+    }
+
+    /// <summary>
+    /// Records the outcome of a synchronization that outlived its request. The journal changes only while the
+    /// operation still waits for Jellyfin, so an undo that came first keeps its own state.
+    /// </summary>
+    private async Task FinishBackgroundSyncAsync(Guid operationId, BackgroundSync sync, bool changeBeginningReported, string? completedMessage, string originalsNote)
+    {
+        try
+        {
+            var synchronized = await sync.Task.ConfigureAwait(false);
+            await _singleWriter.WaitAsync(sync.Token).ConfigureAwait(false);
+            try
+            {
+                var operation = await _journal.GetAsync(operationId, CancellationToken.None).ConfigureAwait(false);
+                if (operation?.State == OperationState.SyncPending)
+                {
+                    if (synchronized && changeBeginningReported)
+                    {
+                        await _journal.UpdateOperationAsync(operationId, OperationState.Completed, completedMessage, CancellationToken.None).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        await _journal.UpdateOperationAsync(operationId, OperationState.SyncPending, SyncRetriedMessage + originalsNote, CancellationToken.None).ConfigureAwait(false);
+                    }
+                }
+            }
+            finally
+            {
+                _singleWriter.Release();
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or IOException or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            // Stopped by an undo or a shutdown, or the journal could not be written: the operation stays
+            // SyncPending, and the retry at the next server start finishes it.
+        }
+        finally
+        {
+            ForgetBackgroundSync(operationId, sync);
+        }
+    }
+
+    /// <summary>Stops a background synchronization of the operation, if one runs, and waits until it has ended.</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "The task that finishes the synchronization disposes it.")]
+    private async Task StopBackgroundSyncAsync(Guid operationId)
+    {
+        if (_backgroundSyncs.TryRemove(operationId, out var sync))
+        {
+            sync.Cancel();
+            await sync.Task.ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Waits for background synchronizations that are still bringing watch data to <paramref name="path"/>.</summary>
+    private async Task AwaitBackgroundSyncsForAsync(string path)
+    {
+        var pending = _backgroundSyncs.Values
+            .Where(sync => sync.TargetPath is not null && PathValidator.Comparer.Equals(sync.TargetPath, path))
+            .Select(sync => sync.Task)
+            .ToArray();
+        if (pending.Length > 0)
+        {
+            await Task.WhenAll(pending).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Reports a finished undo to Jellyfin, waiting at most <see cref="LibrarySyncGrace"/>. When Jellyfin takes longer,
+    /// the report goes on in the background; if Jellyfin does not find the file in time, the restore is journaled as
+    /// owed and the background retry finishes it.
+    /// </summary>
+    private async Task ReportRollbackWithinGraceAsync(Guid operationId, JournaledOperation operation, bool rolledBack, IReadOnlyList<UserDataSnapshot> userData)
+    {
+        var target = rolledBack ? operation.Steps.FirstOrDefault(step => step.Kind == PlanStepKind.MoveFile)?.SourcePath : null;
+        var sync = StartBackgroundSync(operationId, target, async token =>
+        {
+            await ReportRollbackCompleteAsync(operationId, operation, rolledBack, userData, token).ConfigureAwait(false);
+            return true;
+        });
+        if (await FinishesWithinGraceAsync(sync).ConfigureAwait(false))
+        {
+            ForgetBackgroundSync(operationId, sync);
+        }
+        else
+        {
+            _ = ForgetWhenDoneAsync(operationId, sync);
+        }
     }
 
     private async Task<bool> RollBackAppliedAsync(Guid operationId, OperationRoots roots, List<AppliedStep> applied)
@@ -1560,5 +1733,32 @@ public sealed class SafeFileOperationService : IDisposable
             : base(FormattableString.Invariant($"Insufficient free space for the cross-volume copy: {availableBytes} bytes available, {requiredBytes} bytes required."))
         {
         }
+    }
+
+    /// <summary>A library synchronization that may outlive the request that started it.</summary>
+    private sealed class BackgroundSync(CancellationTokenSource cancellation, string? targetPath, Task<bool> task) : IDisposable
+    {
+        /// <summary>Gets the path whose Jellyfin item receives watch data, or null.</summary>
+        public string? TargetPath { get; } = targetPath;
+
+        /// <summary>Gets the synchronization; it never throws.</summary>
+        public Task<bool> Task { get; } = task;
+
+        /// <summary>Gets the token that stops it.</summary>
+        public CancellationToken Token { get; } = cancellation.Token;
+
+        public void Cancel()
+        {
+            try
+            {
+                cancellation.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // Already finished.
+            }
+        }
+
+        public void Dispose() => cancellation.Dispose();
     }
 }
