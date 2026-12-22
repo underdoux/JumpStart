@@ -123,6 +123,24 @@ public sealed class SqlitePlanStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task Registry_RemovedItemStaysRemovedAfterARestart()
+    {
+        await _database.InitializeAsync(CancellationToken.None);
+        var registry = new PlanRegistry(Store());
+        var plan = Plan(_start);
+        await registry.StoreAsync(plan, CancellationToken.None);
+
+        Assert.True(await registry.RemoveItemAsync(plan.Id, plan.Items[0].SourcePath, CancellationToken.None));
+        Assert.False(await registry.RemoveItemAsync(plan.Id, plan.Items[0].SourcePath, CancellationToken.None));
+        Assert.False(await registry.RemoveItemAsync(Guid.NewGuid(), plan.Items[0].SourcePath, CancellationToken.None));
+
+        var restored = await new PlanRegistry(Store()).GetAsync(plan.Id, CancellationToken.None);
+        Assert.NotNull(restored);
+        Assert.Empty(restored.Items);
+        Assert.Equal(plan.Skipped.Count, restored.Skipped.Count);
+    }
+
+    [Fact]
     public async Task Registry_KeepsAtMostItsCapInTheDatabase()
     {
         await _database.InitializeAsync(CancellationToken.None);

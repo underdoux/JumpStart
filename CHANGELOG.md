@@ -6,6 +6,7 @@ All notable changes to Jump Start are documented here. The format follows [Keep 
 
 ### Fixed
 
+- A film you have moved no longer shows in its plan when you open the plan again; only the items still to do are listed.
 - Moving a file, or undoing a move, no longer keeps the page waiting up to two minutes while Jellyfin finds the file. The answer comes after a few seconds; the watch data follows by itself, and History shows when it is done.
 - A plan prepared for your approval on the Organize tab is no longer lost when Jellyfin restarts. Automatic mode also does not plan an unchanged inbox file again after a restart.
 

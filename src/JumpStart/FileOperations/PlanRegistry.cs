@@ -23,6 +23,8 @@ public sealed class PlanRegistry
     private readonly ConcurrentDictionary<Guid, OrganizationPlan> _plans = new();
     private readonly IPlanStore? _store;
     private readonly object _loadGate = new();
+    private readonly object _persistGate = new();
+    private Task _persistTail = Task.CompletedTask;
     private Task? _loading;
     private volatile bool _loaded;
 
@@ -54,10 +56,37 @@ public sealed class PlanRegistry
         await EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
         _plans[plan.Id] = plan;
         EvictOldest();
-        if (_store is not null)
+        await PersistAsync(plan.Id).WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Takes an item out of a stored plan once its files have moved, so that opening the plan again shows only what
+    /// is still to do. Nothing happens when the plan or the item is unknown.
+    /// </summary>
+    /// <param name="planId">The plan identifier.</param>
+    /// <param name="sourcePath">The moved item's source path.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>True when the item was taken out.</returns>
+    public async Task<bool> RemoveItemAsync(Guid planId, string sourcePath, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(sourcePath);
+        await EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
+        while (_plans.TryGetValue(planId, out var plan))
         {
-            await _store.SavePlanAsync(plan, MaxPlans, cancellationToken).ConfigureAwait(false);
+            var remaining = plan.Items.Where(item => !string.Equals(item.SourcePath, sourcePath, StringComparison.Ordinal)).ToArray();
+            if (remaining.Length == plan.Items.Count)
+            {
+                return false;
+            }
+
+            if (_plans.TryUpdate(planId, plan with { Items = remaining }, plan))
+            {
+                await PersistAsync(planId).WaitAsync(cancellationToken).ConfigureAwait(false);
+                return true;
+            }
         }
+
+        return false;
     }
 
     /// <summary>Gets a stored plan.</summary>
@@ -68,6 +97,34 @@ public sealed class PlanRegistry
     {
         await EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
         return _plans.TryGetValue(planId, out var plan) ? plan : null;
+    }
+
+    /// <summary>
+    /// Saves the plan as it is in memory now. Saves run one after another, so the last one written is the newest
+    /// version even when two changes to the same plan overlap.
+    /// </summary>
+    private Task PersistAsync(Guid planId)
+    {
+        if (_store is not { } store)
+        {
+            return Task.CompletedTask;
+        }
+
+        lock (_persistGate)
+        {
+            _persistTail = _persistTail.ContinueWith(
+                async _ =>
+                {
+                    if (_plans.TryGetValue(planId, out var current))
+                    {
+                        await store.SavePlanAsync(current, MaxPlans, CancellationToken.None).ConfigureAwait(false);
+                    }
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.None,
+                TaskScheduler.Default).Unwrap();
+            return _persistTail;
+        }
     }
 
     private void EvictOldest()

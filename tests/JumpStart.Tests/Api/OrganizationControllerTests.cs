@@ -91,6 +91,36 @@ public sealed class OrganizationControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task PlanThenExecute_TakesTheMovedItemOutOfThePlan()
+    {
+        var plan = CreatePlan();
+        await _plans.StoreAsync(plan, CancellationToken.None);
+        var item = plan.Items[0];
+
+        await _controller.ExecuteItem(plan.Id, item.SourcePath, approved: true, CancellationToken.None);
+
+        var reopened = Assert.IsType<OrganizationPlanResponse>((await _controller.GetPlan(plan.Id, CancellationToken.None)).Value);
+        Assert.Empty(reopened.Items);
+        Assert.IsType<NotFoundResult>((await _controller.ExecuteItem(plan.Id, item.SourcePath, approved: true, CancellationToken.None)).Result);
+    }
+
+    [Fact]
+    public async Task ExecuteThatDoesNotMove_KeepsTheItemInThePlan()
+    {
+        var plan = CreatePlan();
+        await _plans.StoreAsync(plan, CancellationToken.None);
+        var item = plan.Items[0];
+        Directory.CreateDirectory(Path.GetDirectoryName(item.DestinationPath)!);
+        await File.WriteAllTextAsync(item.DestinationPath!, "another film", CancellationToken.None);
+
+        await _controller.ExecuteItem(plan.Id, item.SourcePath, approved: true, CancellationToken.None);
+
+        Assert.True(File.Exists(item.SourcePath));
+        var reopened = Assert.IsType<OrganizationPlanResponse>((await _controller.GetPlan(plan.Id, CancellationToken.None)).Value);
+        Assert.Single(reopened.Items);
+    }
+
+    [Fact]
     public async Task PlanThenExecute_WiredLikeTheServer_FindsTheGeneratedPlan()
     {
         // Built through dependency injection with the public constructors, as Jellyfin builds them, so the
