@@ -15,7 +15,7 @@ public sealed record InboxReviewResponse
     /// <summary>Gets the newest prepared plan's identifier, or null.</summary>
     public Guid? PlanId { get; init; }
 
-    /// <summary>Gets a value indicating whether that plan can still be opened; it is lost when the server restarts.</summary>
+    /// <summary>Gets a value indicating whether that plan can still be opened; newer plans can replace it.</summary>
     public bool PlanAvailable { get; init; }
 
     /// <summary>Gets when the plan was prepared.</summary>

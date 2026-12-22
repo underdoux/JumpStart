@@ -76,7 +76,7 @@ Organizer filesystem changes are orchestrated by `SafeFileOperationService`, wit
 | `LibrarySynchronizationRecoveryService` | Retry `SyncPending` operations in the background after startup | `OperationRecoveryService` |
 | `ProviderCachePurgeService` | Delete the cached responses of a turned-off provider at startup and on every settings save | `IProviderCache`, configuration |
 | `InboxWatcherService` | Inbox watching (watcher plus a 10-minute scan) while automatic organization is on; queues paths and re-checks them until stable | `InboxWorkChannel`, `InboxPipeline`, `FileStabilityMonitor`, `IStableFileHandler` (`InboxReviewService`) |
-| `InboxReviewService` | Approval gate of automatic mode (ADR-015): collects finished downloads, and once the inbox has been quiet for 30 s prepares one inbox plan and keeps it in `PlanRegistry` for the Organize tab. Retries a failed plan after 10 minutes. The scheduled task "Plan the inbox" (`InboxPlanTask`, no default schedule) prepares one on demand. Has no way to move a file | `OrganizationPlanner`, `PlanRegistry`, `IFileProbe` |
+| `InboxReviewService` | Approval gate of automatic mode (ADR-015): collects finished downloads, and once the inbox has been quiet for 30 s prepares one inbox plan and keeps it in `PlanRegistry` for the Organize tab. Its summary and the files it covered are stored, so after a restart the plan is still offered and unchanged files are not planned again. Retries a failed plan after 10 minutes. The scheduled task "Plan the inbox" (`InboxPlanTask`, no default schedule) prepares one on demand. Has no way to move a file | `OrganizationPlanner`, `PlanRegistry`, `IFileProbe` |
 | `LibraryItemAddedListener` / `LibraryReviewService` | In-library model, off by default (`EnableLibraryItemPlanning`): the listener subscribes to `ILibraryManager.ItemAdded` and never throws; the service keeps added films and episodes under a Movies, TV or Anime root and, once none has arrived for 60 s, prepares one plan per root for only those files (`PlanConfiguredRootItemsAsync`) and keeps it in `PlanRegistry`. A plan with nothing to do does not replace one that still waits. Has no way to move a file | `ILibraryManager`, `OrganizationPlanner`, `PlanRegistry` |
 | `FileStabilityMonitor` | Decides whether an inbox file has finished arriving (signals 1–5 below); reads only, never changes a file | `IFileProbe` (`FileSystemFileProbe`), `TimeProvider`, configuration |
 | `JobQueue<T>` *(planned)* | Bounded channels, per-key locks, retry | `System.Threading.Channels`, Polly |
@@ -201,7 +201,7 @@ A file is **never** classified as a movie merely because it is a video.
                 LibrarySynchronizer ─► journal Completed
 ```
 
-*(Both branches exist. Plans are held in memory by `PlanRegistry`, not stored, and are lost on restart. The automatic branch ends at the plan: `InboxReviewService` prepares it after finished downloads, `LibraryReviewService` after Jellyfin adds a film to a library root (off by default), and the Organize tab shows each with a button that opens it.)*
+*(Both branches exist. `PlanRegistry` holds the newest 16 plans in memory and in SQLite (`organization_plans`), so they survive a restart. The automatic branch ends at the plan: `InboxReviewService` prepares it after finished downloads, `LibraryReviewService` after Jellyfin adds a film to a library root (off by default), and the Organize tab shows each with a button that opens it.)*
 
 Manual and automatic modes differ only in who makes the plan. A person always passes the approval gate, and there is no second code path.
 
@@ -259,7 +259,8 @@ Why SQLite and not JSON files: the operation journal needs atomic, durable state
 | `operations` ✅ | Journal: operation_id, root_path, destination_root_path (NULL = same as root_path), user_data_restore_path (NULL = no watch-data restore owed), state, error, timestamps |
 | `operation_steps` ✅ | Ordered steps per operation with paths, fingerprint and their own state (write-ahead intents) |
 | `operation_user_data` ✅ | Per-user watch data captured before a move |
-| `plans`, `plan_items` | Pending organization plans and per-item approval status |
+| `organization_plans` ✅ | The newest 16 plans (id, created_at, the whole plan as JSON). A row a later build cannot read is dropped |
+| `organizer_review_state` ✅ | What automatic mode knows about its newest prepared plans, as JSON under `inbox` and `library` |
 | `identifications` ✅ | Last identification per lookup: kind, query title/year, matched, subject, confidence, candidates (JSON) |
 | `manual_overrides` | User-pinned matches and per-field metadata overrides |
 | `provenance` ✅ | subject, field, provider, value hash, fetched_at |
@@ -270,7 +271,7 @@ Why SQLite and not JSON files: the operation journal needs atomic, durable state
 | `metadata_history` | item_id, field, old/new hash, source, timestamp |
 | `scan_index` | path, size, mtime, last parse result |
 
-✅ = exists. Migrations: 1 metadata tables (Phase 4), 2 operation journal, 3 `operation_user_data` (Phase 6), 4 `operations.destination_root_path` (Phase 8), 5 the IMDb ratings file (two slots of about 45 MB each for 1.6 million titles), 6 `operations.user_data_restore_path` (watch data still to restore after a crash). The other tables are planned. Metadata tables are keyed by a **subject key** derived from provider IDs (`movie:tmdb:603`, `series:tmdb:1399`, `season:tmdb:1399:1`, `episode:tmdb:1399:1:1`) rather than a Jellyfin item ID: the data belongs to the title, so it survives a library rescan that assigns new item IDs, and Jellyfin's `GetMetadata` call does not provide an item ID.
+✅ = exists. Migrations: 1 metadata tables (Phase 4), 2 operation journal, 3 `operation_user_data` (Phase 6), 4 `operations.destination_root_path` (Phase 8), 5 the IMDb ratings file (two slots of about 45 MB each for 1.6 million titles), 6 `operations.user_data_restore_path` (watch data still to restore after a crash), 7 `organization_plans` and `organizer_review_state` (plans kept across a restart). The other tables are planned. Metadata tables are keyed by a **subject key** derived from provider IDs (`movie:tmdb:603`, `series:tmdb:1399`, `season:tmdb:1399:1`, `episode:tmdb:1399:1:1`) rather than a Jellyfin item ID: the data belongs to the title, so it survives a library rescan that assigns new item IDs, and Jellyfin's `GetMetadata` call does not provide an item ID.
 
 - `PRAGMA journal_mode=WAL; synchronous=FULL` for the journal; every state transition is one transaction.
 - Forward-only numbered migrations in code; before each migration the DB file is copied to `jumpstart.db.bak-<version>`.

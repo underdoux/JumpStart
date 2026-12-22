@@ -105,7 +105,7 @@ Two of these settings have no effect, because automatic mode never moves a file 
 
 ## Not built and not required for the first release
 
-These appear in the architecture design but no requirement depends on them: the `metadata_history`, `plans`, `manual_overrides` and `scan_index` tables (a prepared plan is therefore lost on restart and made again by the next scan), the Specials and Extras roots, and absolute anime ordering.
+These appear in the architecture design but no requirement depends on them: the `metadata_history`, `manual_overrides` and `scan_index` tables (plans are kept in `organization_plans` since 2026-12-20), the Specials and Extras roots, and absolute anime ordering.
 
 ## Before the first release
 

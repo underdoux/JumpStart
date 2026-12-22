@@ -67,7 +67,7 @@ public sealed class OrganizationControllerTests : IDisposable
     public async Task ExecuteItem_WithoutApproval_IsConflict()
     {
         var plan = CreatePlan();
-        _plans.Store(plan);
+        await _plans.StoreAsync(plan, CancellationToken.None);
 
         var result = await _controller.ExecuteItem(plan.Id, plan.Items[0].SourcePath, approved: false, CancellationToken.None);
 
@@ -79,7 +79,7 @@ public sealed class OrganizationControllerTests : IDisposable
     public async Task PlanThenExecute_MovesTheApprovedItem()
     {
         var plan = CreatePlan();
-        _plans.Store(plan);
+        await _plans.StoreAsync(plan, CancellationToken.None);
         var item = plan.Items[0];
 
         var result = await _controller.ExecuteItem(plan.Id, item.SourcePath, approved: true, CancellationToken.None);
@@ -143,7 +143,7 @@ public sealed class OrganizationControllerTests : IDisposable
     {
         var plan = CreatePlan();
         plan = plan with { Items = [plan.Items[0] with { Class = MediaClass.Episode }] };
-        _plans.Store(plan);
+        await _plans.StoreAsync(plan, CancellationToken.None);
         var planner = new MatchingPlanner { Candidates = [new ScoredCandidate(new MatchCandidate(MetadataSource.Tmdb, "1399", "Some Show") { OriginalTitle = "Some Show", Year = 2011 }, new ConfidenceScore(72), [])] };
         var controller = new OrganizationController(planner, _operations, new FixedConfiguration(new PluginConfiguration { MoviesRootPath = Root }), _plans);
 
@@ -161,7 +161,7 @@ public sealed class OrganizationControllerTests : IDisposable
     public async Task MatchCandidates_RefusalsAreConflicts()
     {
         var plan = CreatePlan();
-        _plans.Store(plan);
+        await _plans.StoreAsync(plan, CancellationToken.None);
         var refusing = new OrganizationController(new MatchingPlanner { Failure = new InvalidOperationException("Only a movie or an episode can be matched by hand.") }, _operations, new FixedConfiguration(new PluginConfiguration()), _plans);
         var offline = new OrganizationController(new MatchingPlanner { Failure = new ProviderUnavailableException("Tmdb is unavailable.") }, _operations, new FixedConfiguration(new PluginConfiguration()), _plans);
 
@@ -174,7 +174,7 @@ public sealed class OrganizationControllerTests : IDisposable
     public async Task ChooseMatch_KeepsTheUpdatedPlanUnderTheSameId()
     {
         var plan = CreatePlan();
-        _plans.Store(plan);
+        await _plans.StoreAsync(plan, CancellationToken.None);
         var updated = plan with { Items = [plan.Items[0] with { Reasons = ["You chose this match: TMDB movie 329865."] }] };
         var controller = new OrganizationController(new MatchingPlanner { Updated = updated }, _operations, new FixedConfiguration(new PluginConfiguration()), _plans);
 
@@ -182,7 +182,7 @@ public sealed class OrganizationControllerTests : IDisposable
 
         var response = Assert.IsType<OrganizationPlanResponse>(result.Value);
         Assert.Equal(plan.Id, response.Id);
-        Assert.Same(updated, _plans.Get(plan.Id));
+        Assert.Same(updated, await _plans.GetAsync(plan.Id, CancellationToken.None));
         Assert.True(File.Exists(plan.Items[0].SourcePath));
     }
 
@@ -190,7 +190,7 @@ public sealed class OrganizationControllerTests : IDisposable
     public async Task ChooseMatch_RefusalsKeepTheOldPlan()
     {
         var plan = CreatePlan();
-        _plans.Store(plan);
+        await _plans.StoreAsync(plan, CancellationToken.None);
         var badId = new OrganizationController(new MatchingPlanner { Failure = new ArgumentException("A TMDB ID is a positive number.") }, _operations, new FixedConfiguration(new PluginConfiguration()), _plans);
         var unknownId = new OrganizationController(new MatchingPlanner { Failure = new InvalidOperationException("TMDB has no movie with ID 9.") }, _operations, new FixedConfiguration(new PluginConfiguration()), _plans);
         var unknownItem = new OrganizationController(new MatchingPlanner { Failure = new KeyNotFoundException() }, _operations, new FixedConfiguration(new PluginConfiguration()), _plans);
@@ -199,7 +199,7 @@ public sealed class OrganizationControllerTests : IDisposable
         Assert.IsType<ConflictObjectResult>((await unknownId.ChooseMatch(plan.Id, plan.Items[0].SourcePath, "9", CancellationToken.None)).Result);
         Assert.IsType<NotFoundResult>((await unknownItem.ChooseMatch(plan.Id, "other.mkv", "9", CancellationToken.None)).Result);
         Assert.IsType<NotFoundResult>((await badId.ChooseMatch(Guid.NewGuid(), "other.mkv", "9", CancellationToken.None)).Result);
-        Assert.Same(plan, _plans.Get(plan.Id));
+        Assert.Same(plan, await _plans.GetAsync(plan.Id, CancellationToken.None));
     }
 
     private OrganizationPlan CreatePlan()

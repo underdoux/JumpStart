@@ -90,7 +90,8 @@ public class ServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddHostedService(services => services.GetRequiredService<InboxReviewService>());
         serviceCollection.AddSingleton<InboxPipeline>();
         serviceCollection.AddHostedService<InboxWatcherService>();
-        serviceCollection.AddSingleton<PlanRegistry>();
+        serviceCollection.AddSingleton<IPlanStore, SqlitePlanStore>();
+        serviceCollection.AddSingleton(services => new PlanRegistry(services.GetRequiredService<IPlanStore>()));
         serviceCollection.AddSingleton<LibraryReviewService>();
         serviceCollection.AddHostedService(services => services.GetRequiredService<LibraryReviewService>());
         serviceCollection.AddHostedService<LibraryItemAddedListener>();

@@ -82,7 +82,7 @@ public class OrganizationController : ControllerBase
             var plan = await _planner.PlanConfiguredRootAsync(kind, cancellationToken).ConfigureAwait(false);
 
             // Keep the plan so that Execute can find the items a person approves from it.
-            _plans.Store(plan);
+            await _plans.StoreAsync(plan, cancellationToken).ConfigureAwait(false);
             return ToResponse(plan);
         }
         catch (InvalidOperationException ex)
@@ -99,21 +99,23 @@ public class OrganizationController : ControllerBase
     /// Returns a plan made earlier, such as the one automatic mode prepared for the inbox. Never touches files.
     /// </summary>
     /// <param name="planId">The plan identifier.</param>
-    /// <returns>The plan, or 404 when it is unknown or was lost in a restart.</returns>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The plan, or 404 when it is unknown or newer plans replaced it.</returns>
     [HttpGet("Organization/Plans/{planId}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public ActionResult<OrganizationPlanResponse> GetPlan([FromRoute] Guid planId)
-        => _plans.Get(planId) is { } plan ? ToResponse(plan) : NotFound();
+    public async Task<ActionResult<OrganizationPlanResponse>> GetPlan([FromRoute] Guid planId, CancellationToken cancellationToken)
+        => await _plans.GetAsync(planId, cancellationToken).ConfigureAwait(false) is { } plan ? ToResponse(plan) : NotFound();
 
     /// <summary>
     /// Returns what automatic mode has prepared for the inbox. Automatic mode only plans; every move waits for a
     /// person's approval.
     /// </summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The inbox review state.</returns>
     [HttpGet("Organization/Inbox/Review")]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    public ActionResult<InboxReviewResponse> GetInboxReview()
+    public async Task<ActionResult<InboxReviewResponse>> GetInboxReview(CancellationToken cancellationToken)
     {
         var arriving = _pipeline?.GetPending() ?? [];
         var arrivingFiles = arriving
@@ -125,7 +127,9 @@ public class OrganizationController : ControllerBase
             return new InboxReviewResponse { ArrivingFiles = arriving.Count, Arriving = arrivingFiles };
         }
 
+        await _review.RestoreAsync(cancellationToken).ConfigureAwait(false);
         var latest = _review.Latest;
+        var planAvailable = latest is not null && await _plans.GetAsync(latest.PlanId, cancellationToken).ConfigureAwait(false) is not null;
         return new InboxReviewResponse
         {
             ArrivingFiles = arriving.Count,
@@ -136,7 +140,7 @@ public class OrganizationController : ControllerBase
                 .ToArray(),
             WaitingFiles = _review.WaitingCount,
             PlanId = latest?.PlanId,
-            PlanAvailable = latest is not null && _plans.Get(latest.PlanId) is not null,
+            PlanAvailable = planAvailable,
             PreparedAt = latest?.PreparedAt,
             NewFiles = latest?.NewFiles ?? 0,
             ReadyCount = latest?.ReadyCount ?? 0,
@@ -150,10 +154,11 @@ public class OrganizationController : ControllerBase
     /// Returns the plans prepared for films and episodes Jellyfin added to the Movies, TV or Anime root. Nothing in
     /// them moves until a person approves it.
     /// </summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The library review state.</returns>
     [HttpGet("Organization/Library/Review")]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    public ActionResult<LibraryReviewResponse> GetLibraryReview()
+    public async Task<ActionResult<LibraryReviewResponse>> GetLibraryReview(CancellationToken cancellationToken)
     {
         var enabled = _configuration.Current.EnableLibraryItemPlanning;
         if (_libraryReview is null)
@@ -161,22 +166,29 @@ public class OrganizationController : ControllerBase
             return new LibraryReviewResponse { Enabled = enabled };
         }
 
-        return new LibraryReviewResponse
+        await _libraryReview.RestoreAsync(cancellationToken).ConfigureAwait(false);
+        var plans = new List<LibraryReviewPlan>();
+        foreach (var state in _libraryReview.GetLatest())
         {
-            Enabled = enabled,
-            WaitingItems = _libraryReview.WaitingCount,
-            LastError = _libraryReview.LastError,
-            Plans = [.. _libraryReview.GetLatest().Select(state => new LibraryReviewPlan
+            plans.Add(new LibraryReviewPlan
             {
                 RootKind = state.RootKind,
                 PlanId = state.PlanId,
-                PlanAvailable = _plans.Get(state.PlanId) is not null,
+                PlanAvailable = await _plans.GetAsync(state.PlanId, cancellationToken).ConfigureAwait(false) is not null,
                 PreparedAt = state.PreparedAt,
                 NewItems = state.NewItems,
                 ReadyCount = state.ReadyCount,
                 ReviewCount = state.ReviewCount,
                 BlockedCount = state.BlockedCount,
-            })],
+            });
+        }
+
+        return new LibraryReviewResponse
+        {
+            Enabled = enabled,
+            WaitingItems = _libraryReview.WaitingCount,
+            LastError = _libraryReview.LastError,
+            Plans = plans,
         };
     }
 
@@ -201,7 +213,7 @@ public class OrganizationController : ControllerBase
         [FromQuery] int? year,
         CancellationToken cancellationToken)
     {
-        if (_plans.Get(planId) is not { } plan)
+        if (await _plans.GetAsync(planId, cancellationToken).ConfigureAwait(false) is not { } plan)
         {
             return NotFound();
         }
@@ -260,7 +272,7 @@ public class OrganizationController : ControllerBase
         [FromQuery] string tmdbId,
         CancellationToken cancellationToken)
     {
-        if (_plans.Get(planId) is not { } plan)
+        if (await _plans.GetAsync(planId, cancellationToken).ConfigureAwait(false) is not { } plan)
         {
             return NotFound();
         }
@@ -268,13 +280,13 @@ public class OrganizationController : ControllerBase
         try
         {
             var updated = await _planner.PlanWithChosenMatchAsync(plan, sourcePath, tmdbId, cancellationToken).ConfigureAwait(false);
-            if (_plans.Get(planId) is null)
+            if (await _plans.GetAsync(planId, cancellationToken).ConfigureAwait(false) is null)
             {
                 // The plan expired while TMDB answered; storing it again would bring back a plan nobody can see.
                 return NotFound();
             }
 
-            _plans.Store(updated);
+            await _plans.StoreAsync(updated, cancellationToken).ConfigureAwait(false);
             return ToResponse(updated);
         }
         catch (KeyNotFoundException)

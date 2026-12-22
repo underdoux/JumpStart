@@ -122,7 +122,7 @@ public sealed class InboxPipelineTests
         Assert.True(pending.Value > _start);
 
         var controller = new OrganizationController(null!, null!, null!, new PlanRegistry(), pipeline: pipeline);
-        var response = Assert.IsType<InboxReviewResponse>(controller.GetInboxReview().Value);
+        var response = Assert.IsType<InboxReviewResponse>((await controller.GetInboxReview(CancellationToken.None)).Value);
         Assert.Equal(1, response.ArrivingFiles);
         var listed = Assert.Single(response.Arriving);
         Assert.Equal(_path, listed.Path);
