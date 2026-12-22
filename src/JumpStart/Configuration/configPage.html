@@ -1043,7 +1043,7 @@
                             var label = rootLabels[entry.RootKind] || entry.RootKind;
                             if (!entry.PlanAvailable) {
                                 parts.push('A plan for new items in ' + label + ' was prepared ' + formatTime(entry.PreparedAt)
-                                    + ', but it was lost when Jellyfin restarted. Make a new plan for ' + label + ' to see it.');
+                                    + ', but newer plans have replaced it. Make a new plan for ' + label + ' to see it.');
                                 return;
                             }
                             parts.push('Jellyfin added ' + plural(entry.NewItems, 'item', 'items') + ' to ' + label + ', and a plan was prepared '
@@ -1120,7 +1120,7 @@
                         canShow = !(plan && plan.Id === review.PlanId);
                     } else if (review && review.PlanId) {
                         parts.push('Automatic mode prepared a plan ' + formatTime(review.PreparedAt)
-                            + ', but it was lost when Jellyfin restarted. Make a new plan for the inbox to see it.');
+                            + ', but newer plans have replaced it. Make a new plan for the inbox to see it.');
                     }
                     if (review && review.ArrivingFiles > 0) {
                         parts.push(plural(review.ArrivingFiles, 'file is', 'files are')
@@ -1697,7 +1697,7 @@
                     applying = false;
                     var text = 'Done: ' + moved + ' moved, ' + notMoved + ' not moved.';
                     if (expired) {
-                        text = 'This plan has expired, for example because Jellyfin restarted or newer plans replaced it. '
+                        text = 'This plan has expired because newer plans replaced it. '
                             + moved + ' moved before that. Make a new plan to continue.';
                     }
                     el('jsPlanStatus').textContent = text;

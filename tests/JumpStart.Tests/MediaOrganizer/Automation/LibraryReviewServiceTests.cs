@@ -16,6 +16,7 @@ using JumpStart.Jellyfin;
 using JumpStart.MediaOrganizer.Automation;
 using JumpStart.MediaOrganizer.Planning;
 using JumpStart.Tests.FileOperations;
+using JumpStart.Tests.TestSupport;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Library;
@@ -102,7 +103,10 @@ public sealed class LibraryReviewServiceTests
         Assert.Equal([Path.Combine(_movies, "A.2001.mkv"), Path.Combine(_movies, "B.2002.mkv")], movies.Paths.Order(StringComparer.Ordinal));
         var latest = service.GetLatest();
         Assert.Equal([OrganizerRootKind.Movies, OrganizerRootKind.Tv], latest.Select(state => state.RootKind));
-        Assert.All(latest, state => Assert.NotNull(_plans.Get(state.PlanId)));
+        foreach (var state in latest)
+        {
+            Assert.NotNull(await _plans.GetAsync(state.PlanId, CancellationToken.None));
+        }
         Assert.Equal(2, latest[0].NewItems);
     }
 
@@ -190,29 +194,29 @@ public sealed class LibraryReviewServiceTests
         var controller = new OrganizationController(_planner, null!, _configuration, _plans, null, service);
         service.Add(Path.Combine(_movies, "A.2001.mkv"));
 
-        var before = Assert.IsType<LibraryReviewResponse>(controller.GetLibraryReview().Value);
+        var before = Assert.IsType<LibraryReviewResponse>((await controller.GetLibraryReview(CancellationToken.None)).Value);
         Assert.True(before.Enabled);
         Assert.Equal(1, before.WaitingItems);
         Assert.Empty(before.Plans);
 
         _clock.Advance(LibraryReviewService.QuietPeriod);
         await service.PrepareIfDueAsync(CancellationToken.None);
-        var after = Assert.IsType<LibraryReviewResponse>(controller.GetLibraryReview().Value);
+        var after = Assert.IsType<LibraryReviewResponse>((await controller.GetLibraryReview(CancellationToken.None)).Value);
 
         var plan = Assert.Single(after.Plans);
         Assert.True(plan.PlanAvailable);
         Assert.Equal(OrganizerRootKind.Movies, plan.RootKind);
         Assert.Equal(1, plan.ReadyCount);
-        Assert.IsType<OrganizationPlanResponse>(controller.GetPlan(plan.PlanId).Value);
+        Assert.IsType<OrganizationPlanResponse>((await controller.GetPlan(plan.PlanId, CancellationToken.None)).Value);
     }
 
     [Fact]
-    public void Controller_WithoutTheService_ReportsOnlyTheSetting()
+    public async Task Controller_WithoutTheService_ReportsOnlyTheSetting()
     {
         _configuration.Current.EnableLibraryItemPlanning = false;
         var controller = new OrganizationController(_planner, null!, _configuration, _plans);
 
-        var response = Assert.IsType<LibraryReviewResponse>(controller.GetLibraryReview().Value);
+        var response = Assert.IsType<LibraryReviewResponse>((await controller.GetLibraryReview(CancellationToken.None)).Value);
 
         Assert.False(response.Enabled);
         Assert.Empty(response.Plans);
@@ -257,8 +261,32 @@ public sealed class LibraryReviewServiceTests
         Assert.Equal(0, service.WaitingCount);
     }
 
+    [Fact]
+    public async Task Restart_KeepsEachRootsPreparedPlan()
+    {
+        var store = new InMemoryPlanStore();
+        var service = Create(new PlanRegistry(store), store);
+        service.Add(Path.Combine(_movies, "A.2001.mkv"));
+        service.Add(Path.Combine(_tv, "Show", "S01E01.mkv"));
+        _clock.Advance(LibraryReviewService.QuietPeriod);
+        Assert.True(await service.PrepareIfDueAsync(CancellationToken.None));
+        var before = service.GetLatest();
+
+        var restartedPlans = new PlanRegistry(store);
+        var restarted = Create(restartedPlans, store);
+        var controller = new OrganizationController(_planner, null!, _configuration, restartedPlans, libraryReview: restarted);
+        var response = Assert.IsType<LibraryReviewResponse>((await controller.GetLibraryReview(CancellationToken.None)).Value);
+
+        Assert.Equal(before, restarted.GetLatest());
+        Assert.Equal(before.Select(state => state.PlanId), response.Plans.Select(plan => plan.PlanId));
+        Assert.All(response.Plans, plan => Assert.True(plan.PlanAvailable));
+    }
+
     private LibraryReviewService Create()
         => new(_planner, _plans, _configuration, _clock, NullLogger<LibraryReviewService>.Instance);
+
+    private LibraryReviewService Create(PlanRegistry plans, InMemoryPlanStore store)
+        => new(_planner, plans, _configuration, _clock, NullLogger<LibraryReviewService>.Instance, store);
 
     private sealed class FakePlanner(IPluginConfigurationAccessor configuration) : OrganizationPlanner(new ThrowingEnricher(), configuration)
     {

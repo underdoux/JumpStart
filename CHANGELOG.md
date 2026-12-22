@@ -4,6 +4,10 @@ All notable changes to Jump Start are documented here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed
+
+- A plan prepared for your approval on the Organize tab is no longer lost when Jellyfin restarts. Automatic mode also does not plan an unchanged inbox file again after a restart.
+
 ## [0.1.1] - 2026-12-18
 
 Second pre-release. It adds the providers' logos to the credits; nothing else changes.

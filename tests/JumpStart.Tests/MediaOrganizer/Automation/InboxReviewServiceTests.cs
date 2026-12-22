@@ -13,6 +13,7 @@ using JumpStart.Core.Models;
 using JumpStart.FileOperations;
 using JumpStart.MediaOrganizer.Automation;
 using JumpStart.MediaOrganizer.Planning;
+using JumpStart.Tests.TestSupport;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -45,7 +46,7 @@ public sealed class InboxReviewServiceTests
         Assert.Equal(1, _planner.Calls);
         Assert.Equal(0, service.WaitingCount);
         var latest = Assert.IsType<InboxReviewState>(service.Latest);
-        Assert.NotNull(_plans.Get(latest.PlanId));
+        Assert.NotNull(await _plans.GetAsync(latest.PlanId, CancellationToken.None));
         Assert.Equal(1, latest.NewFiles);
     }
 
@@ -144,7 +145,7 @@ public sealed class InboxReviewServiceTests
 
         Assert.Equal(1, _planner.Calls);
         var latest = Assert.IsType<InboxReviewState>(service.Latest);
-        Assert.NotNull(_plans.Get(latest.PlanId));
+        Assert.NotNull(await _plans.GetAsync(latest.PlanId, CancellationToken.None));
         Assert.Equal(0, latest.NewFiles);
         Assert.Equal([100d], progress);
         Assert.Empty(task.GetDefaultTriggers());
@@ -181,7 +182,7 @@ public sealed class InboxReviewServiceTests
         await service.HandleAsync("/inbox/a.mkv", CancellationToken.None);
         var controller = new OrganizationController(_planner, null!, null!, _plans, service);
 
-        var before = Assert.IsType<InboxReviewResponse>(controller.GetInboxReview().Value);
+        var before = Assert.IsType<InboxReviewResponse>((await controller.GetInboxReview(CancellationToken.None)).Value);
         Assert.Equal(1, before.WaitingFiles);
         Assert.Equal("/inbox/a.mkv", Assert.Single(before.Waiting).Path);
         Assert.Null(Assert.Single(before.Waiting).NextCheckAt);
@@ -190,17 +191,88 @@ public sealed class InboxReviewServiceTests
 
         _clock.Advance(InboxReviewService.QuietPeriod);
         await service.PrepareIfDueAsync(CancellationToken.None);
-        var after = Assert.IsType<InboxReviewResponse>(controller.GetInboxReview().Value);
+        var after = Assert.IsType<InboxReviewResponse>((await controller.GetInboxReview(CancellationToken.None)).Value);
 
         Assert.True(after.PlanAvailable);
         Assert.Equal(0, after.WaitingFiles);
-        var plan = Assert.IsType<OrganizationPlanResponse>(controller.GetPlan(after.PlanId!.Value).Value);
+        var plan = Assert.IsType<OrganizationPlanResponse>((await controller.GetPlan(after.PlanId!.Value, CancellationToken.None)).Value);
         Assert.Equal(after.PlanId, plan.Id);
-        Assert.IsType<NotFoundResult>(controller.GetPlan(Guid.NewGuid()).Result);
+        Assert.IsType<NotFoundResult>((await controller.GetPlan(Guid.NewGuid(), CancellationToken.None)).Result);
+    }
+
+    [Fact]
+    public async Task Restart_KeepsThePreparedPlan_AndPlansOnlyFilesThatChanged()
+    {
+        var store = new InMemoryPlanStore();
+        var plans = new PlanRegistry(store);
+        var service = Create(plans, store);
+        _probe.Set("/inbox/a.mkv", 100);
+        _probe.Set("/inbox/b.mkv", 100);
+        await service.HandleAsync("/inbox/a.mkv", CancellationToken.None);
+        await service.HandleAsync("/inbox/b.mkv", CancellationToken.None);
+        _clock.Advance(InboxReviewService.QuietPeriod);
+        Assert.True(await service.PrepareIfDueAsync(CancellationToken.None));
+        var before = Assert.IsType<InboxReviewState>(service.Latest);
+
+        // Restart: new registry and service, same database. The startup scan offers every file again, and b.mkv
+        // changed while the server was down.
+        var restartedPlans = new PlanRegistry(store);
+        var restarted = Create(restartedPlans, store);
+        _probe.Set("/inbox/b.mkv", 200);
+        await restarted.HandleAsync("/inbox/a.mkv", CancellationToken.None);
+        await restarted.HandleAsync("/inbox/b.mkv", CancellationToken.None);
+
+        Assert.Equal(before, restarted.Latest);
+        Assert.Equal(["/inbox/b.mkv"], restarted.GetWaitingPaths());
+        var controller = new OrganizationController(_planner, null!, null!, restartedPlans, restarted);
+        var response = Assert.IsType<InboxReviewResponse>((await controller.GetInboxReview(CancellationToken.None)).Value);
+        Assert.True(response.PlanAvailable);
+        Assert.Equal(before.PlanId, response.PlanId);
+        Assert.IsType<OrganizationPlanResponse>((await controller.GetPlan(before.PlanId, CancellationToken.None)).Value);
+    }
+
+    [Fact]
+    public async Task FileOfferedBeforeTheDatabaseIsReady_IsDroppedOnceTheStoredPlanShowsItUnchanged()
+    {
+        var store = new InMemoryPlanStore();
+        var first = Create(new PlanRegistry(store), store);
+        _probe.Set("/inbox/a.mkv", 100);
+        await first.HandleAsync("/inbox/a.mkv", CancellationToken.None);
+        _clock.Advance(InboxReviewService.QuietPeriod);
+        Assert.True(await first.PrepareIfDueAsync(CancellationToken.None));
+
+        store.IsAvailable = false;
+        var restarted = Create(new PlanRegistry(store), store);
+        await restarted.HandleAsync("/inbox/a.mkv", CancellationToken.None);
+        Assert.Equal(1, restarted.WaitingCount);
+        Assert.Null(restarted.Latest);
+
+        store.IsAvailable = true;
+        await restarted.RestoreAsync(CancellationToken.None);
+
+        Assert.Equal(0, restarted.WaitingCount);
+        Assert.Equal(first.Latest, restarted.Latest);
+    }
+
+    [Fact]
+    public async Task UnreadableStoredState_IsIgnored()
+    {
+        var store = new InMemoryPlanStore();
+        await store.SaveReviewStateAsync(InboxReviewService.StateKey, "{not json", CancellationToken.None);
+        var service = Create(new PlanRegistry(store), store);
+        _probe.Set("/inbox/a.mkv", 100);
+
+        await service.HandleAsync("/inbox/a.mkv", CancellationToken.None);
+
+        Assert.Null(service.Latest);
+        Assert.Equal(1, service.WaitingCount);
     }
 
     private InboxReviewService Create()
         => new(_planner, _plans, _probe, _clock, NullLogger<InboxReviewService>.Instance);
+
+    private InboxReviewService Create(PlanRegistry plans, InMemoryPlanStore store)
+        => new(_planner, plans, _probe, _clock, NullLogger<InboxReviewService>.Instance, store);
 
     private sealed class Progress(List<double> values) : IProgress<double>
     {

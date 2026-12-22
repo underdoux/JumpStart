@@ -124,13 +124,13 @@ public sealed class SafeFileOperationService : IDisposable
     /// <param name="sourcePath">The item's source path inside that plan.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The operation result.</returns>
-    /// <exception cref="KeyNotFoundException">The plan or item is unknown (evicted or after a restart).</exception>
+    /// <exception cref="KeyNotFoundException">The plan or item is unknown (newer plans replaced it).</exception>
     /// <exception cref="InvalidOperationException">Approval or safety conditions are not satisfied.</exception>
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA3003:Review code for file path injection vulnerabilities", Justification = "The plan comes from the in-memory read-only registry; every path is re-validated against the configured root before any filesystem access.")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA3003:Review code for file path injection vulnerabilities", Justification = "The plan comes from the plugin's own plan registry; every path is re-validated against the configured root before any filesystem access.")]
     public async Task<OperationExecutionResult> ExecutePlannedItemAsync(Guid planId, string sourcePath, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourcePath);
-        var plan = _planRegistry.Get(planId) ?? throw new KeyNotFoundException("The plan has expired; generate a new plan.");
+        var plan = await _planRegistry.GetAsync(planId, cancellationToken).ConfigureAwait(false) ?? throw new KeyNotFoundException("The plan has expired; generate a new plan.");
         var item = plan.Items.FirstOrDefault(candidate => string.Equals(candidate.SourcePath, sourcePath, StringComparison.Ordinal))
             ?? throw new KeyNotFoundException("The item is not part of the stored plan.");
         return await ExecuteAsync(plan, item, approved: true, cancellationToken).ConfigureAwait(false);

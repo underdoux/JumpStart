@@ -53,7 +53,7 @@ public sealed class InboxSoakTests
         Assert.Equal(0, server.Review.WaitingCount);
         Assert.Null(server.Review.LastError);
         Assert.InRange(server.Planner.Calls, 1, downloads.Count);
-        Assert.NotNull(server.Plans.Get(server.LastPlan!.Value));
+        Assert.NotNull(await server.Plans.GetAsync(server.LastPlan!.Value, CancellationToken.None));
     }
 
     [Theory]

@@ -109,6 +109,26 @@ internal static class SchemaMigrations
     // watch data (set by crash recovery or a rollback whose restore did not finish).
     private const string OperationUserDataRestoreSql = "ALTER TABLE operations ADD COLUMN user_data_restore_path TEXT;";
 
+    // Plans prepared for approval, kept so that a restart does not lose them (newest 16, as in memory). plan_json is
+    // the whole plan; a row that a later build cannot read is dropped. organizer_review_state holds what automatic
+    // mode knows about its newest prepared plans, as JSON, under keys such as "inbox".
+    private const string OrganizationPlansSql =
+        """
+        CREATE TABLE organization_plans (
+            id         TEXT    NOT NULL PRIMARY KEY,
+            created_at INTEGER NOT NULL,
+            plan_json  TEXT    NOT NULL
+        ) WITHOUT ROWID;
+
+        CREATE INDEX ix_organization_plans_created_at ON organization_plans (created_at);
+
+        CREATE TABLE organizer_review_state (
+            state_key  TEXT    NOT NULL PRIMARY KEY,
+            state_json TEXT    NOT NULL,
+            updated_at INTEGER NOT NULL
+        ) WITHOUT ROWID;
+        """;
+
     // Two slots: an import fills the slot not in use and then points imdb_dataset_state at it, so readers never see a
     // half-imported file. No state row means no file was imported.
     private const string ImdbDatasetSql =
@@ -145,5 +165,6 @@ internal static class SchemaMigrations
         new SchemaMigration(4, "Media organizer: destination root for inbox moves", OperationDestinationRootSql),
         new SchemaMigration(5, "Metadata engine: IMDb ratings file", ImdbDatasetSql),
         new SchemaMigration(6, "Media organizer: watch data still to restore", OperationUserDataRestoreSql),
+        new SchemaMigration(7, "Media organizer: plans kept across a restart", OrganizationPlansSql),
     ];
 }

@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using JumpStart.Configuration;
@@ -9,6 +11,7 @@ using JumpStart.Core.Enums;
 using JumpStart.Core.Models;
 using JumpStart.FileOperations;
 using JumpStart.MediaOrganizer.Planning;
+using JumpStart.Storage;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -17,11 +20,14 @@ namespace JumpStart.MediaOrganizer.Automation;
 /// <summary>
 /// Plans films and episodes that Jellyfin has added to a library root, for approval on the Organize tab. Items are
 /// collected while Jellyfin scans, and once no item has arrived for a short while one plan is prepared per root,
-/// covering only the added items. Nothing is moved here: this class has no way to move a file.
-/// Runs only while <see cref="PluginConfiguration.EnableLibraryItemPlanning"/> is on.
+/// covering only the added items. Nothing is moved here: this class has no way to move a file. With a plan store,
+/// each root's newest plan summary is kept across a restart. Runs only while <see cref="PluginConfiguration.EnableLibraryItemPlanning"/> is on.
 /// </summary>
 public sealed partial class LibraryReviewService : BackgroundService
 {
+    /// <summary>The name under which the plan store keeps this service's state.</summary>
+    internal const string StateKey = "library";
+
     /// <summary>How long no item may arrive before a plan is made. Jellyfin adds items one by one during a scan.</summary>
     internal static readonly TimeSpan QuietPeriod = TimeSpan.FromSeconds(60);
 
@@ -31,18 +37,22 @@ public sealed partial class LibraryReviewService : BackgroundService
     private const int MaxWaitingItems = 10_000;
     private static readonly TimeSpan _tick = TimeSpan.FromSeconds(5);
     private static readonly OrganizerRootKind[] _libraryRoots = [OrganizerRootKind.Movies, OrganizerRootKind.Tv, OrganizerRootKind.Anime];
+    private static readonly JsonSerializerOptions _json = new() { Converters = { new JsonStringEnumConverter() } };
 
     private readonly OrganizationPlanner _planner;
     private readonly PlanRegistry _plans;
     private readonly IPluginConfigurationAccessor _configuration;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<LibraryReviewService> _logger;
+    private readonly IPlanStore? _store;
+    private readonly SemaphoreSlim _restoreLock = new(1, 1);
     private readonly object _gate = new();
     private readonly Dictionary<OrganizerRootKind, HashSet<string>> _waiting = [];
     private readonly Dictionary<OrganizerRootKind, LibraryReviewState> _latest = [];
     private DateTimeOffset _lastArrival;
     private DateTimeOffset _retryAt;
     private string? _lastError;
+    private volatile bool _restored;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="LibraryReviewService"/> class.
@@ -52,13 +62,16 @@ public sealed partial class LibraryReviewService : BackgroundService
     /// <param name="configuration">Plugin configuration.</param>
     /// <param name="timeProvider">Clock.</param>
     /// <param name="logger">Logger.</param>
-    public LibraryReviewService(OrganizationPlanner planner, PlanRegistry plans, IPluginConfigurationAccessor configuration, TimeProvider timeProvider, ILogger<LibraryReviewService> logger)
+    /// <param name="store">Keeps the newest plan summaries across a restart, or null to keep them in memory only.</param>
+    public LibraryReviewService(OrganizationPlanner planner, PlanRegistry plans, IPluginConfigurationAccessor configuration, TimeProvider timeProvider, ILogger<LibraryReviewService> logger, IPlanStore? store = null)
     {
         _planner = planner ?? throw new ArgumentNullException(nameof(planner));
         _plans = plans ?? throw new ArgumentNullException(nameof(plans));
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _store = store;
+        _restored = store is null;
     }
 
     /// <summary>Gets how many added items are not yet in a prepared plan.</summary>
@@ -92,6 +105,45 @@ public sealed partial class LibraryReviewService : BackgroundService
         lock (_gate)
         {
             return [.. _libraryRoots.Where(_latest.ContainsKey).Select(kind => _latest[kind])];
+        }
+    }
+
+    /// <summary>
+    /// Reads back each root's newest plan summary, once, after a restart. Until the database is ready this does
+    /// nothing and is tried again on the next call.
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task that completes when the state is restored or cannot be restored yet.</returns>
+    public async Task RestoreAsync(CancellationToken cancellationToken)
+    {
+        if (_restored || _store is not { IsAvailable: true } store)
+        {
+            return;
+        }
+
+        await _restoreLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_restored)
+            {
+                return;
+            }
+
+            var stored = Read(await store.GetReviewStateAsync(StateKey, cancellationToken).ConfigureAwait(false));
+            lock (_gate)
+            {
+                foreach (var state in stored)
+                {
+                    // A plan prepared since the restart is newer than the stored one.
+                    _latest.TryAdd(state.RootKind, state);
+                }
+            }
+
+            _restored = true;
+        }
+        finally
+        {
+            _restoreLock.Release();
         }
     }
 
@@ -172,11 +224,19 @@ public sealed partial class LibraryReviewService : BackgroundService
     }
 
     /// <inheritdoc />
+    public override void Dispose()
+    {
+        _restoreLock.Dispose();
+        base.Dispose();
+    }
+
+    /// <inheritdoc />
     [SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "The loop must survive any single failure.")]
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         try
         {
+            await RestoreAsync(stoppingToken).ConfigureAwait(false);
             while (!stoppingToken.IsCancellationRequested)
             {
                 await PrepareIfDueAsync(stoppingToken).ConfigureAwait(false);
@@ -186,6 +246,24 @@ public sealed partial class LibraryReviewService : BackgroundService
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
             // Server shutdown.
+        }
+    }
+
+    private static LibraryReviewState[] Read(string? json)
+    {
+        if (json is null)
+        {
+            return [];
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<LibraryReviewState[]>(json, _json) ?? [];
+        }
+        catch (JsonException)
+        {
+            // Written by another build: forget it.
+            return [];
         }
     }
 
@@ -248,9 +326,18 @@ public sealed partial class LibraryReviewService : BackgroundService
             return false;
         }
 
+        await RestoreAsync(cancellationToken).ConfigureAwait(false);
         var ready = plan.Items.Count(item => item.Status == PlanItemStatus.Ready);
         var review = plan.Items.Count(item => item.Status == PlanItemStatus.RequiresReview);
         var blocked = plan.Items.Count(item => item.Status == PlanItemStatus.Blocked);
+        var hasWork = ready + review + blocked > 0;
+        if (hasWork)
+        {
+            // Keep the plan before the dashboard can see its summary, so it can always be opened.
+            await _plans.StoreAsync(plan, cancellationToken).ConfigureAwait(false);
+        }
+
+        string? stateJson = null;
         lock (_gate)
         {
             if (_waiting.TryGetValue(kind, out var waiting))
@@ -263,21 +350,26 @@ public sealed partial class LibraryReviewService : BackgroundService
             }
 
             _lastError = null;
-            if (ready + review + blocked > 0)
+            if (hasWork)
             {
                 // A plan with nothing to do (for example the new path of a file Jump Start just moved) does not
                 // replace one that still waits for approval.
                 _latest[kind] = new LibraryReviewState(kind, plan.Id, plan.CreatedAt, paths.Length, ready, review, blocked);
+                stateJson = JsonSerializer.Serialize(_libraryRoots.Where(_latest.ContainsKey).Select(root => _latest[root]).ToArray(), _json);
             }
         }
 
-        if (ready + review + blocked == 0)
+        if (!hasWork)
         {
             LogNothingToDo(_logger, paths.Length, kind);
             return true;
         }
 
-        _plans.Store(plan);
+        if (_store is not null && stateJson is not null)
+        {
+            await _store.SaveReviewStateAsync(StateKey, stateJson, cancellationToken).ConfigureAwait(false);
+        }
+
         LogPrepared(_logger, paths.Length, kind, ready, review, blocked);
         return true;
     }
