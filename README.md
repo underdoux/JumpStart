@@ -40,7 +40,7 @@ Jump Start is a native plugin for [Jellyfin](https://jellyfin.org) 12.x. It is p
 | 9. Dashboard                      | 🟡 All sections built; real-browser check open                                                                                                                                                                    |
 | 10. Advanced                      | ✅ Built: Trakt ratings, AniList scores, Fanart.tv images, TheTVDB, the metadata quality score, duplicate candidates and missing-image fetching (absolute-number anime ordering waits for an authorized provider) |
 | 11. GitHub automation             | ✅ Built: release workflow, plugin manifest, code checks and contributor templates                                                                                                                                |
-| 12. QA and release                | 🟡 0.1.1 pre-release published; 0.1.2 (the Organize tab's known issues fixed) is ready to publish ([release readiness](docs/RELEASE_READINESS.md)); an install on a real server is open                                                       |
+| 12. QA and release                | 🟡 0.1.2 pre-release published, with the Organize tab's known issues fixed ([release readiness](docs/RELEASE_READINESS.md)); an install on a real server is open                           |
 
 ## Installing
 
