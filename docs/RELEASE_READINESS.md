@@ -117,5 +117,5 @@ Status on 2026-12-18:
 4. ~~Switch on GitHub Pages for the `gh-pages` branch~~ done: the owner switched it on on 2026-12-18 and the Pages deployment succeeded. The repository address is `https://underdoux.github.io/JumpStart/manifest.json`.
 5. ~~Add one of TMDB's approved logos to **Data sources and credits**~~ done after 0.1.0: the owner supplied the files on 2026-12-18; the "Alt short blue" logo is shown 12 px high, smaller than Jump Start's 36 px logo, and ships in 0.1.1.
 6. ~~The owner publishes `v0.1.1`~~ done: published on GitHub's Releases page on 2026-12-18; `release.yml` attached the package and the manifest lists 0.1.1.0 above 0.1.0.0.
-7. The owner publishes `v0.1.2` on GitHub's Releases page, as for 0.1.1; `release.yml` adds it to the manifest above 0.1.1.
+7. ~~The owner publishes `v0.1.2`~~ done: published as a pre-release on 2026-12-24; `release.yml` attached the package (MD5 and SHA-256 match the files), and the manifest lists 0.1.2.0 above 0.1.1.0.
 8. After the release, install from the repository address on a Jellyfin 12 server and check that the plugin loads. That closes the last release criterion.

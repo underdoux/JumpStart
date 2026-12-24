@@ -3,10 +3,10 @@
 > Read this file and inspect the source tree before continuing work in a new session. A feature counts as implemented only if its code and tests exist; documentation alone does not count. The rules for working in this repository are in [AGENTS.md](AGENTS.md).
 
 **Last updated:** 2026-12-18
-**Current phase:** Phase 12 (QA and release): 0.1.0 and 0.1.1 (the providers' logos) are published as pre-releases (2026-12-18) and the plugin repository on GitHub Pages lists both; 0.1.2 (the Organize tab's known issues fixed) is ready for the owner to publish. Phases 1–11 are built; the live checks with real keys, a real cross-drive move and a real browser are open under Known issues, and absolute-number anime ordering waits for an authorized provider (Later list).
-**Being merged:** branch `claude/project-thread-4d90ez`: version 0.1.2 (CHANGELOG section, version numbers), the owner's choice on 2026-12-22.
-**Next task:** the owner publishes release `v0.1.2` on GitHub's Releases page (the build environment cannot create tags); then install it from the repository address on a Jellyfin 12 server, when the owner is ready ([RELEASE_READINESS](docs/RELEASE_READINESS.md#before-the-first-release)).
-**Latest on `main`:** PR #63 (a kept inbox original is not planned again). Releases `v0.1.0` (tag on `841ef60`) and `v0.1.1` (tag on `1a9b4a4`) published 2026-12-18.
+**Current phase:** Phase 12 (QA and release): 0.1.0 and 0.1.1 (the providers' logos, 2026-12-18) and 0.1.2 (the Organize tab's known issues fixed, 2026-12-24) are published as pre-releases, and the plugin repository on GitHub Pages lists all three. Phases 1–11 are built; the live checks with real keys, a real cross-drive move and a real browser are open under Known issues, and absolute-number anime ordering waits for an authorized provider (Later list).
+**Being merged:** branch `claude/project-thread-4d90ez`: records release 0.1.2 as published.
+**Next task:** install 0.1.2 from the repository address on a Jellyfin 12 server, when the owner is ready ([RELEASE_READINESS](docs/RELEASE_READINESS.md#before-the-first-release)).
+**Latest on `main`:** PR #64 (version 0.1.2). Release `v0.1.2` (tag on `631cdb8`) published 2026-12-24. Releases `v0.1.0` (tag on `841ef60`) and `v0.1.1` (tag on `1a9b4a4`) published 2026-12-18.
 
 ## Project identity
 
@@ -15,7 +15,7 @@
 | Product              | Jump Start — Jellyfin Metadata Enricher & Intelligent Media Organizer                                                                                                                                            |
 | Namespace / assembly | `JumpStart` / `JumpStart.dll`                                                                                                                                                                                    |
 | Plugin GUID          | `869d2f4b-0e87-4de9-b59b-4c4c1fa12ca2` (permanent)                                                                                                                                                               |
-| Version              | 0.1.2 on `main`, not yet published; 0.1.1 published 2026-12-18 (pre-releases, owner's choice)                                                                                                                                       |
+| Version              | 0.1.2 (pre-release, published 2026-12-24; 0.1.1 and 0.1.0 before it, owner's choice)                                                                                                                    |
 | Target               | Jellyfin 12.x, compiled against 12.0.0, `targetAbi 12.0.0.0`, `net10.0`                                                                                                                                          |
 | Repository           | https://github.com/underdoux/JumpStart (**public** since 2026-12-07), default branch `main`                                                                                                                      |
 | Branches             | `main` (Phases 1–7; protected: pull request plus Linux and Windows CI checks required). PRs are squash-merged                                                                                                    |
